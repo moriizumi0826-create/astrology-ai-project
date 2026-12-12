@@ -25,38 +25,18 @@
       <label class="check"><input id="unknown" type="checkbox">時刻がわからない・解説だけ読みたい</label>
       <p class="no-birth" id="no-birth" hidden>出生情報の入力・送信は不要です。タイプや点数を出さず、4軸と26項目の意味を表示します。</p>
       <div class="fields" id="when">
-        <label>生年月日<input id="day" type="date" required min="1800-01-01" max="2100-12-31"></label>
-        <label>出生時刻（現地）<input id="clock" type="time" required></label>
+        <label>生年月日<input id="day" type="date" required min="1800-01-01"></label>
+        <label>出生時刻（日本時間）<input id="clock" type="time" required></label>
       </div>
       <fieldset id="location">
         <label for="prefecture">出生地（都道府県）</label>
         <select id="prefecture" aria-describedby="location-note"></select>
         <p id="location-note"></p>
-        <details id="advanced"><summary>海外・市区町村・緯度経度で指定</summary>
-        <p>開いている間は、こちらの指定を使います。閉じると詳細入力を消して都道府県に戻ります。</p>
-        <div class="fields">
-          <select id="country" aria-label="地域"><option value="JP">日本</option><option value="WORLD">海外</option></select>
-          <input id="pref" aria-label="都道府県" placeholder="都道府県（任意）" maxlength="20">
-        </div>
-        <div class="search">
-          <input id="city" aria-label="市区町村・都市" placeholder="市区町村・都市名" maxlength="100">
-          <button id="lookup" type="button">検索</button>
-        </div>
-        <select id="places" hidden aria-label="出生地の候補"></select>
-        <details id="manual"><summary>緯度・経度と時間帯を確認／手入力</summary>
-          <div class="fields">
-            <label>緯度<input id="lat" type="number" step="any" min="-89.999999" max="89.999999"></label>
-            <label>経度<input id="lon" type="number" step="any" min="-180" max="180"></label>
-          </div>
-          <label>時間帯（IANA）<input id="zone" placeholder="Asia/Tokyo" maxlength="80"></label>
-        </details>
-        <p>地名データ　<a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a>（CC BY 4.0）</p>
-        </details>
       </fieldset>
-      <label id="repeat" hidden>重複する時刻<select id="fold"><option value="">選択してください</option><option value="0">1回目</option><option value="1">2回目</option></select></label>
+      <label id="repeat" hidden>重複する時刻<select id="fold"><option value="">選択してください</option><option value="0">1回目（時計を戻す前）</option><option value="1">2回目（時計を戻した後）</option></select></label>
       <div id="message" role="status"></div>
       <button id="submit" disabled>4つの力を見る</button>
-      <p class="privacy">氏名は不要です。計算時に生年月日・時刻・緯度経度・時間帯を、地名検索時には地名を当サイトに送信します。入力内容と診断結果は保存しません。</p>
+      <p class="privacy">氏名は不要です。診断時に生年月日・時刻と都道府県の代表地点・時間帯を当サイトに送信します。入力内容と診断結果は保存しません。</p>
     </form>
   </section>
   <div id="view" hidden>

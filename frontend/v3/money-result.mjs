@@ -17,13 +17,13 @@ function overview(profile, axes, data) {
     </section>
     ${data.sun?.boundary ? '<p class="notice">太陽が星座の境界付近です。結果は入力時刻での参考値です。</p>' : ""}
     ${radar(axes)}
-    <p class="chart-help">各10点満点。軸名を押すと得点の内訳に移ります。</p>
+    <p class="chart-help">各10点満点。軸名を押すと試す力と内訳が切り替わります。</p>
   </div>
   <section class="insight" aria-labelledby="flow">
     <h2 id="flow">お金の巡り方</h2>
-    <p class="flow-summary">${profile.flow}</p>
+    <p class="flow-summary"><b>${profile.flow.a.name} ${value(profile.flow.a.score)}点 × ${profile.flow.b.name} ${value(profile.flow.b.score)}点</b>${profile.flow.text}</p>
     <label class="try-choice">試す力<select id="try-skill">
-      <option value="">おまかせ</option>
+      <option value="">おまかせ（${profile.strengths[0].name}）</option>
       ${axes.map(axis=>`<optgroup label="${axis.name}">${axis.items.map(item=>
         `<option value="${item.name}">${item.name} ${value(item.score)}</option>`).join("")}</optgroup>`).join("")}
     </select></label>
@@ -32,13 +32,19 @@ function overview(profile, axes, data) {
 }
 
 function strategyView(axes, plan) {
-  const {focus, plus, minus, scene, caution, action} = plan;
+  const {focus, plus, minus, band, scene, caution, action, peer, context, bridge, prominent} = plan;
+  const source = (factor, sign) => {
+    if (!factor) return "";
+    const extra = prominent && Math.sign(prominent.points)===sign ? ` ／ ${prominent.cue}` : "";
+    const impact = Math.abs(factor.points)>=3 ? "主な" : "小さな";
+    return `<span class="source">${impact}${sign>0?"加点":"減点"}　${factor.cue}${extra}</span>`;
+  };
+  const label = band==="low" ? "取り入れ方" : ["high","advanced"].includes(band) && plus ? "持ち味が生きる場面" : "生かせる場面";
+  const other = `${peer.name}（${value(peer.score)}点）`;
   return `<h3 class="focus-line">${axes[focus.axis].name}の「${focus.name}」 ${value(focus.score)}点</h3>
-    <p><b>${plus ? "強みを生かす場面" : "生かせる場面の例"}</b>${scene}
-      ${plus ? `<span class="source">加点の根拠　${plus.cue}</span>` : ""}</p>
-    <p><b>${minus ? "注意点" : "一般的な注意点"}</b>${caution}
-      ${minus ? `<span class="source">減点の根拠　${minus.cue}</span>` : ""}</p>
-    <p class="action-text"><b>試す一歩</b>${action}</p>
+    <p><b>${label}</b>${scene}${source(plus,1)}</p>
+    <p><b>${minus || plan.relation==="gap" ? "注意点" : "一般的な注意点"}</b>${caution}${source(minus,-1)}</p>
+    <p class="action-text"><b>試す一歩</b><span class="pair">${other}${context}</span>${bridge}${action}</p>
     <button class="item-link" aria-controls="axis">${focus.name}の得点と根拠を見る ↓</button>`;
 }
 
@@ -76,7 +82,7 @@ function itemView(item) {
 function method(version) {
   return `<details class="method"><summary>採点方法とタイプの読み方</summary>
     <p>各項目は内部50点から始め、天体の位置・品位・角度などで加減し、0〜100点の整数を10で割って表示します。4軸はそれぞれの項目の単純平均です。最後に小数第2位を四捨五入します。</p>
-    <p>タイプでは最高点から${value(closePoints)}点以内の軸を一緒に読みます。「おまかせ」はその中で点の高い項目を一例として選びます。同点は一覧順です。試す力を選び直しても、タイプや点数は変わりません。</p>
+    <p>タイプでは最高点から${value(closePoints)}点以内の軸を一緒に読みます。「おまかせ」はその中で点の高い項目を一例として選びます。同点は一覧順です。軸を選ぶと、その軸で最後に選んだ項目か、得点の高い項目が開きます。選び直してもタイプや点数は変わりません。</p>
     <p>ハウス（室）は生活の領域、支配星はその室の星座を担当する天体です。天体の組と項目により、同じ角度でも意味と配点が異なります。合・60°・90°・120°・180°の許容差は順に8°・5°・6°・6°・8°。近いほど強く、同じペアは一度まで。複合配置は項目ごとに最も強い一組だけを採用します。</p>
     <p>出生図・トロピカル・ホールサイン ／ ${version}</p></details>`;
 }
@@ -89,6 +95,7 @@ export function results(root, data) {
       <h2>${profile ? "26項目の得点" : "26項目の意味"}</h2>
       <div class="choices">${axes.map((axis,i)=>`<button data-axis="${i}" aria-controls="axis">
         ${axis.name}${profile ? `<b>${value(axis.score)}</b>` : ""}</button>`).join("")}</div>
+      ${profile ? '<button class="jump-up item-link" aria-controls="try-skill"></button>' : ""}
       <div id="axis"></div>
       ${profile ? method(version) : ""}
       <p class="disclaimer">出生図に基づく占星術の解釈です。収入や資産の増減、当選や実際の能力を予測するものではありません。</p>
@@ -112,9 +119,51 @@ export function results(root, data) {
     target.focus({preventScroll:true});
     anchor.scrollIntoView({block:"start"});
   }
-  buttons.forEach((button,i) => button.onclick = () => show(i));
+  if (!profile) {
+    buttons.forEach((button,i) => button.onclick = () => show(i));
+    return show(0);
+  }
+  const strategy = root.querySelector(".strategy");
+  const choice = root.querySelector("#try-skill");
+  const jumpUp = root.querySelector(".jump-up");
+  const remembered = new Map();
+  let current;
+  const toReading = () => jump(choice,root.querySelector(".try-choice"));
+
+  function choose(name, explicit = false) {
+    const plan = strategyFor(axes,name);
+    const {axis,index} = plan.focus;
+    if (explicit) remembered.set(axis,name);
+    choice.value = name;
+    if (current === plan.focus.name) return;
+    current = plan.focus.name;
+    show(axis);
+    strategy.innerHTML = strategyView(axes,plan);
+    jumpUp.textContent = current+"の生かし方へ ↑";
+    const items = panel.querySelectorAll(".item");
+    items.forEach((item,i)=>{
+      if (i===index) item.setAttribute("aria-current","true");
+      else item.removeAttribute("aria-current");
+    });
+    strategy.querySelector(".item-link").onclick = () => {
+      const item = items[index];
+      item.open = true;
+      jump(item.querySelector("summary"),item);
+    };
+  }
+
+  function activate(i) {
+    if (active === i) return;
+    const group = profile.candidates.find(g=>g.axis===i);
+    choose(remembered.get(i) ?? group.items[0].name);
+  }
+  buttons.forEach((button,i) => button.onclick = () => activate(i));
   labels.forEach((label,i) => {
-    label.onclick = () => { show(i); jump(buttons[i], root.querySelector(".choices")); };
+    label.onclick = () => {
+      activate(i);
+      if (window.matchMedia("(max-width:840px)").matches) toReading();
+      else choice.focus({preventScroll:true});
+    };
     label.onkeydown = event => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
@@ -122,27 +171,22 @@ export function results(root, data) {
       }
     };
   });
-  if (!profile) return show(0);
-  const strategy = root.querySelector(".strategy");
-  const choice = root.querySelector("#try-skill");
-  function choose() {
-    const plan = strategyFor(axes, choice.value);
-    strategy.innerHTML = strategyView(axes, plan);
-    show(plan.focus.axis);
-    strategy.querySelector(".item-link").onclick = () => {
-      show(plan.focus.axis);
-      const item = panel.querySelectorAll(".item")[plan.focus.index];
-      item.open = true;
-      jump(item.querySelector("summary"), item);
-    };
-  }
-  choice.onchange = choose;
+  choice.onchange = () => {
+    if (!choice.value) remembered.clear();
+    choose(choice.value, !!choice.value);
+  };
+  jumpUp.onclick = toReading;
   panel.onclick = e => {
     const button = e.target.closest("[data-skill]");
     if (!button) return;
-    choice.value = button.dataset.skill;
-    choose();
-    jump(choice,root.querySelector(".insight"));
+    choose(button.dataset.skill,true);
+    toReading();
   };
-  choose();
+  panel.addEventListener("toggle", e=>{
+    const item = e.target;
+    if (item.open && item.matches(".item") && !item.hasAttribute("aria-current")) {
+      choose(item.querySelector("[data-skill]").dataset.skill,true);
+    }
+  },true);
+  choose("");
 }

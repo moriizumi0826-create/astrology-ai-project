@@ -99,22 +99,27 @@ test("No profile for the offline catalog, incomplete axes or missing scores", ()
   }
 });
 
-test("Flow only groups all four when the title does, including a sole keep lead",()=>{
+test("Flow uses a related skill or one of the 12 directed axis bridges, never an arbitrary runner-up",()=>{
   const keep = profileFor(sample([59,60,61,65]));
   assert.deepEqual(keep.axes,["キープ力"]);
-  assert.match(keep.flow,/残す分.*何に生かす/);
-  assert.notEqual(keep.flow,profileFor(sample([61,59,60,65])).flow);
-  for(let i=0;i<4;i++){
+  assert.equal(keep.flow.a.name,"管理力");
+  assert.equal(keep.flow.b.name,"節制力");
+  const bridges=new Set();
+  for(let i=0;i<4;i++) for(let j=0;j<4;j++){
+    if (i===j) continue;
     const scores=[60,60,60,60];
-    scores[i]=64;
-    const single=profileFor(sample(scores));
-    assert.doesNotMatch(single.flow,/四つの力/);
-    assert.equal(single.axes.length,1);
-    assert.match(single.flow,/^.+。$/);
+    scores[i]=73;
+    scores[j]=48;
+    const {a,b,text}=profileFor(sample(scores)).flow;
+    assert.equal(a.name,catalog[i].name);
+    assert.equal(b.name,catalog[j].name);
+    bridges.add(text);
   }
+  assert.equal(bridges.size,12);
   for(let mask=1;mask<=15;mask++){
     const p=profileFor(sample(catalog.map((_,i)=>mask&(1<<i)?70:66)));
-    assert.equal(p.flow.includes("四つの力"),mask===15);
-    assert.equal(p.flow.split("。").length,2);
+    assert.equal(p.axes.length===4,mask===15);
+    assert.match(p.flow.text,/。$/);
+    assert.doesNotMatch(p.flow.text,/弱点|首位|一番|最下位|undefined/);
   }
 });

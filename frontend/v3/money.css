@@ -1,7 +1,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;color:#354638;background:#f8f9f5;font:15px/1.8 "Yu Gothic UI","Meiryo",sans-serif}
-header,nav,.search,.fields,.item > summary,dl div{display:flex;align-items:center;gap:12px}
+header,nav,.fields,.item > summary,dl div{display:flex;align-items:center;gap:12px}
 header,nav,dl div{justify-content:space-between}
 header{padding:20px 6%;background:white;border-bottom:1px solid #dfE5da}
 a{color:#36594f;text-underline-offset:4px}
@@ -29,13 +29,11 @@ input,select{display:block;width:100%;min-width:0;margin:4px 0 10px;font-size:16
 button,summary{cursor:pointer}
 button:hover,summary:hover{background:#eef3eb}
 button:disabled,input:disabled,fieldset:disabled{opacity:.55}
-.search button{min-width:80px;margin-bottom:6px}
 #submit{background:#52624d;color:white;width:100%;margin-top:15px;padding:13px}
 #submit:hover{background:#384f35}
 [aria-invalid="true"]{border-color:#944019;outline-color:#944019}
 #message{color:#944019;font-size:14px}
-#manual,.method{font-size:14px;margin:8px 0;color:#435b50}
-#manual[open] summary{margin-bottom:10px}
+.method{font-size:14px;margin:8px 0;color:#435b50}
 nav{margin-bottom:18px}
 nav button{font-size:13px}
 svg{width:100%;display:block;margin:14px auto;max-width:400px}
@@ -139,7 +137,7 @@ dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
 .formula b{font-size:17px;white-space:nowrap}
 .hint,.disclaimer,.privacy,#location-note{font-size:13px;line-height:1.7;margin:8px 0}
 #location-note{margin-top:-4px}
-#advanced>summary,.method>summary{padding:9px 0;font-size:14px;color:#295d51}
+.method>summary{padding:9px 0;font-size:14px;color:#295d51}
 .method{border-top:1px solid #dbe5ec}
 .disclaimer,.privacy{margin:12px 0 0}
 .chart-help{margin-bottom:0}
@@ -157,3 +155,16 @@ dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
   .formula{padding:10px}
 }
 #unknown:focus-visible,.item > summary:focus-visible{outline:2px solid #245f90;outline-offset:3px}
+.flow-summary{background:#f5f6ef;padding:11px 14px;border-radius:9px;margin:0 0 14px}
+.flow-summary b,.pair{display:block;color:#27584d;font-size:14px;margin-bottom:3px}
+.pair{font-weight:500}
+.try-choice{scroll-margin-top:14px}
+.jump-up{margin:4px 0 0}
+.item[aria-current=true] > summary{background:#edf6f3;color:#14554e;font-weight:600}
+.item[aria-current=true] > summary span:first-child{padding-left:4px}
+#axis h3{margin-top:8px}
+@media(max-width:840px){
+  .try-choice{padding-block:4px}
+  .insight h2{margin-bottom:8px}
+  .strategy h3{margin-top:12px}
+}

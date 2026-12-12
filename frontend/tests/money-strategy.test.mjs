@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strategyFor, highlights } from "../v3/money-strategy.mjs";
 
+import { levels, sequences, advanced } from "../v3/money-readings.mjs";
+
 const catalog = JSON.parse(readFileSync(new URL("../v3/money-meanings.json",import.meta.url),"utf8"));
 function chart(rows, aspects = []) {
   const score = rows.reduce((n,row) => n+row[1],0);
@@ -74,4 +76,53 @@ test("Ruler, sign, pattern, and angle-specific cues keep the scored context",()=
     assert.match(p.plus.cue,expected);
     assert.doesNotMatch(p.plus.cue,/undefined|最弱辺/);
   }
+});
+
+test("All 26 skills have distinct steps at the four levels, including the 8.5 boundary",()=>{
+  for(const {items} of catalog) for(const {name} of items) {
+    const examples=[49,50,69,70,84,85,100].map(score=>strategyFor(chart([["基準",score]]),name));
+    assert.deepEqual(examples.map(p=>p.band),["low","middle","middle","high","high","advanced","advanced"]);
+    for(const key of ["scene","action"]) {
+      assert.equal(new Set([0,1,3,5].map(i=>examples[i][key])).size,4,name+" "+key);
+    }
+    assert.notEqual(examples[0].caution,examples[5].caution,name);
+    assert.equal(examples[3].caution,examples[5].caution,name);
+    assert.equal(examples[5].caution,levels[name][1][1],name);
+    assert.equal(examples[0].action,levels[name][0][2]);
+    assert.equal(examples[5].action,advanced[name][1]);
+    const varied=chart([["基準",86]]);
+    varied.flatMap(a=>a.items).find(it=>it.name===name).score=43;
+    assert.equal(strategyFor(varied,name).action,levels[name][0][2],name+" low step");
+  }
+});
+
+test("A large gap in the related skill takes priority over high alternatives",()=>{
+  for (const axis of catalog) for (const {name} of axis.items) {
+    const axes=chart([["基準",77]]);
+    const [next,,,step]=sequences[name];
+    const follow=axes.flatMap(a=>a.items).find(it=>it.name===next);
+    follow.score=43;
+    const p=strategyFor(axes,name);
+    assert.equal(p.relation,"gap");
+    assert.equal(p.peer.name,next);
+    assert.equal(p.action,step);
+    follow.score=74;
+    assert.equal(strategyFor(axes,name).relation,"near");
+    follow.score=71;
+    assert.equal(strategyFor(axes,name).relation,"both");
+  }
+});
+
+test("Real nonzero pair strength, type of angle and house change the trial",()=>{
+  function trial(angle,points) {
+    const rows=[["基準",50],["水星・乙女座の品位（本来）",4],["天王星・山羊座の品位（中立）",0],["水星・火星 "+angle+"°",points]];
+    const pair={row:3,kind:"主天体と相手",planets:[2,4],angle,points,roles:["情報をつなぐ力","試す勢い"]};
+    return strategyFor(chart(rows,[pair]),"発想力");
+  }
+  const cases=[0,60,90,120].map(a=>trial(a,3));
+  assert.equal(new Set(cases.map(p=>p.action)).size,4);
+  assert.notEqual(trial(90,3).action,trial(90,1).action);
+  assert.equal(trial(90,0).prominent,null);
+  assert.match(trial(90,3).prominent.cue,/90°/);
+  assert.equal(trial(180,-3).peer.name,"共感力");
 });

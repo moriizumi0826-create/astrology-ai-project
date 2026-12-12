@@ -1,4 +1,5 @@
-import { profileFor } from "./money-profile.mjs";
+import { profileFor, closePoints } from "./money-profile.mjs";
+import { advanced, checks, levels, partners, sequences } from "./money-readings.mjs";
 
 // Each item has one reading for each of its two natal focal planets.
 // Fields: the setting where this helps, what to watch, one small step.
@@ -126,7 +127,9 @@ export function highlights(item) {
   const negative = strongest(factors.filter(([,n]) => n < 0));
   const pair = angles.find(a => a.kind === "主・副天体");
   const angle = pair ? rows[pair.row] : strongest(angles.map(a => rows[a.row]));
-  return [...new Set([positive, negative, angle].filter(Boolean))];
+  const strongestAngle = strongest(angles.map(a=>item.rows[a.row]));
+  const accent = strongestAngle && Math.abs(strongestAngle[1])>=3 ? strongestAngle : null;
+  return [...new Set([positive, negative, angle, accent].filter(Boolean))];
 }
 
 function interpret(item, row, focal) {
@@ -135,7 +138,7 @@ function interpret(item, row, focal) {
   if (aspect) {
     const [a,b] = aspect.planets.map(p => planets[p]);
     const [x,y] = aspect.roles;
-    return {points, role:Number(aspect.kind === "副天体と相手"),
+    return {points, angle:aspect.angle, role:Number(aspect.kind === "副天体と相手"),
       cue:`${a}と${b}の${aspect.angle}°で、${points > 0 ? "「"+x+"」と「"+y+"」を生かす" : "「"+x+"」と「"+y+"」の両立に気を配る"}`};
   }
   const [first, detail] = label.split("｜");
@@ -161,19 +164,76 @@ function interpret(item, row, focal) {
     points > 0 ? "で天体の持ち味が出やすい" : "で天体の持ち味に工夫が要る")};
 }
 
+// The values are interpretive bands only. Never modify scores or generate extra points.
+function readFactors(item) {
+  const focal = (item.rows ?? []).filter(([s])=>s.includes("の品位")).map(([s])=>s.split("・")[0]);
+  const factors = highlights(item).map(row=>interpret(item,row,focal));
+  const plus = factors.find(f=>f.points>0);
+  const minus = factors.find(f=>f.points<0);
+  const accent = factors.filter(f=>f.angle!=null && Math.abs(f.points)>=3)
+    .sort((a,b)=>Math.abs(b.points)-Math.abs(a.points))[0];
+  const dominant = (minus && -minus.points >= (plus?.points ?? 0)) ? minus : plus;
+  const role = dominant?.role >= 0 ? dominant.role : factors.find(f=>f.role>=0)?.role ?? 0;
+  return {plus,minus,role,accent};
+}
+
+function companion(name, items, role) {
+  const options = partners[name].map(([key,step])=>({peer:items.find(it=>it.name===key),step}));
+  const gap = options[0].peer.score-options[1].peer.score;
+  return Math.abs(gap)<=closePoints ? options[role] : options[gap>0?0:1];
+}
+
 export function strategyFor(axes, selected = "") {
   const profile = profileFor(axes);
   if (!profile) return null;
-  const focus = selected ? profile.candidates.flatMap(g=>g.items).find(i=>i.name===selected) : profile.strengths[0];
+  const items = profile.candidates.flatMap(g=>g.items);
+  const focus = selected ? items.find(i=>i.name===selected) : profile.strengths[0];
   if (!focus || !readings[focus.name]) return null;
   const item = axes[focus.axis].items[focus.index];
-  const focal = (item.rows ?? []).filter(([s])=>s.includes("の品位")).map(([s])=>s.split("・")[0]);
-  const factors = highlights(item).map(row=>interpret(item,row,focal));
-  const pick = sign => factors.find(f=>f.points*sign>0);
-  const plus = pick(1), minus = pick(-1);
-  // Rulers, ASC and MC have no primary/secondary role. Use the item's general opening.
-  const role = plus?.role === 1 ? 1 : 0;
-  const [scene,,action] = readings[item.name][role];
-  const caution = readings[item.name][minus ? Number(minus.role === 1) : role][1];
-  return {focus, plus, minus, scene, caution, action};
+  const {plus,minus,role,accent} = readFactors(item);
+  const band = item.score < 50 ? "low" : item.score >= 85 ? "advanced" : item.score >= 70 ? "high" : "middle";
+  const risk = minus?.role >= 0 ? minus.role : role;
+  const route = plus?.role >= 0 ? plus.role : role;
+  const routes = readings[item.name];
+  const [setting, caution, ownStep] = band === "middle" ? [
+    routes[route][0], routes[risk][1], routes[role][2],
+  ] : levels[item.name][band==="low" ? 0 : 1];
+
+  const scene = band==="advanced" ? advanced[item.name][0] : setting;
+
+  // A higher but unrelated score must not hide a gap in the next skill.
+  const [next,together,pitfall,safeguard] = sequences[item.name];
+  const follow = items.find(it=>it.name===next);
+  const gap = item.score-follow.score>=12 && follow.score<60;
+  const option = companion(item.name,items,accent?.role ?? role);
+  const angle = accent?.angle;
+  // A close square or tense conjunction prompts a check. A sextile or opposition
+  // calls on a complementary skill. A trine or conjunction develops the focal route.
+  const check = angle===90 || (angle===0 && accent.points<0);
+  const combine = angle===60 || angle===180;
+  const peerHelps = option.peer.score>=50 && (option.peer.score>item.score+closePoints ||
+    (item.score>=70 && option.peer.score>=70));
+  const collaborate = band==="middle" && !gap && !check && (combine || (angle==null && peerHelps));
+  const peer = collaborate || (band==="low" && !gap && option.peer.score>follow.score+closePoints) ? option.peer : follow;
+  const near = Math.abs(focus.score-peer.score)<=closePoints;
+  const relation = gap ? "gap" : near ? "near" : peer.score>=70 && focus.score>=70 ? "both" :
+    peer.score>focus.score ? "support" : "check";
+  const context = gap ? "を補うひと工夫" : peer.score<50 ? "も少しずつ" :
+    relation==="support" ? "を足がかりに" : relation==="both" ? "も生かして" :
+    near ? "と組み合わせて" : "も意識して";
+  const prominent = accent && accent!==plus && accent!==minus ? accent : null;
+  let action = ownStep;
+  if (band==="advanced") action = advanced[item.name][1];
+  else if (band==="high" && (gap || check)) action = safeguard;
+  else if (band==="middle" && (gap || check)) action = checks[item.name];
+  else if (collaborate) action = option.step;
+  else if (band==="middle" && angle===120) action = routes[accent.role][2];
+  else if (band==="middle" && angle===0) action = routes[1-accent.role][2];
+
+  // A paired step already describes the connection. Otherwise explain how the
+  // two skills work together once, even if the overview picked the same example.
+  const alreadyShown = text => profile.flow.text.includes(text);
+  const bridge = !gap && !check && !collaborate && band!=="low" && !alreadyShown(together) ? together : "";
+  return {focus,plus,minus,band,peer,relation,context,prominent,scene,action,bridge,
+    caution:gap && !alreadyShown(pitfall) ? pitfall : minus?.points<=-3 && band==="high" ? routes[risk][1] : caution};
 }
