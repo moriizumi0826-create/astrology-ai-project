@@ -8,9 +8,9 @@ for (const width of [1280, 390, 320]) {
   test(`money diagnosis · ${width}px`, async t => {
     const browser = await chromium.launch({channel:"chrome", headless:true});
     t.after(() => browser.close());
-    const p = await browser.newPage({viewport:{width,height:820}, isMobile:width<600, hasTouch:width<600});
+    const p = await browser.newPage({viewport:{width,height:844}, isMobile:width<600, hasTouch:width<600});
     p.setDefaultTimeout(5000);
-    const errors = [], requests = [];
+    const errors = [], requests = [], bodies = [];
     let lastResponse = "";
     p.on("response", r=>{
       if (r.url().includes("/api/v3/money/")) lastResponse = r.status();
@@ -25,6 +25,7 @@ for (const width of [1280, 390, 320]) {
     p.on("request", r=>{
       const url = new URL(r.url());
       requests.push(url.pathname + url.search);
+      if (url.pathname.endsWith("/money/score")) bodies.push(r.postDataJSON());
     });
     p.on("pageerror", e => errors.push(e.message));
     await p.route("**/*", route => new URL(route.request().url()).hostname === "127.0.0.1"
@@ -45,16 +46,16 @@ for (const width of [1280, 390, 320]) {
     };
     const focusId = () => p.evaluate(()=>document.activeElement.id);
     const matchesFocus = async () => {
-      const group = await p.getAttribute(".focus-line .item-link","data-group");
+      const group = await p.getAttribute("[data-axis][aria-pressed=true]","data-axis");
       assert.equal(await p.getAttribute("[data-radar][aria-pressed=true]","data-radar"),group);
-      assert.equal(await p.getAttribute("[data-axis][aria-pressed=true]","data-axis"),group);
-      assert((await p.innerText(".axis-reading h3")).startsWith(
-        await p.locator("[data-axis][aria-pressed=true]").evaluate(el=>el.firstChild.textContent)));
+      const name = (await p.innerText("#axis h3")).split("　")[0];
+      assert((await p.innerText(".focus-line")).startsWith(name+"の"));
+      assert((await p.innerText("[data-axis][aria-pressed=true]")).startsWith(name));
     };
     const submit = async () => {
       await click("#submit");
       await p.waitForSelector("#result svg").catch(failure);
-      assert.match(await p.innerText(".money-type"),/あなたの金運タイプ[\s\S]*持ち味[\s\S]*支える力/);
+      assert.match(await p.innerText(".money-type"),/あなたの金運タイプ/);
       assert.match(await p.innerText("#type-name"),/型$/);
       assert.equal(await p.locator(".money-type").evaluate(el=>el.nextElementSibling.matches("svg,.notice")),true);
       assert.match(await p.textContent(".method"),/最高点から0\.3点以内/);
@@ -63,10 +64,21 @@ for (const width of [1280, 390, 320]) {
     const fit = async () => {
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.equal(await p.locator("#series, #read-guide, [data-read], .examples, .plan, #result a").count(),0);
-      assert.doesNotMatch(await p.textContent("#result"),/連載|第[1-5]回|記事|仮点|架空|比較例|note\.com|undefined|NaN/);
+      assert.equal((await p.textContent("#result")).match(/連載|第[1-5]回|記事|仮点|架空|比較例|note\.com|undefined|NaN/ )?.[0],undefined);
       assert(!await p.evaluate(()=>performance.getEntriesByType("resource").some(e=>/money-series|money-plan-data/.test(e.name))));
     };
 
+    assert.equal(await p.inputValue("#prefecture"),"東京都");
+    assert.equal(await p.locator("#prefecture option").count(),47);
+    assert(!await p.isVisible("#city"));
+    if (width===390) {
+      for (const id of ["day","clock","prefecture","submit"]) {
+        const box = await p.locator("#"+id).boundingBox();
+        assert(box.y>=0 && box.y+box.height<=844 && box.height>=44);
+      }
+      assert.match(await p.innerText(".privacy"),/保存しません/);
+      assert(await p.locator(".privacy").evaluate(el=>el.getBoundingClientRect().bottom <= innerHeight));
+    }
     const blankStart = requests.length;
     assert.equal(await p.inputValue("#day"),"");
     await p.check("#unknown");
@@ -88,6 +100,12 @@ for (const width of [1280, 390, 320]) {
     assert.equal(await p.evaluate(()=>document.activeElement.id),"day");
     assert.deepEqual(requests.slice(blankStart),[]);
     await fill({day:"1991-03-05",clock:"11:39"});
+    await submit();
+    assert.deepEqual(bodies.at(-1),{day:"1991-03-05",clock:"11:39",latitude:35.68944,longitude:139.69167,zone:"Asia/Tokyo",fold:null});
+    assert.deepEqual(await p.locator(".choices b").allTextContents(),["6.1","5.4","5.7","5.4"]);
+    await click("#back");
+    await click("#advanced > summary");
+    await p.waitForSelector("#prefecture:disabled");
     await invalid("city",/市区町村.*手入力/,false);
     await fill({city:"東京"});
     await invalid("lookup",/検索.*手入力/,false);
@@ -110,41 +128,33 @@ for (const width of [1280, 390, 320]) {
       await manual(false);
       await invalid("zone",/時間帯.*Asia\/Tokyo/);
     }
-    await fill({zone:"Asia/Tokyo"});
+    await fill({day:"1991-02-04",clock:"11:37",lat:"35.69115",lon:"139.70854",zone:"Asia/Tokyo"});
     await manual(false);
-    await fill({day:"1991-02-04"});
     await submit();
-    assert.deepEqual(await p.locator(".choices b").allTextContents(),["5.2","6.9","8.2","7.8"]);
-    assert.equal(await p.innerText("#type-name"),"手元の資産を育てる型");
-    assert.equal(await p.getAttribute("[data-axis][aria-pressed=true]","data-axis"),"2");
-    await click(".axis-reading summary");
+    assert.deepEqual(await p.locator(".choices b").allTextContents(),["5.9","6.0","6.1","6.5"]);
+    assert.equal(await p.innerText("#type-name"),"暮らしの土台を固める型");
+    assert.equal(await p.getAttribute("[data-axis][aria-pressed=true]","data-axis"),"3");
+    await click('[data-axis="2"]');
+    assert.deepEqual(await p.locator(".item strong").allTextContents(),["5.9","5.8","6.9","6.2","5.9","5.8"]);
+    assert.match(await p.innerText(".formula"),/36\.5 ÷ 6 → 6\.1点/);
     await click(".item > summary");
     await click(".item[open] .ledger summary");
     await click('[data-axis="2"]');
     await p.press('[data-radar="2"]',"Space");
-    assert(await p.isVisible(".axis-reading details[open] dl"));
     assert(await p.isVisible(".item[open] .ledger[open] dl"));
     await p.press("#back","Enter");
     assert.equal(await focusId(),"day");
     assert.equal(await p.inputValue("#day"),"1991-02-04");
     await p.keyboard.press("Tab");
     assert(await p.evaluate(()=>document.activeElement.closest("#birth")!==null));
-    await fill({day:"1991-03-05"});
+    await manual(true);
+    await fill({day:"1991-03-05",clock:"11:39",lat:"35.68",lon:"139.76"});
+    await manual(false);
     await submit();
-    assert.equal(await p.innerText("#type-name"),"稼いで育て、守る型");
-    assert.deepEqual(await p.locator(".item-link span").allTextContents(),["共感力","再投資力","節制力"]);
-    for (const [i,idx] of [0,2,3].entries()) {
-      const link = p.locator(".item-link").nth(i);
-      if (i===1) await link.press("Enter");
-      else await link.click();
-      assert.equal(await p.getAttribute("[data-axis][aria-pressed=true]","data-axis"),String(idx));
-      assert.equal(await p.getAttribute("[data-radar][aria-pressed=true]","data-radar"),String(idx));
-      assert.equal(await p.innerText(".item[open] summary span:first-child"),await link.locator("span").innerText());
-      assert(await p.locator(".item[open] > summary").evaluate(el=>el===document.activeElement));
-    }
+    const title = await p.innerText("#type-name");
+    const summary = await p.innerText(".flow-summary");
+    assert.match(summary,/^.+。$/);
     const action = await p.innerText(".action-text");
-    assert.match(action,/買い足す前.*不便.*手直し/);
-    assert.deepEqual(await p.locator(".item-link").allTextContents(),["共感力 6.6","再投資力 6.5","節制力 6.1"]);
     const original=await p.locator(".choices b").allTextContents();
     const untouched=await p.getAttribute("svg .profile","points");
     const start = requests.length;
@@ -153,16 +163,17 @@ for (const width of [1280, 390, 320]) {
     const results = new Set();
     for(const name of choices) {
       await p.selectOption("#try-skill",name);
-      assert.equal(await p.innerText(".focus-line .item-link span"),name);
-      assert.match(await p.innerText(".focus-line"),/試したい力/);
-      assert.equal(await p.innerText("#type-name"),"稼いで育て、守る型");
+      assert((await p.innerText(".focus-line")).includes("「"+name+"」"));
+      assert.equal(await p.innerText("#type-name"),title);
+      assert.equal(await p.innerText(".flow-summary"),summary);
       assert.deepEqual(await p.locator(".choices b").allTextContents(),original);
       assert.equal(await p.getAttribute("svg .profile","points"),untouched);
       await matchesFocus();
       const text=await p.innerText(".action-text");
-      if(name==="共感力") assert.match(text,/^道具を使った人に不便.*聞き/);
-      if(name==="再投資力") assert.match(text,/^使った人の声.*ひな型/);
-      if(name==="節制力") assert.match(text,/^買い足す前に.*まかなえるか/);
+      if(name==="棚ぼた運") {
+        assert.match(text,/申し出|思いがけず/);
+        assert.doesNotMatch(await p.innerText(".strategy"),/空き時間|配分|準備/);
+      }
       assert(text.length>0 && text.length<=100);
       results.add(text);
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -170,9 +181,18 @@ for (const width of [1280, 390, 320]) {
     assert.equal(results.size,26);
     await p.selectOption("#try-skill","実行力");
     assert.doesNotMatch(await p.innerText(".focus-line"),/持ち味|弱点|苦手/);
-    await click(".focus-line .item-link");
+    await p.press(".strategy .item-link","Enter");
     assert.equal(await p.innerText(".item[open] summary span:first-child"),"実行力");
     assert.equal(await p.innerText(".item[open] strong"),"4.8");
+    assert(await p.locator(".item[open] > summary").evaluate(el=>el===document.activeElement));
+    await click('[data-axis="1"]');
+    await p.locator(".item").nth(4).locator(":scope > summary").click();
+    await click('.item[open] [data-skill]');
+    assert.equal(await p.inputValue("#try-skill"),"棚ぼた運");
+    assert.equal(await focusId(),"try-skill");
+    await click(".strategy .item-link");
+    assert.equal(await p.innerText(".item[open] summary span:first-child"),"棚ぼた運");
+    assert.equal(await p.inputValue("#try-skill"),"棚ぼた運");
     await p.selectOption("#try-skill","");
     assert.equal(await p.innerText(".action-text"),action);
     assert.deepEqual(requests.slice(start),[]);
@@ -186,16 +206,12 @@ for (const width of [1280, 390, 320]) {
       assert.equal(await p.locator(".item").count(),i ? 6 : 8);
       assert.deepEqual(await p.locator("#axis .item .explain b:first-child").evaluateAll(nodes=>
         nodes.filter(el=>el.parentElement.matches(".explain")).map(el=>el.textContent)),meanings[i]);
-      assert.match(await p.innerText(".axis-reading h3"),/点の読み方/);
-      assert(!await p.isVisible(".axis-reading dl"));
-      await click(".axis-reading summary");
-      const cells = await p.locator(".axis-reading dd").allTextContents();
-      const display = parseFloat(cells.pop()), sum = parseInt(cells.pop(),10);
-      assert.equal(cells.reduce((a,v)=>a+Number(v),0),sum);
-      assert.equal(sum/10,display);
-      assert.equal(display,Number(await button.locator("b").innerText()));
-      assert.match(await p.innerText(".axis-reading dl"),/支配星/);
-      await click(".axis-reading summary");
+      const values = (await p.locator(".item strong").allTextContents()).map(v=>Math.round(Number(v)*10));
+      const total = values.reduce((a,n)=>a+n,0);
+      const expected = (Math.round(total/values.length)/10).toFixed(1);
+      assert.equal(await button.locator("b").innerText(),expected);
+      assert.equal(await p.textContent('[data-radar="'+i+'"] tspan'),expected);
+      assert.equal(await p.innerText(".formula"),values.length+"項目の合計 "+(total/10).toFixed(1)+" ÷ "+values.length+" → "+expected+"点（四捨五入）");
       const all = p.locator(".item");
       for(let j=0;j<await all.count();j++) {
         const item = all.nth(j);
@@ -219,14 +235,14 @@ for (const width of [1280, 390, 320]) {
       }
       await fit();
     }
-    assert.match(await p.textContent(".method"),/natal-money-2\.1/);
+    assert.match(await p.textContent(".method"),/natal-money-3\.0/);
 
     await click("#back");
     if (width===1280) {
       // Synthetic local charts at 11:39 in Tokyo. Axis bit order: earning, support, use, keep.
-      const dates = ["1990-01-01","1992-02-17","1990-05-29","1990-03-16","1990-10-24",
-        "1990-11-30","1992-07-14","1990-02-07","2009-12-16","1991-10-29","2026-09-03",
-        "1994-10-06","2003-11-18","2008-07-16","2004-09-09"];
+      const dates = ["1999-11-14","1990-07-07","1991-03-02","1991-05-26","1991-06-12",
+        "1991-12-16","1990-08-10","1990-01-01","2000-11-05","1990-02-21","1990-03-27",
+        "1990-05-17","1990-06-03","1990-11-20","1991-02-13"];
       const titles = new Set();
       for (const [idx,day] of dates.entries()){
         await fill({day});
@@ -270,13 +286,23 @@ for (const width of [1280, 390, 320]) {
     await fill({day:"2000-03-20",clock:"07:35",zone:"UTC"});
     await submit();
     assert.match(await p.innerText(".overview"),/太陽が星座の境界付近.*参考値/);
-    assert(await p.isVisible(".axis-reading"));
+    assert(await p.isVisible(".formula"));
     assert.equal(await p.locator(".item .track i").count(),(await p.getAttribute("[data-axis][aria-pressed=true]","data-axis"))==="0"?8:6);
     await fit();
 
     await click("#back");
     await fill({lon:"181"});
     await manual(false);
+    await click("#advanced > summary");
+    await p.waitForSelector("#prefecture:enabled");
+    for (const id of ["lat","lon","zone","city","fold"]) assert.equal(await p.inputValue("#"+id),"");
+    await p.selectOption("#prefecture","沖縄県");
+    await submit();
+    assert.deepEqual(bodies.at(-1),{day:"2000-03-20",clock:"07:35",latitude:26.2125,longitude:127.68111,zone:"Asia/Tokyo",fold:null});
+    await click("#back");
+    await click("#advanced > summary");
+    await manual(true);
+    await fill({lon:"181"});
     const afterInput = requests.length;
     await p.check("#unknown");
     await click("#submit");
@@ -289,7 +315,7 @@ for (const width of [1280, 390, 320]) {
       await click(".item > summary");
       await click(`[data-axis="${index}"]`);
       assert(await p.isVisible(".item[open] .explain b"));
-      assert.equal(await p.locator("#result .ledger, #result .track, #result .method, #axis > p").count(),0);
+      assert.equal(await p.locator("#result .ledger, #result .track, #result .method, #axis > .formula").count(),0);
       assert(await p.locator(".item .explain").evaluateAll(nodes=>nodes.every(e=>
         e.children.length===1 && e.querySelector("b")?.textContent.trim()===e.textContent.trim() && e.textContent.trim())));
       assert.doesNotMatch(await p.textContent("#result"), /ましょう|活かし方|採点根拠|計算の内訳/);
@@ -301,10 +327,13 @@ for (const width of [1280, 390, 320]) {
       assert.equal(await focusId(),"day");
       assert.equal(await p.textContent("#result"),"");
       for(const id of ["day","clock","city","lat","lon","zone","fold"]) assert.equal(await p.inputValue("#"+id),"");
+      assert.equal(await p.inputValue("#prefecture"),"東京都");
+      assert(!await p.isVisible("#city"));
       assert(!await p.isChecked("#unknown"));
       assert(await p.isEnabled("#day"));
     };
     await verifyClear();
+    await click("#advanced > summary");
     await manual(true);
     await fill({day:"1991-03-05",clock:"11:39",lat:"35.68",lon:"139.76",zone:"Asia/Tokyo"});
     await submit();
@@ -315,3 +344,36 @@ for (const width of [1280, 390, 320]) {
     assert.deepEqual(errors,[]);
   });
 }
+
+test("All 47 prefectures use the same representative coordinates as the career form", async t => {
+  const {PREFECTURES,prefectureLocation} = await import("../v3/alignment-prefectures.mjs");
+  const {EMPTY_BIRTH} = await import("../v3/alignment-session.mjs");
+  const browser = await chromium.launch({channel:"chrome",headless:true});
+  t.after(()=>browser.close());
+  const p = await browser.newPage({viewport:{width:390,height:844},isMobile:true});
+  p.setDefaultTimeout(4000);
+  const posted = [];
+  await p.route("**/*",async route=>{
+    const url = new URL(route.request().url());
+    if(url.hostname !== "127.0.0.1") return route.abort();
+    if(url.pathname.endsWith("/money/score")){
+      posted.push(route.request().postDataJSON());
+      return route.fulfill({status:422,json:{detail:"checked"}});
+    }
+    return route.continue();
+  });
+  await p.goto("http://127.0.0.1:5176/money.html");
+  assert.equal(await p.inputValue("#prefecture"),EMPTY_BIRTH.prefecture);
+  assert.deepEqual(await p.locator("#prefecture option").allTextContents(),PREFECTURES.map(x=>x.name));
+  await p.fill("#day","1991-02-04");
+  await p.fill("#clock","11:37");
+  for(const {name} of PREFECTURES) {
+    await p.selectOption("#prefecture",name);
+    const {capital,latitude,longitude} = prefectureLocation(name);
+    assert((await p.innerText("#location-note")).includes(capital));
+    await p.click("#submit");
+    await p.waitForFunction(()=>document.querySelector("#message").textContent==="checked");
+    assert.deepEqual(posted.at(-1),{day:"1991-02-04",clock:"11:37",latitude,longitude,zone:"Asia/Tokyo",fold:null},name);
+  }
+  assert.equal(posted.length,47);
+});

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { highlights } from "../v3/money-result.mjs";
+import { highlights } from "../v3/money-strategy.mjs";
 import { provisional } from "../v3/money-series.mjs";
 
 test("Part 2 chart: transposed independent column check, 12 signs x 8 skills", () => {

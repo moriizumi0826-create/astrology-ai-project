@@ -2,7 +2,7 @@
 from itertools import combinations
 from math import copysign, floor, isfinite
 
-from .money_axis_rules import AXIS_RULES, HOUSES, ROLES
+from .money_axis_rules import summarize_axis
 from .money_item_links import ITEM_LINKS
 from .money_rules import ANGLES, AXES, COUNTS, EXALT, ORBS, PLANETS, RULES, RULERS, SIGNS, VERSION
 
@@ -157,88 +157,6 @@ def item_score(rule, signs, asc, mc, edges, patterns):
                 key=f"注目する配置　{target} ／ 第{houses[0]}・第{houses[1]}ハウス")
 
 
-def axis_score(rule, signs, asc, edges):
-    """Read one axis from natal placements and aspects, never from item scores."""
-    rows = [dict(kind="base", label="基準", points=50)]
-    mc_id = len(PLANETS)
-
-    def resolve(role):
-        if role.startswith("H"):
-            return RULERS[(asc + int(role[1:]) - 2) % 12]
-        return mc_id if role == "MC" else PLANETS.index(role)
-
-    def title(role):
-        if role.startswith("H"):
-            h = int(role[1:])
-            return f"第{h}室（{SIGNS[(asc+h-2) % 12]}）の支配星・{PLANETS[resolve(role)]}"
-        return role
-
-    def limit(kind, cap):
-        subtotal = sum(r["points"] for r in rows if r["kind"] == kind)
-        adjustment = max(-cap, min(subtotal, cap)) - subtotal
-        if adjustment:
-            group = {"house": "在室", "dignity": "品位", "aspect": "角度"}[kind]
-            rows.append(dict(kind="limit", label=f"{group}の合計 {subtotal:+} を±{cap}以内に調整",
-                             points=adjustment))
-
-    # One planet can rule two signs and also have a named role. Keep its strongest
-    # placement; a neutral role must not hide a relevant one. Ties use rule order.
-    primary = {}
-    for role, destinations in rule.placements.items():
-        planet = resolve(role)
-        house = (signs[planet] - asc) % 12 + 1
-        points = destinations.get(house, 0)
-        if planet not in primary or points > primary[planet][0]:
-            primary[planet] = points, role
-    for role in rule.placements:
-        planet = resolve(role)
-        points, selected = primary[planet]
-        if role != selected:
-            rows.append(dict(kind="duplicate", label=f"{title(role)}は{title(selected)}と同じ天体のため、重ねて数えません。", points=0))
-            continue
-        zodiac = signs[planet]
-        house = (zodiac - asc) % 12 + 1
-        why = (f"{ROLES[role]}を表す{PLANETS[planet]}が、{HOUSES[house]}の領域にあります。"
-               if role.startswith("H") else f"{HOUSES[house]}の領域で、{ROLES[role]}に注目します。")
-        why += rule.destinations[house] if points else "この軸の在室加点には該当しません。"
-        rows.append(dict(kind="house", label=f"{title(role)}が第{house}室にあります。",
-                         points=points, why=why, planet=planet, role=role, house=house))
-        state, points = dignity(planet, zodiac)
-        if points:
-            rows.append(dict(kind="dignity", label=f"{PLANETS[planet]}は{SIGNS[zodiac-1]}（{state}）です。",
-                             points=points, planet=planet, role=role,
-                             why=f"{ROLES[role]}に関わる天体の性質を" +
-                             ("発揮しやすい配置と読みます。" if points > 0 else "生かすには工夫が必要と読みます。")))
-    limit("house", 22)
-    limit("dignity", 8)
-
-    pairs = set()
-    for left, right, weights in rule.links:
-        pair = tuple(sorted((resolve(left), resolve(right))))
-        if pair[0] == pair[1] or pair in pairs or pair not in edges:
-            continue
-        pairs.add(pair)
-        angle, error, strength = edges[pair]
-        weight = weights[ANGLES.index(angle)]
-        points = rounded(strength * weight)
-        relation = {
-            0: "が重なり、一緒に働きやすい関係です。",
-            60: "は、意識して組み合わせると生かしやすい関係です。",
-            90: ("の間の緊張が、やり方を変える刺激になります。" if weight > 0
-                 else "がぶつかりやすく、優先順位を決める工夫が必要です。"),
-            120: "は、自然に連動しやすい関係です。",
-            180: "のどちらかに偏らないよう、両方の条件を確かめたい配置です。",
-        }[angle]
-        why = (f"「{ROLES[left]}」と「{ROLES[right]}」{relation}" if points
-               else "正確な角度からのずれが大きいため、四捨五入すると0点です。")
-        rows.append(dict(kind="aspect", label=f"{title(left)}と{title(right)}が{angle}°を作ります。",
-                         why=why, points=points, pair=pair, roles=(left, right), angle=angle,
-                         orb=error, strength=strength, weight=weight))
-    limit("aspect", 20)
-    total = sum(r["points"] for r in rows)
-    return dict(score=total, rows=rows, theme=rule.theme)
-
-
 def evaluate(longitudes=None, asc=None, mc=None, reason=""):
     valid = longitudes is not None and len(longitudes) == 10 and all(
         isinstance(v, (int, float)) and isfinite(v) and 0 <= v < 360
@@ -249,20 +167,12 @@ def evaluate(longitudes=None, asc=None, mc=None, reason=""):
                  if (hit := aspect(*(longitudes[p] for p in pair)))}
         patterns = list(structures(edges))
         items = [item_score(r, signs, sign(asc), sign(mc), edges, patterns) for r in RULES]
-        # The MC is an angle, not an extra planet in the item or pattern calculations.
-        axis_edges = dict(edges)
-        for i, degree in enumerate(longitudes):
-            if hit := aspect(degree, mc):
-                axis_edges[(i, len(PLANETS))] = hit
     else:
         reason = reason or "出生図の一部を算出できないため、全項目が未採点です。"
         items = [dict(name=r[0], meaning=r[1], score=None, rows=[], aspects=[]) for r in RULES]
     axes = []
     start = 0
-    for name, count, rule in zip(AXES, COUNTS, AXIS_RULES, strict=True):
-        subset = items[start:start+count]
-        reading = (axis_score(rule, signs, sign(asc), axis_edges) if valid
-                   else dict(score=None, rows=[], theme=rule.theme))
-        axes.append(dict(name=name, items=subset, **reading))
+    for name, count in zip(AXES, COUNTS, strict=True):
+        axes.append(summarize_axis(name, items[start:start+count]))
         start += count
     return dict(version=VERSION, axes=axes, reason=reason)

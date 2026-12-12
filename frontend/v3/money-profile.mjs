@@ -20,6 +20,32 @@ const titles = {
   "稼ぎ力・恵まれ度・運用力・キープ力": "四つの力を使い分ける型",
 };
 
+// A single leading axis can be paired with one untied runner-up for context only.
+const flows = {
+  "稼ぎ力": "自分が得意なことで誰のどんな困りごとを解決できるかが、仕事の対価を得る糸口です。",
+  "恵まれ度": "周りからの助けや紹介を受け取ることが、自分だけでは気づきにくい機会への入口です。",
+  "運用力": "今あるお金や道具の使い道を見直し、次に役立つ形に変えるところに持ち味が出そうです。",
+  "キープ力": "今の暮らしに必要なお金を見通し、先々のために残す分を確保するところに持ち味が出そうです。",
+  "稼ぎ力・恵まれ度": "人との縁や周りの助けをきっかけに、自分の得意なことを誰かの役に立つ仕事へつなげる流れです。",
+  "稼ぎ力・運用力": "得意なことで得た対価を、次の仕事に生きる道具や学びに変えていく流れです。",
+  "稼ぎ力・キープ力": "仕事で得たお金のうち、暮らしに残したい分を意識すると、次の仕事にも安心して取り組めそうです。",
+  "恵まれ度・運用力": "人から譲られたものや紹介された機会に、新しい使い道を見つけるところに持ち味が出そうです。",
+  "恵まれ度・キープ力": "身近な人の助けや譲りものを生かすことで、日々の出費を抑え、手元に余裕を残しやすくなります。",
+  "運用力・キープ力": "暮らしのために残す分を見通しておくと、手元の余裕を何に生かすか考えやすくなります。",
+  "稼ぎ力・恵まれ度・運用力": "人の紹介から仕事の機会を得て、その実りを次の挑戦に生かす流れに注目です。",
+  "稼ぎ力・恵まれ度・キープ力": "周りの支えを借りて得意なことを仕事にし、得た対価を暮らしの安心につなぐ流れです。",
+  "稼ぎ力・運用力・キープ力": "仕事で得た対価を、次の成長に使う分と手元に残す分に分けて考えると、両方を大切にできます。",
+  "恵まれ度・運用力・キープ力": "人の厚意で手元に届いたものをうまく使い、日々の負担を軽くして余裕を残す流れです。",
+  "稼ぎ力・恵まれ度・運用力・キープ力": "得意なことを仕事にする場面から、人の助けを受け取る場面、使う分と残す分を決める場面まで、四つの力を生かせます。",
+};
+
+function flowFor(groups, close) {
+  if (close.length > 1) return flows[close.map(g => g.name).join("・")];
+  const next = Math.max(...groups.filter(g => g !== close[0]).map(g => g.score));
+  const related = groups.filter(g => g.score >= next);
+  return related.length === 2 ? flows[related.map(g => g.name).join("・")] : flows[close[0].name];
+}
+
 // Short descriptions for the item used as the starting point.
 const descriptions = {
   発想力: "新しい切り口を探す",
@@ -83,5 +109,5 @@ export function profileFor(axes) {
   const candidates = [...byItem([...close]), ...byItem(groups.filter(g => !close.includes(g)))];
   const strengths = candidates.slice(0, Math.min(2,close.length)).map(g => g.items[0]);
   const support = candidates[strengths.length].items[0];
-  return {title:titles[key], basis, axes:close.map(g => g.name), strengths, support, candidates};
+  return {title:titles[key], flow:flowFor(groups, close), basis, axes:close.map(g => g.name), strengths, support, candidates};
 }

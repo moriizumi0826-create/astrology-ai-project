@@ -15,13 +15,13 @@
     <div class="copy">
       <small>NATAL CHART　 /　 MONEY</small>
       <h1>金運ポテンシャル診断</h1>
-      <p>稼ぐ、恵まれる、増やす、守る。<br>生まれた瞬間の星の配置から、4つの力を<br class="desktop">26項目に分けて読み解きます。</p>
+      <p>稼ぐ、恵まれる、増やす、守る。<br>出生図からお金の巡り方を読み解き、<br class="desktop">自分に合う小さな一歩を見つけます。</p>
       <div class="legend">稼ぎ力　／　恵まれ度　／　運用力　／　キープ力</div>
       <p>占星術の解釈です。収入や資産の増減を予測するものではありません。</p>
     </div>
     <form autocomplete="off" id="birth">
       <h2>出生情報</h2>
-      <p>氏名は不要です。出生地の検索には地名を、出生図の計算には生年月日・現地時刻・緯度経度・時間帯を当サイトのサーバーに送ります。診断の入力内容と結果は保存しません。</p>
+      <p class="intro-help">生年月日と出生時刻を入力し、出生地を確認してください。</p>
       <label class="check"><input id="unknown" type="checkbox">時刻がわからない・解説だけ読みたい</label>
       <p class="no-birth" id="no-birth" hidden>出生情報の入力・送信は不要です。タイプや点数を出さず、4軸と26項目の意味を表示します。</p>
       <div class="fields" id="when">
@@ -29,7 +29,11 @@
         <label>出生時刻（現地）<input id="clock" type="time" required></label>
       </div>
       <fieldset id="location">
-        <legend>出生地</legend>
+        <label for="prefecture">出生地（都道府県）</label>
+        <select id="prefecture" aria-describedby="location-note"></select>
+        <p id="location-note"></p>
+        <details id="advanced"><summary>海外・市区町村・緯度経度で指定</summary>
+        <p>開いている間は、こちらの指定を使います。閉じると詳細入力を消して都道府県に戻ります。</p>
         <div class="fields">
           <select id="country" aria-label="地域"><option value="JP">日本</option><option value="WORLD">海外</option></select>
           <input id="pref" aria-label="都道府県" placeholder="都道府県（任意）" maxlength="20">
@@ -47,10 +51,12 @@
           <label>時間帯（IANA）<input id="zone" placeholder="Asia/Tokyo" maxlength="80"></label>
         </details>
         <p>地名データ　<a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a>（CC BY 4.0）</p>
+        </details>
       </fieldset>
       <label id="repeat" hidden>重複する時刻<select id="fold"><option value="">選択してください</option><option value="0">1回目</option><option value="1">2回目</option></select></label>
       <div id="message" role="status"></div>
       <button id="submit" disabled>4つの力を見る</button>
+      <p class="privacy">氏名は不要です。計算時に生年月日・時刻・緯度経度・時間帯を、地名検索時には地名を当サイトに送信します。入力内容と診断結果は保存しません。</p>
     </form>
   </section>
   <div id="view" hidden>

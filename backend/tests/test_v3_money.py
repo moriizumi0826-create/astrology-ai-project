@@ -1,3 +1,5 @@
+from hashlib import sha256
+import json
 from random import Random
 
 import pytest
@@ -7,8 +9,7 @@ from pydantic import ValidationError
 from backend.v3.money import Birth, comparison_sign, score
 from backend.v3.money_rules import ANGLES, ORBS, PLANETS, RULES
 from backend.v3.money_item_links import ITEM_LINKS
-from backend.v3.money_axis_rules import AXIS_RULES
-from backend.v3.money_score import axis_score
+from backend.v3.money_axis_rules import summarize_axis
 from backend.v3.money_score import aspect, corrections, dignity, evaluate, rounded, sign, structures
 
 
@@ -128,16 +129,11 @@ def test_reproducible_and_all_ledger_sums():
         assert [len(a["items"]) for a in result["axes"]] == [8, 6, 6, 6]
         for axis in result["axes"]:
             items = axis["items"]
-            rows = axis["rows"]
-            assert axis["score"] == sum(r["points"] for r in rows)
+            assert set(axis) == {"name", "items", "count", "total", "score"}
+            assert axis["count"] == len(items)
+            assert axis["total"] == sum(item["score"] for item in items)
+            assert axis["score"] == rounded(axis["total"] / len(items))
             assert 0 <= axis["score"] <= 100
-            for kind, key in (("house", "planet"), ("dignity", "planet"), ("aspect", "pair")):
-                ids = [r[key] for r in rows if r["kind"] == kind]
-                assert len(ids) == len(set(ids))
-            for r in rows:
-                if r["kind"] == "aspect":
-                    assert r["points"] == rounded(r["strength"] * r["weight"])
-                    assert 0 < r["strength"] <= 1 and r["pair"][0] < r["pair"][1]
             for item in items:
                 assert 0 <= item["score"] <= 100
                 assert item["score"] == sum(points for _, points in item["rows"])
@@ -150,7 +146,7 @@ def test_reproducible_and_all_ledger_sums():
 def test_no_placeholder_or_extra_data():
     for result in [evaluate([1]*9, 30, 60), evaluate([float("nan")]*10, 0, 0),
                    evaluate([1]*10, None, 20), score(Birth(day="2000-02-29", clock=None))]:
-        assert all(a["score"] is None and a["rows"] == [] and all(i["score"] is None and not i["aspects"] for i in a["items"])
+        assert all(a["score"] is None and a["total"] is None and all(i["score"] is None and not i["aspects"] for i in a["items"])
                    for a in result["axes"])
     for bad in [dict(full_name="example"), dict(transit="today"), dict(latitude=90),
                 dict(day="2001-02-29"), dict(clock="24:00"), dict(longitude=181)]:
@@ -170,52 +166,36 @@ def test_local_time_to_utc():
     assert "存在しません" in exc.value.detail
 
 
-def test_independent_from_item_values(monkeypatch):
-    from backend.v3 import money_score
-    result = score(birth())
-    assert result["version"] == "natal-money-2.1"
-    monkeypatch.setattr(money_score, "item_score", lambda *args: {"score": 0})
-    other = score(birth())
-    assert [a["score"] for a in other["axes"]] == [a["score"] for a in result["axes"]]
-    assert all(i["score"] == 0 for a in other["axes"] for i in a["items"])
+@pytest.mark.parametrize("scores, expected", [
+    ([60]*5 + [62], 60), ([60]*5 + [63], 61), ([60]*5 + [64], 61),
+    ([54]*7 + [58], 55), ([55]*7 + [59], 56), ([0]*6, 0), ([100]*8, 100),
+    ([20, 90, 30, None, 60, 0], None), ([], None),
+])
+def test_axis_rounding(scores, expected):
+    items = [{"score": n} for n in scores]
+    result = summarize_axis("test", items)
+    assert result["score"] == expected
+    assert result["total"] == (sum(scores) if expected is not None else None)
+    assert result["count"] == len(scores)
+    assert summarize_axis("test", items[::-1])["score"] == expected
 
 
-def test_h2_ruler_and_repeated_roles():
-    # Libra rising, Mars rules H2 (Scorpio) and is in H11 (Leo).
-    signs = [12, 5, 4, 7, 5, 1, 10, 3, 7, 2]
-    for idx, expected in [(0, 10), (2, 12), (3, 0)]:
-        rows = axis_score(AXIS_RULES[idx], signs, 7, {})["rows"]
-        row = next(r for r in rows if r["kind"] == "house" and r["planet"] == 4)
-        assert row["role"] == "H2" and row["house"] == 11 and row["points"] == expected
-    # Cancer rising: Venus rules H4 and H11; only H11 scores at H10.
-    signs[3] = 1
-    rows = axis_score(AXIS_RULES[1], signs, 4, {})["rows"]
-    assert [r["role"] for r in rows if r["kind"] == "house" and r["planet"] == 3] == ["H11"]
+def test_mean_uses_exact_displayed_items():
+    result = score(birth(day="1991-02-04", clock="11:37", latitude=35.69115, longitude=139.70854))
+    assert result["version"] == "natal-money-3.0"
+    assert [a["score"] for a in result["axes"]] == [59, 60, 61, 65]
+    use = result["axes"][2]
+    assert [i["score"] for i in use["items"]] == [59, 58, 69, 62, 59, 58]
+    assert use["total"] == 365 and use["count"] == 6
 
 
-def test_role_weights_strength_and_mc():
-    signs = [1] * 10
-    # Aries rising: Venus rules H2, Mercury rules H6. Same square, different functions.
-    edges = {(2, 4): (90, 3, .5), (2, 7): (90, 3, .5), (3, 10): (60, 0, 1),
-             (3, 6): (90, 3, .5)}
-    def scores(index):
-        return {r["pair"]:r["points"] for r in axis_score(AXIS_RULES[index], signs, 1, edges)["rows"]
-                if r["kind"] == "aspect"}
-    assert scores(0)[(2, 4)] == 2 and scores(0)[(3, 10)] == 7
-    assert scores(2)[(2, 7)] == 2 and scores(3)[(3, 6)] == -4
-
-
-def test_caps_and_extremes():
-    # Deliberately concentrate all eligible pairs, including MC, on one angle.
-    from itertools import combinations
-    for angle, expected in [(0, 20), (180, -20)]:
-        edges = {pair: (angle, 0, 1) for pair in combinations(range(11), 2)}
-        rows = axis_score(AXIS_RULES[0], [6] * 10, 1, edges)["rows"]
-        assert sum(r["points"] for r in rows if r["kind"] == "aspect" or
-                   (r["kind"] == "limit" and r["label"].startswith("角度"))) == expected
-    result = evaluate([30]*10, 0, 30)
-    for axis in result["axes"]:
-        assert axis["score"] <= 100
-        assert sum(r["points"] for r in axis["rows"]) == axis["score"]
-    assert any(r["kind"] == "limit" and r["label"].startswith("在室")
-               for a in result["axes"] for r in a["rows"])
+def test_all_items_match_8563bb7():
+    # Stable longitudes independent of ephemeris version. Covers scores, rows, aspects and labels.
+    rng = Random(913)
+    digest = sha256()
+    for _ in range(48):
+        result = evaluate([rng.random()*360 for _ in range(10)], rng.random()*360, rng.random()*360)
+        for axis in result["axes"]:
+            digest.update(json.dumps(axis["items"], separators=(",", ":"), ensure_ascii=False,
+                                     sort_keys=True).encode())
+    assert digest.hexdigest() == "1bc2708faf01e9116dfb38bbbc970241f128a8b9a0a60a684f8990dfabcffe55"

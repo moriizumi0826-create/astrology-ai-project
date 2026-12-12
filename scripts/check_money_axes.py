@@ -1,10 +1,9 @@
-"""Compare the same synthetic natal charts under the former and current axis rules."""
-from collections import Counter
+"""Check equal-weight axes on deterministic synthetic natal charts."""
 from datetime import date, timedelta
 from statistics import mean, median, quantiles
 
 from backend.v3.money import Birth, score
-from backend.v3.money_rules import AXES
+from backend.v3.money_rules import AXES, COUNTS, VERSION
 from backend.v3.money_score import rounded
 
 
@@ -34,28 +33,23 @@ def summary(matrix):
               "top share %", round(100*leads/len(matrix), 1))
 
 
-def compare(offset):
-    old, new, limits = [], [], Counter()
+def audit(offset):
+    matrix = []
     for birth in charts(offset):
         axes = score(birth)["axes"]
-        prior, current = [], []
-        for axis in axes:
-            items = axis["items"]
-            prior.append(rounded(mean(item["score"] for item in items)))
-            current.append(axis["score"])
-            assert sum(row["points"] for row in axis["rows"]) == axis["score"]
-            for row in axis["rows"]:
-                if row["kind"] == "limit":
-                    limits[row["label"][:2]] += 1
-        old.append(prior)
-        new.append(current)
-    print("sample", offset, "old")
-    summary(old)
-    print("new", "limits", limits)
-    summary(new)
+        assert [a["name"] for a in axes] == list(AXES)
+        for axis, count in zip(axes, COUNTS, strict=True):
+            values = [item["score"] for item in axis["items"]]
+            assert len(values) == count == axis["count"]
+            assert axis["total"] == sum(values)
+            assert axis["score"] == rounded(mean(values))
+        matrix.append([a["score"] for a in axes])
+    print(VERSION, "sample", offset, "n", len(matrix))
+    summary(matrix)
+    sizes = [sum(max(row)-value <= 3 for value in row) for row in matrix]
+    print("within 0.3, groups 1 to 4", [sizes.count(n) for n in range(1, 5)])
 
 
 if __name__ == "__main__":
-    compare(0)
-    compare(1)
-    compare(2)
+    for i in range(3):
+        audit(i)

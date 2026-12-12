@@ -1,10 +1,23 @@
 import { apiUrl } from "./api-origin.mjs";
+import { PREFECTURES, prefectureLocation } from "./alignment-prefectures.mjs";
+import { EMPTY_BIRTH } from "./alignment-session.mjs";
 import { results } from "./money-result.mjs";
 import meanings from "./money-meanings.json";
 
 const $ = id => document.getElementById(id);
 const form = $("birth");
 let request, places = [];
+for (const {name} of PREFECTURES) {
+  const initial = name === EMPTY_BIRTH.prefecture;
+  $("prefecture").add(new Option(name, name, initial, initial));
+}
+
+function describeLocation() {
+  const location = prefectureLocation($("prefecture").value);
+  $("prefecture").disabled = $("advanced").open;
+  $("location-note").textContent = $("advanced").open ? "下の詳細指定を使用中です。" :
+    `${location.capital}の代表地点で計算します。`;
+}
 
 // Validate in document order so a closed details element cannot hide a native error.
 form.noValidate = true;
@@ -30,6 +43,7 @@ function validBirth() {
       return false;
     }
   }
+  if (!$("advanced").open) return true;
   if (!$("places").hidden && !$("places").value) {
     guide("places", "検索結果から出生地を選択してください。");
     return false;
@@ -84,6 +98,7 @@ function changed(event) {
     $("pref").hidden = $("country").value !== "JP";
   }
   if (["lat", "lon", "zone"].includes(id)) forgetPlace();
+  if (id === "prefecture") describeLocation();
   if (id === "unknown") {
     const readingOnly = $("unknown").checked;
     $("day").disabled = $("clock").disabled = $("location").disabled = readingOnly;
@@ -92,6 +107,19 @@ function changed(event) {
     $("submit").textContent = readingOnly ? "未採点で解説を読む" : "4つの力を見る";
   }
 }
+function resetDetails() {
+  forgetPlace();
+  coordinates();
+  $("manual").open = false;
+  $("city").value = $("pref").value = "";
+  $("country").value = "JP";
+  $("pref").hidden = false;
+}
+$("advanced").ontoggle = () => {
+  if (!$("advanced").open) resetDetails();
+  changed({target:$("advanced")});
+  describeLocation();
+};
 form.oninput = changed;
 $("places").onchange = () => coordinates(places[$("places").value]);
 
@@ -182,10 +210,14 @@ form.onsubmit = e => {
     return;
   }
   if (!validBirth()) return;
+  const location = prefectureLocation($("prefecture").value);
+  const manual = $("advanced").open;
   run("score", {
     day: $("day").value, clock: $("clock").value,
-    latitude: $("lat").valueAsNumber, longitude: $("lon").valueAsNumber,
-    zone: $("zone").value.trim(), fold: $("fold").value === "" ? null : Number($("fold").value),
+    latitude: manual ? $("lat").valueAsNumber : location.latitude,
+    longitude: manual ? $("lon").valueAsNumber : location.longitude,
+    zone: manual ? $("zone").value.trim() : "Asia/Tokyo",
+    fold: $("fold").value === "" ? null : Number($("fold").value),
   }, showResults);
 };
 function back() {
@@ -198,9 +230,9 @@ function clear() {
   cancel();
   back();
   form.reset();
-  forgetPlace();
-  $("manual").open = false;
-  $("pref").hidden = false;
+  $("advanced").open = false;
+  resetDetails();
+  describeLocation();
   changed({target:$("unknown")});
 }
 // Focus only after a user returns from the results, never during page load or pagehide.

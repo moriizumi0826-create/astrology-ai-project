@@ -98,3 +98,23 @@ test("No profile for the offline catalog, incomplete axes or missing scores", ()
     assert.equal(profileFor(sample([63,bad,61,60])),null);
   }
 });
+
+test("Flow only groups all four when the title does, including a sole keep lead",()=>{
+  const keep = profileFor(sample([59,60,61,65]));
+  assert.deepEqual(keep.axes,["キープ力"]);
+  assert.match(keep.flow,/残す分.*何に生かす/);
+  assert.notEqual(keep.flow,profileFor(sample([61,59,60,65])).flow);
+  for(let i=0;i<4;i++){
+    const scores=[60,60,60,60];
+    scores[i]=64;
+    const single=profileFor(sample(scores));
+    assert.doesNotMatch(single.flow,/四つの力/);
+    assert.equal(single.axes.length,1);
+    assert.match(single.flow,/^.+。$/);
+  }
+  for(let mask=1;mask<=15;mask++){
+    const p=profileFor(sample(catalog.map((_,i)=>mask&(1<<i)?70:66)));
+    assert.equal(p.flow.includes("四つの力"),mask===15);
+    assert.equal(p.flow.split("。").length,2);
+  }
+});

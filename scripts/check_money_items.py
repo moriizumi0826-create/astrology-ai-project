@@ -22,9 +22,10 @@ def audit(offset):
         for axis in axes:
             values = [i["score"] for i in axis["items"]]
             item_hash.update(bytes(values))
-            assert axis["score"] == sum(row["points"] for row in axis["rows"])
+            assert axis["count"] == len(values) and axis["total"] == sum(values)
+            assert axis["score"] == (sum(values) + len(values)//2) // len(values)
             top = max(values)
-            # Former default selection: first maximum in definition order, including ties.
+            # Distribution diagnostic only: first maximum vs equally split ties.
             first[base + values.index(top)] += 1
             for j, item in enumerate(axis["items"], base):
                 assert item["name"] == RULES[j][0]

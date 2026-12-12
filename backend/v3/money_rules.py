@@ -1,5 +1,5 @@
 """Natal-only rule book. Planet indices are Swiss Ephemeris IDs; signs and houses start at 1."""
-VERSION = "natal-money-2.1"
+VERSION = "natal-money-3.0"
 AXES = ("稼ぎ力", "恵まれ度", "運用力", "キープ力")
 COUNTS = (8, 6, 6, 6)
 PLANETS = "太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星".split()
