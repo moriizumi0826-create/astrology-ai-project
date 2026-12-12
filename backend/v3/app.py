@@ -32,6 +32,7 @@ from backend.v3.map_chat_quota import LocalChatQuota
 from backend.v3.calendar_notes import router as calendar_notes_router
 from backend.v3.visits import router as visits_router
 from backend.v3.alignment import router as alignment_router
+from backend.v3.money import router as money_router
 
 
 API_SECURITY_HEADERS = {
@@ -111,6 +112,7 @@ def create_app(*, auth_mode: str | None = None) -> FastAPI:
     def session(access: AccessSnapshot = Depends(get_access_snapshot)):
         return access
 
+    app.include_router(money_router)
     app.include_router(router)
     app.include_router(profile_router)
     app.include_router(billing_router)

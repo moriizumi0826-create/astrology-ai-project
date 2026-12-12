@@ -1,0 +1,114 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;color:#354638;background:#f8f9f5;font:15px/1.8 "Yu Gothic UI","Meiryo",sans-serif}
+header,nav,.search,.fields,.item summary,dl div{display:flex;align-items:center;gap:12px}
+header,nav,dl div{justify-content:space-between}
+header{padding:20px 6%;background:white;border-bottom:1px solid #dfE5da}
+a{color:#36594f;text-underline-offset:4px}
+header a{text-decoration:none;font-size:13px}
+header a:first-child{font:23px Georgia,serif}
+main{max-width:1130px;padding:40px 30px 80px;margin:auto}
+#intro,#result{display:grid;grid-template-columns:1fr 1.15fr;gap:5%;align-items:start;outline:none}
+.copy{padding:75px 0}
+h1,h2,h3{font-weight:500;line-height:1.5;margin:0 0 .6em;letter-spacing:.02em}
+h1{font-size:clamp(26px,3.2vw,40px);margin:18px 0 26px}
+h2{font-size:25px}
+h3{font-size:17px;margin-top:26px}
+small{color:#756936;letter-spacing:.19em;font:600 12px Georgia,serif}
+p{font-size:14px;color:#566356;margin:8px 0 18px}
+.copy p:first-of-type{font-size:17px;line-height:2.1}
+.legend{font-size:14px;padding:20px 0;margin:32px 0;border-block:1px solid #d2d9c9}
+form,.breakdown,.overview{padding:32px;background:white;border:1px solid #dfe5da;border-radius:18px}
+fieldset{margin:0;padding:0;border:0;min-width:0}
+legend,label{font-size:14px}
+.fields>*{flex:1;min-width:0}
+input,select,button{font:inherit;color:inherit;border:1px solid #bdc8ba;border-radius:7px;background:white;min-height:44px;padding:8px 11px}
+input,select{display:block;width:100%;min-width:0;margin:4px 0 10px;font-size:16px}
+.check{display:flex;align-items:center;gap:8px;margin:2px 0 18px}
+.check input{margin:0;min-height:18px;width:18px;accent-color:#53614a}
+button,summary{cursor:pointer}
+button:hover,summary:hover{background:#eef3eb}
+button:disabled,input:disabled,fieldset:disabled{opacity:.55}
+.search button{min-width:80px;margin-bottom:6px}
+#submit{background:#52624d;color:white;width:100%;margin-top:15px;padding:13px}
+#submit:hover{background:#384f35}
+#message{color:#944019;font-size:14px}
+#manual,.method{font-size:14px;margin:8px 0;color:#435b50}
+#manual[open] summary{margin-bottom:10px}
+nav{margin-bottom:18px}
+nav button{font-size:13px}
+svg{width:100%;display:block;margin:14px auto;max-width:400px}
+.choices{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.choices button{font-size:14px;padding:7px 0}
+.choices b{display:block;font-size:17px}
+[aria-pressed=true],[aria-pressed=true]:hover{color:white;background:#245f90;border-color:#245f90}
+.item{border-top:1px solid #e1e7e6}
+.item summary{list-style:none;padding:12px 0;font-size:14px}
+.item summary::-webkit-details-marker{display:none}
+.item summary span:first-child{width:7em}
+.item summary span:nth-child(2){flex:1}
+.item summary:after{content:"＋";color:#325373}
+.item[open] summary:after{content:"−"}
+.track,.track i{height:9px;background:#e5edf4;border-radius:8px;display:block}
+.track i{background:#347bbb}
+.item strong{color:#235e95;min-width:2.4em;text-align:right;font-variant-numeric:tabular-nums}
+.explain{background:#f4f8fa;padding:16px;font-size:14px}
+dl{font-size:13px;margin-bottom:0}
+dl div{border-top:1px solid #dbe5ec;padding:6px 0}
+dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
+.reading{display:grid;gap:8px;font-size:14px;color:#606959}
+@media(max-width:840px){
+  #intro,#result{grid-template-columns:minmax(0,1fr);gap:22px}
+  main{max-width:610px;padding:24px 15px 50px}
+  .copy{padding:0}
+  .copy p:first-of-type{font-size:15px;line-height:1.8}
+  .legend{margin:14px 0;padding:12px 0;font-size:12px}
+  h1{margin:8px 0}
+  h2{font-size:21px}
+  header{padding:16px}
+  header a:first-child{font-size:18px}
+  .desktop{display:none}
+  form,.breakdown,.overview{padding:18px;min-width:0}
+  .fields,.item summary{gap:7px}
+  .item summary span:first-child{width:6.5em}
+  .choices button{font-size:12px}
+  .choices b{font-size:15px}
+  .explain{padding:10px}
+  svg{max-width:290px}
+  input,select{padding:7px}
+}
+@media(max-width:360px){.fields{display:block}.choices{grid-template-columns:1fr 1fr}header a:first-child{font-size:16px}}
+#result{row-gap:24px}
+#series{grid-column:1/-1;min-width:0;background:white;padding:clamp(16px,4vw,46px);border:1px solid #dfe5da;border-radius:18px;scroll-margin:16px}
+#read-guide,.reading button{font-size:14px;width:100%;margin-bottom:6px;color:#235e75}
+.steps,.two,.combos{display:grid;gap:12px;grid-template-columns:repeat(5,minmax(0,1fr));margin:18px 0}
+.steps button{font-size:16px;padding:8px 0}
+.steps span{display:block;font-size:14px}
+.steps [aria-current=step],.turn button:last-child{background:#435d51;color:white}
+.turn{display:flex;gap:8px;justify-content:flex-end;margin-top:24px}
+#series h3{margin:22px 0 10px}
+#series table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:12px 0}
+#series th,#series td{text-align:center;padding:7px 3px;border-bottom:1px solid #dde5df;font-size:14px}
+#series thead{background:#eef3ec}
+#series tbody th{text-align:left;font-weight:500}
+#series .match,.plan,.notice{background:#eef5fc;color:#1c517e}
+.plan,.notice{padding:14px;border-radius:8px}
+#series .plan{font-size:16px;line-height:2}
+.action{display:grid;grid-template-columns:10.5em 1fr;gap:6px;padding:12px 0;border-top:1px solid #dee5e3;font-size:14px}
+.action b{color:#215b8a}
+.two{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+.combos{grid-template-columns:repeat(3,minmax(0,1fr))}
+.combos div{background:#f4f6f2;padding:16px;border-radius:8px;border-top:4px solid #246a72}
+.combos div:nth-child(2){border-color:#a17435}
+.combos div:nth-child(3){border-color:#53648e}
+@media(max-width:840px){
+  .two,.combos{grid-template-columns:minmax(0,1fr)}
+  .steps{gap:3px}
+  .steps span{font-size:12px;line-height:1.5}
+  .steps button{display:flex;flex-direction:column;align-items:center}
+  #series .all-signs th,#series .all-signs td{font-size:12px;padding:5px 1px}
+  .all-signs thead th:not(:first-child){writing-mode:vertical-rl}
+  .action{grid-template-columns:1fr}
+  .turn button{font-size:13px}
+  #series h2{font-size:19px}
+}

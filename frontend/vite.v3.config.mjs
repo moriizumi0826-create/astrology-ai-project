@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
     }
   }
   const inputs = { app: path.join(directory, "v3/index.html"), entry: path.join(directory, "v3/entry.html"), alignment: path.join(directory, "v3/alignment.html"), career: path.join(directory, "v3/career.html"), login: path.join(directory, "v3/login.html"), callback: path.join(directory, "v3/auth-callback.html"), billing: path.join(directory, "v3/billing.html"), account: path.join(directory, "v3/account.html") };
+  inputs.money = path.join(directory, "v3/money.html");
   if (deployment === "local" && rootEnv.V3_INCLUDE_TEST_LOGIN !== "false") inputs.testLogin = path.join(directory, "v3/test-login.html");
   return {
   // Intentionally independent from legacy VITE_API_BASE_URL and entry pages.
