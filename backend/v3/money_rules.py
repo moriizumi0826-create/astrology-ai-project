@@ -1,5 +1,5 @@
 """Natal-only rule book. Planet indices are Swiss Ephemeris IDs; signs and houses start at 1."""
-VERSION = "natal-money-1.0"
+VERSION = "natal-money-2.1"
 AXES = ("稼ぎ力", "恵まれ度", "運用力", "キープ力")
 COUNTS = (8, 6, 6, 6)
 PLANETS = "太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星".split()
@@ -8,7 +8,7 @@ RULERS = (4, 3, 2, 1, 0, 2, 3, 4, 5, 6, 6, 5)
 EXALT = {0: 1, 1: 2, 2: 6, 3: 12, 4: 10, 5: 4, 6: 7}
 ANGLES = (0, 60, 90, 120, 180)
 ORBS = (8, 5, 6, 6, 8)
-# Name, meaning, focal planets, affinity signs, relevant houses, signed weights in ANGLES order.
+# Name, meaning, focal planets, affinity signs, relevant houses, direct focal pair weights in ANGLES order.
 RULES = (
     ("発想力", "新しい切り口や組み合わせを考える", (2, 7), (3, 11), (3, 5), (7, 6, 6, 9, 2)),
     ("実行力", "考えたことを形にし、続ける", (4, 6), (1, 10), (6, 10), (8, 4, 7, 5, 4)),

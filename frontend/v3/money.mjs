@@ -1,11 +1,62 @@
 import { apiUrl } from "./api-origin.mjs";
 import { results } from "./money-result.mjs";
+import meanings from "./money-meanings.json";
 
 const $ = id => document.getElementById(id);
 const form = $("birth");
 let request, places = [];
 
+// Validate in document order so a closed details element cannot hide a native error.
+form.noValidate = true;
+const manualHints = {
+  lat: "緯度は−89.999999から89.999999までの数値で入力してください（例 35.68）。",
+  lon: "経度は−180から180までの数値で入力してください（例 139.76）。",
+  zone: "時間帯は出生地のIANA名で入力してください（日本は Asia/Tokyo）。地名を検索しても設定できます。",
+};
+
+function guide(id, text) {
+  const field = $(id);
+  if (id in manualHints) $("manual").open = true;
+  $("message").textContent = text;
+  field.setAttribute("aria-invalid", "true");
+  field.setAttribute("aria-describedby", "message");
+  field.focus();
+}
+
+function validBirth() {
+  for (const id of ["day", "clock"]) {
+    if (!$(id).validity.valid && !$(id).disabled) {
+      $(id).reportValidity();
+      return false;
+    }
+  }
+  if (!$("places").hidden && !$("places").value) {
+    guide("places", "検索結果から出生地を選択してください。");
+    return false;
+  }
+  const empty = Object.keys(manualHints).every(id => !$(id).value.trim() && !$(id).validity.badInput);
+  if (!$("manual").open && empty) {
+    const hasCity = $("city").value.trim() !== "";
+    guide(hasCity ? "lookup" : "city", (hasCity
+      ? "「検索」を押して出生地の候補を選んでください。"
+      : "市区町村・都市名を入力し、「検索」を押してください。") +
+      "緯度・経度と時間帯を手入力することもできます。");
+    return false;
+  }
+  for (const [id,hint] of Object.entries(manualHints)) {
+    const field = $(id);
+    if (!field.value.trim() || !field.validity.valid) {
+      guide(id, hint);
+      return false;
+    }
+  }
+  return true;
+}
+
 function cancel() {
+  const invalid = form.querySelector('[aria-invalid="true"]');
+  invalid?.removeAttribute("aria-invalid");
+  invalid?.removeAttribute("aria-describedby");
   request?.abort();
   $("message").textContent = "";
   $("lookup").disabled = $("submit").disabled = false;
@@ -34,8 +85,11 @@ function changed(event) {
   }
   if (["lat", "lon", "zone"].includes(id)) forgetPlace();
   if (id === "unknown") {
-    $("clock").disabled = $("location").disabled = $("unknown").checked;
-    $("submit").textContent = $("unknown").checked ? "未採点で解説を読む" : "4つの力を見る";
+    const readingOnly = $("unknown").checked;
+    $("day").disabled = $("clock").disabled = $("location").disabled = readingOnly;
+    $("when").hidden = $("location").hidden = readingOnly;
+    $("no-birth").hidden = !readingOnly;
+    $("submit").textContent = readingOnly ? "未採点で解説を読む" : "4つの力を見る";
   }
 }
 form.oninput = changed;
@@ -56,8 +110,17 @@ async function run(path, body, done) {
     if (signal.aborted) return;
     if (!response.ok) {
       const message = typeof data.detail === "string" ? data.detail : "日付・時刻・出生地の入力を確認してください。";
-      if (message.includes("2回存在")) $("repeat").hidden = false;
-      $("message").textContent = message;
+      const fields = Array.isArray(data.detail) ? data.detail.map(e => e.loc?.at(-1)) : [];
+      if (message.includes("2回存在")) {
+        $("repeat").hidden = false;
+        guide("fold", message);
+      } else if (message.includes("タイムゾーン") || fields.includes("zone")) {
+        guide("zone", "時間帯を確認できません。"+ manualHints.zone);
+      } else if (message.includes("存在しません")) {
+        guide("clock", message);
+      } else {
+        $("message").textContent = message;
+      }
       return;
     }
     $("message").textContent = "";
@@ -72,11 +135,13 @@ async function run(path, body, done) {
 $("lookup").onclick = () => {
   const city = $("city").value.trim();
   if (!city) {
-    $("message").textContent = "市区町村・都市名を入力してください。";
+    guide("city", "市区町村・都市名を入力してください。緯度・経度と時間帯を手入力することもできます。");
     return;
   }
   forgetPlace();
   coordinates();
+  $("repeat").hidden = true;
+  $("fold").value = "";
   run("places", {city, country:$("country").value, prefecture:$("pref").hidden ? "" : $("pref").value}, data => {
     if (!data.length) {
       $("message").textContent = "候補がありません。地名を変更するか、緯度・経度を入力してください。";
@@ -100,25 +165,28 @@ $("city").onkeydown = e => {
     $("lookup").click();
   }
 };
+function showResults(data) {
+  results($("result"), data);
+  $("intro").hidden = true;
+  $("view").hidden = false;
+  $("result").focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+
 form.onsubmit = e => {
   e.preventDefault();
-  const unknown = $("unknown").checked;
-  if (!unknown && !["lat","lon","zone"].every(id => $(id).value.trim())) {
-    $("message").textContent = "出生地を検索して候補を選ぶか、緯度・経度と時間帯を入力してください。";
+  cancel();
+  // No form values, location lookup or API call in the general reading.
+  if ($("unknown").checked) {
+    showResults({ reason: "出生情報を使わないため、全項目が未採点です。", axes: meanings });
     return;
   }
-  const body = {day: $("day").value, clock: unknown ? null : $("clock").value};
-  if (!unknown) Object.assign(body, {
+  if (!validBirth()) return;
+  run("score", {
+    day: $("day").value, clock: $("clock").value,
     latitude: $("lat").valueAsNumber, longitude: $("lon").valueAsNumber,
     zone: $("zone").value.trim(), fold: $("fold").value === "" ? null : Number($("fold").value),
-  });
-  run("score", body, data => {
-    results($("result"), data);
-    $("intro").hidden = true;
-    $("view").hidden = false;
-    $("result").focus({preventScroll:true});
-    window.scrollTo(0,0);
-  });
+  }, showResults);
 };
 function back() {
   $("result").replaceChildren();
@@ -135,8 +203,14 @@ function clear() {
   $("pref").hidden = false;
   changed({target:$("unknown")});
 }
-$("back").onclick = back;
-$("clear").onclick = clear;
+// Focus only after a user returns from the results, never during page load or pagehide.
+function returnToForm(reset) {
+  if (reset) clear();
+  else back();
+  $($("unknown").checked ? "unknown" : "day").focus();
+}
+$("back").onclick = () => returnToForm(false);
+$("clear").onclick = () => returnToForm(true);
 window.addEventListener("pagehide", clear);
 window.addEventListener("pageshow", e => { if (e.persisted) clear(); });
 clear();

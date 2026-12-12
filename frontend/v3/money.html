@@ -22,11 +22,12 @@
     <form autocomplete="off" id="birth">
       <h2>出生情報</h2>
       <p>氏名は不要です。出生地の検索には地名を、出生図の計算には生年月日・現地時刻・緯度経度・時間帯を当サイトのサーバーに送ります。診断の入力内容と結果は保存しません。</p>
-      <div class="fields">
+      <label class="check"><input id="unknown" type="checkbox">時刻がわからない・解説だけ読みたい</label>
+      <p class="no-birth" id="no-birth" hidden>出生情報の入力・送信は不要です。タイプや点数を出さず、4軸と26項目の意味を表示します。</p>
+      <div class="fields" id="when">
         <label>生年月日<input id="day" type="date" required min="1800-01-01" max="2100-12-31"></label>
         <label>出生時刻（現地）<input id="clock" type="time" required></label>
       </div>
-      <label class="check"><input id="unknown" type="checkbox">時刻がわからない（未採点で解説を読む）</label>
       <fieldset id="location">
         <legend>出生地</legend>
         <div class="fields">
