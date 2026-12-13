@@ -1,5 +1,6 @@
 """Anonymous natal money endpoints."""
 from datetime import date, timezone
+from math import isfinite
 from typing import Literal
 
 import swisseph as swe
@@ -8,7 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.services.birth_timezone import resolve_birth_timezone
 from .location_search import search_locations
-from .money_score import evaluate
+from .money_rules import PLANETS, RULERS, SIGNS
+from .money_score import evaluate, sign
 from .rate_limit import check_request_limit
 
 router = APIRouter(prefix="/api/v3/money")
@@ -60,7 +62,8 @@ def score(birth: Birth):
     utc = local.astimezone(timezone.utc)
     jd = swe.julday(utc.year, utc.month, utc.day, utc.hour + utc.minute / 60 + utc.second / 3600)
     try:
-        positions = [swe.calc_ut(jd, i, swe.FLG_MOSEPH)[0][0] for i in range(10)]
+        coordinates = [swe.calc_ut(jd, i, swe.FLG_MOSEPH)[0] for i in range(10)]
+        positions = [point[0] for point in coordinates]
         _, angles = swe.houses_ex(jd, birth.latitude, birth.longitude, b"W")
     except swe.Error:
         return evaluate()
@@ -68,7 +71,28 @@ def score(birth: Birth):
     # Article comparison metadata only; never feed provisional scores into evaluate().
     if not result["reason"]:
         result["sun"] = comparison_sign(positions[0])
+        # Use the solar centre's true altitude, not the refracted altitude or whole-sign house.
+        try:
+            _, altitude, _ = swe.azalt(jd, swe.ECL2HOR, (birth.longitude, birth.latitude, 0),
+                                       0, 0, coordinates[swe.SUN][:3])
+        except swe.Error:
+            return result
+        if isfinite(altitude) and -90 <= altitude <= 90:
+            result["reading"]["pof"] = fortune_reading(positions, angles[0], altitude)
     return result
+
+
+def fortune_reading(positions, asc, altitude):
+    """Supplement only. Use the natal chart's unrounded longitudes and traditional rulers."""
+    daytime = altitude >= 0
+    arc = positions[swe.MOON] - positions[swe.SUN]
+    longitude = (asc + (arc if daytime else -arc)) % 360
+    # A tiny negative remainder can round to 360.0 in floating point.
+    zodiac = sign(0 if longitude == 360 else longitude)
+    rising = sign(asc)
+    ruler = RULERS[zodiac - 1]
+    return dict(daytime=daytime, sign=SIGNS[zodiac - 1], house=(zodiac - rising) % 12 + 1,
+                ruler=PLANETS[ruler], ruler_house=(sign(positions[ruler]) - rising) % 12 + 1)
 
 
 def comparison_sign(longitude):

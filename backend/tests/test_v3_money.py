@@ -3,10 +3,11 @@ import json
 from random import Random
 
 import pytest
+import swisseph as swe
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from backend.v3.money import Birth, comparison_sign, score
+from backend.v3.money import Birth, comparison_sign, fortune_reading, score
 from backend.v3.money_rules import ANGLES, ORBS, PLANETS, RULES
 from backend.v3.money_item_links import ITEM_LINKS
 from backend.v3.money_axis_rules import summarize_axis
@@ -218,7 +219,7 @@ def test_reading_matches_whole_sign_chart(day, clock, index, expected, ruler, si
     assert item["score"] == expected
     assert any(a["pair"] == pair and a["angle"] == angle and
                item["rows"][a["row"]][1] == a["points"] != 0 for a in item["aspects"])
-    assert set(result["reading"]) == {"rulers"}
+    assert set(result["reading"]) == {"rulers", "pof"}
     assert set(rulers) == {"2", "4", "6", "7", "8", "10", "11"}
     assert all(set(r) == {"planet", "sign", "house"} for r in rulers.values())
 
@@ -232,3 +233,80 @@ def test_rulers_share_natal_boundaries_and_require_complete_data():
         planet="水星", sign="牡羊座", house=12)
     assert "reading" not in evaluate()
     assert "reading" not in score(birth(clock=None))
+
+
+def test_fortune_formulas_and_exact_boundaries():
+    # ASC in Pisces, Mars just before Taurus, Saturn just inside Taurus.
+    positions = [10, 50, 0, 0, 29.999, 0, 30, 0, 0, 0]
+    assert fortune_reading(positions, 350, 0) == dict(
+        daytime=True, sign="牡牛座", house=3, ruler="金星", ruler_house=2)
+    assert fortune_reading(positions, 350, -1e-8) == dict(
+        daytime=False, sign="水瓶座", house=12, ruler="土星", ruler_house=3)
+    assert fortune_reading(positions, 349.999, 1e-8) == dict(
+        daytime=True, sign="牡羊座", house=2, ruler="火星", ruler_house=2)
+    assert fortune_reading(positions, 320, 80)["sign"] == "牡羊座"  # Exactly 360°
+    assert fortune_reading(positions, 10, -80) == dict(
+        daytime=False, sign="魚座", house=12, ruler="木星", ruler_house=1)  # -30°
+    positions[0:2] = [1e-15, 0]
+    assert fortune_reading(positions, 0, 1)["sign"] == "牡羊座"
+
+
+def test_fortune_all_whole_sign_houses_and_traditional_rulers():
+    rulers = "火星 金星 水星 月 太陽 水星 金星 火星 木星 土星 土星 木星".split()
+    for rising in range(12):
+        for zodiac, planet in enumerate(rulers):
+            # Sun at 0°, Moon offset from the ASC by the arc required to land on this sign.
+            arc = (zodiac - rising) % 12
+            positions = [0, arc*30, 60, 90, 120, 150, 180, 210, 240, 270]
+            pof = fortune_reading(positions, rising*30, 15)
+            assert (pof["house"], pof["ruler"]) == (arc + 1, planet)
+            assert pof["ruler_house"] == (int(positions[PLANETS.index(planet)]/30) - rising) % 12 + 1
+
+
+@pytest.mark.parametrize("clock,daytime,zodiac,house,planet,destination", [
+    ("06:44", False, "双子座", 5, "水星", 12), ("06:45", True, "天秤座", 9, "金星", 2),
+    ("17:06", True, "牡羊座", 9, "火星", 11), ("17:07", False, "射手座", 5, "木星", 1),
+])
+def test_fortune_sun_crosses_horizon_inside_one_whole_sign(clock, daytime, zodiac, house,
+                                                          planet, destination):
+    # Tokyo. The Sun stays in house 1 at dawn and 7 at dusk. Apparent altitude is
+    # positive at all four instants. Verify against a separate disc-centre rise/set calculation.
+    place = (139.69167, 35.68944, 0)
+    start = swe.julday(1991, 2, 4, -9)
+    instant = start + (int(clock[:2]) + int(clock[3:])/60)/24
+    rise, setting = [swe.rise_trans(start, swe.SUN, event | swe.BIT_DISC_CENTER | swe.BIT_NO_REFRACTION,
+                                    place, flags=swe.FLG_MOSEPH)[1][0]
+                     for event in (swe.CALC_RISE, swe.CALC_SET)]
+    assert (rise <= instant < setting) == daytime
+    sun = swe.calc_ut(instant, swe.SUN, swe.FLG_MOSEPH)[0]
+    asc = swe.houses_ex(instant, place[1], place[0], b"W")[1][0]
+    assert (sign(sun[0]) - sign(asc)) % 12 + 1 == (1 if clock.startswith("06") else 7)
+    result = score(birth(day="1991-02-04", clock=clock, latitude=place[1], longitude=place[0]))
+    assert result["reading"]["pof"] == dict(daytime=daytime, sign=zodiac, house=house,
+                                             ruler=planet, ruler_house=destination)
+
+
+def test_fortune_uses_location_and_season_not_fixed_hours():
+    def is_day(day, lat, lon):
+        return score(birth(day=day, clock="06:00", latitude=lat, longitude=lon))["reading"]["pof"]["daytime"]
+
+    assert is_day("2000-06-21", 35.68944, 139.69167)
+    assert not is_day("2000-12-21", 35.68944, 139.69167)
+    assert is_day("2000-03-20", 43.06417, 141.34694)
+    assert not is_day("2000-03-20", 26.2125, 127.68111)
+
+
+def test_fortune_is_optional_and_cannot_change_scoring(monkeypatch):
+    expected = score(birth())
+    expected["reading"].pop("pof")
+    for altitude in (float("nan"), 91):
+        monkeypatch.setattr(swe, "azalt", lambda *args: (0, altitude, 1))
+        assert score(birth()) == expected
+
+    def unavailable(*args):
+        raise swe.Error("no altitude")
+
+    monkeypatch.setattr(swe, "azalt", unavailable)
+    assert score(birth()) == expected
+    monkeypatch.setattr(swe, "houses_ex", unavailable)
+    assert "reading" not in score(birth())

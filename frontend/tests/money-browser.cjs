@@ -50,6 +50,7 @@ for (const width of [1280, 390, 320]) {
       assert((await p.innerText(".jump-up")).includes(name));
       assert((await p.textContent("#try-skill option:checked")).includes(name));
       assert((await p.innerText(".strategy .item-link")).includes(name));
+      assert.equal(await p.locator(".fortune-note").count(),group===1?1:0);
     };
     const reset = async()=>{
       await p.press("#clear","Enter");
@@ -71,6 +72,7 @@ for (const width of [1280, 390, 320]) {
       for (let i=0;i<4;i++){
         await click('[data-axis="'+i+'"]');
         assert.equal(await p.locator(".item").count(),i?6:8);
+        assert.equal(await p.locator(".fortune-note").count(),0);
         await click(".item > summary");
         await click('[data-axis="'+i+'"]');
         assert(await p.isVisible(".item[open] .explain b"));
@@ -129,8 +131,13 @@ for (const width of [1280, 390, 320]) {
     assert(await p.isVisible(".item[open] .ledger[open] dl"));
     await click('[data-axis="1"]');
     await selected(1,"財産の引き継ぎ");
+    assert.equal(await p.locator("#axis .fortune-note details[open]").count(),0);
+    await p.press(".fortune-note summary","Enter");
+    assert.match(await p.innerText(".fortune-note"),/採点外[\s\S]*第9室（専門的な学び）の水瓶座[\s\S]*土星は第8室[\s\S]*昼の式　ASC＋月−太陽/);
+    await fit();
     await p.locator(".item > summary").nth(4).click();
     await selected(1,"棚ぼた運");
+    assert.equal(await p.locator(".fortune-note details[open]").count(),1);
     await click(".item[open] [data-skill]");
     assert.equal(await focus(),"try-skill");
     await click(".strategy .item-link");
@@ -189,6 +196,23 @@ for (const width of [1280, 390, 320]) {
     await p.keyboard.press("Tab");
     assert(await p.evaluate(()=>document.activeElement.closest("#birth")!==null));
     if (width===390) {
+      for (const [day,clock,route,story] of [
+        ["1970-08-06","01:43",3,/近所.*募集.*機材.*共同.*会費/],
+        ["1982-10-21","20:44",4,/家族の紹介.*仲間.*作業場.*融通.*時間帯/],
+      ]) {
+        await dates(day,clock);
+        const result=await scored();
+        assert.deepEqual(result.reading.pof,{daytime:false,sign:"牡牛座",house:11,ruler:"金星",ruler_house:route});
+        const count=bodies.length;
+        await p.press('[data-radar="1"]',"Enter");
+        assert.equal(await p.locator(".fortune-note").count(),1);
+        assert.match(await p.innerText(".fortune-note p"),story);
+        await click(".fortune-note summary");
+        assert.match(await p.innerText(".fortune-note details"),/夜の式　ASC＋太陽−月/);
+        await fit();
+        assert.equal(bodies.length,count);
+        await click("#back");
+      }
       const practices=[];
       for (const [day,time,name,points,source,action,measure] of [
         ["2003-02-27","20:20","発想力",74,/火星（射手座）は第3室[\s\S]*加点.*水星と土星の120°/,/一枚の案内/,/質問せず/],
@@ -278,6 +302,20 @@ for (const width of [1280, 390, 320]) {
     await dates("1991-02-04","11:37");
     await scored();
     await selected(3,"管理力");
+    await p.selectOption("#try-skill","棚ぼた運");
+    const strategy=await p.innerText(".insight");
+    const list=await p.locator(".item > summary").allTextContents();
+    await reset();
+    // A 3.0 server before this change still has rulers but no POF. Everything else must match.
+    const old=structuredClone(data);
+    delete old.reading.pof;
+    await p.route("**/api/v3/money/score",route=>route.fulfill({json:old}),{times:1});
+    await dates("1991-02-04","11:37");
+    await scored();
+    await p.selectOption("#try-skill","棚ぼた運");
+    assert.equal(await p.locator(".fortune-note").count(),0);
+    assert.equal(await p.innerText(".insight"),strategy);
+    assert.deepEqual(await p.locator(".item > summary").allTextContents(),list);
     await reset();
     assert.deepEqual(await p.evaluate(()=>[localStorage.length,sessionStorage.length,document.cookie]),[0,0,""]);
     assert.deepEqual(errors,[]);

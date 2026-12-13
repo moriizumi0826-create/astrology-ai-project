@@ -135,6 +135,12 @@ dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
 #axis h3{margin:16px 0 8px;font-weight:600}
 .formula{background:#eff6f4;padding:10px 14px;color:#234e46;font-variant-numeric:tabular-nums;border-radius:8px;margin:6px 0}
 .formula b{font-size:17px;white-space:nowrap}
+.fortune-note{border-left:3px solid #bea364;margin:14px 0 8px;padding-left:12px;font-size:14px;line-height:1.7}
+.fortune-note strong{color:#54451f}
+.fortune-note span{display:inline-block;margin-left:9px;color:#706038;font-size:12px}
+.fortune-note p{margin:3px 0;color:#354638}
+.fortune-note details{color:#526558;font-size:13px}
+.fortune-note summary{color:#195d55;padding:6px 0;width:fit-content}
 .hint,.disclaimer,.privacy,#location-note{font-size:13px;line-height:1.7;margin:8px 0}
 #location-note{margin-top:-4px}
 .method>summary{padding:9px 0;font-size:14px;color:#295d51}

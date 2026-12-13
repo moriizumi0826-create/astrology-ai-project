@@ -1,6 +1,7 @@
 import { highlights, strategyFor } from "./money-strategy.mjs";
 import { profileFor, closePoints } from "./money-profile.mjs";
 import { radar } from "./money-radar.mjs";
+import { fortuneNote } from "./money-fortune.mjs";
 
 const themes = ["仕事で対価を得る", "人や環境から受け取る", "資産を生かし増やす", "手元に残して守る"];
 const value = n => n == null ? "未採点" : (n / 10).toFixed(1);
@@ -138,6 +139,7 @@ export function results(root, data) {
     const axis = axes[i];
     panel.innerHTML = `<h3>${axis.name}　${themes[i]}</h3>
       ${profile ? `<p class="formula">${axis.count}項目の合計 ${value(axis.total)} ÷ ${axis.count} → <b>${value(axis.score)}点</b>（四捨五入）</p>` : ""}
+      ${profile && i === 1 ? fortuneNote(data.reading?.pof) : ""}
       <p class="hint">項目を開くと${profile ? "意味と得点の根拠" : "意味"}がわかります。</p>
       ${axis.items.map(itemView).join("")}`;
   }
