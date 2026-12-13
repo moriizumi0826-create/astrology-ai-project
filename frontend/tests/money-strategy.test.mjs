@@ -126,3 +126,76 @@ test("Real nonzero pair strength, type of angle and house change the trial",()=>
   assert.match(trial(90,3).prominent.cue,/90°/);
   assert.equal(trial(180,-3).peer.name,"共感力");
 });
+
+const reading = {rulers:Object.fromEntries([2,4,6,7,8,10,11].map(h=>[h,{planet:"土星",house:3,sign:"乙女座"}]))};
+function exampleChart(points,angle=0) {
+  const rows = [["基準",50],["火星・乙女座の品位（中立）",0],["天王星・山羊座の品位（中立）",0],
+    ["火星・海王星 "+angle+"°",points]];
+  return chart(rows,[{row:3,kind:"主天体と相手",planets:[4,8],roles:["動き出す決断力","先行きへの期待"],points,angle}]);
+}
+
+test("A negative aspect can replace an otherwise strong companion without retaining its label",()=>{
+  const axes=exampleChart(-4);
+  const scores={タイミング力:54,実行力:48,良縁運:69};
+  for(const i of axes.flatMap(a=>a.items)) i.score=scores[i.name]??55;
+  const p=strategyFor(axes,"タイミング力",reading);
+  assert.equal(p.peer,p.companion);
+  assert.equal(p.peer.name,"実行力");
+  assert.equal(p.peer.score,48);
+  assert.equal(p.relation,"check");
+  assert.doesNotMatch(p.context,/足がかり/);
+  assert.match(p.action,/一工程/);
+  const other=strategyFor(axes.map(a=>({...a,items:a.items.map(i=>({...i,aspects:[]}))})),"タイミング力",reading);
+  assert.equal(other.companion.name,"良縁運");
+  assert.equal(other.relation,"support");
+  assert.notEqual(p.action,other.action);
+});
+
+test("All 26 practice paths keep the actual helper, step and outcome together",()=>{
+  for (const s of [42,54,69,74,88]) for (const points of [-4,0,4]) {
+    const axes=exampleChart(points,60);
+    const all=axes.flatMap(a=>a.items);
+    all.forEach(i=>i.score=s);
+    for(const it of all) {
+      const p=strategyFor(axes,it.name,reading);
+      assert(p.resource.place.includes("第3室"));
+      assert.equal(p.companion,p.peer);
+      assert(p.action && p.scene && p.measure.endsWith("。"));
+      assert.doesNotMatch(p.action+p.measure,/undefined|前に推薦してくれた人|自分が担った部分を相手が説明|今も使い続けられる事情/);
+      if(!points) assert.equal(p.resource.aspect,undefined);
+      if(p.companion){
+        assert.equal(p.peer.score,s);
+        assert.equal(p.relation,"near");
+        assert.doesNotMatch(p.context,/足がかり/);
+      } else {
+        assert.equal(p.context,"");
+        assert.equal(p.relation,"solo");
+      }
+    }
+  }
+  assert.equal(strategyFor(catalog,"発想力",reading),null);
+});
+
+test("Every gap takes priority over an advanced action and measures its own result",()=>{
+  for (const name of Object.keys(sequences)) {
+    const axes=chart([["基準",86]]);
+    const next=sequences[name][0];
+    axes.flatMap(a=>a.items).find(it=>it.name===next).score=47;
+    const p=strategyFor(axes,name,reading);
+    assert.equal(p.relation,"gap");
+    assert.equal(p.companion.name,next);
+    assert.notEqual(p.action,advanced[name][1]);
+    assert(p.measure);
+    if(name==="目利き力") assert.match(p.action+p.measure,/解約条件.*負担/);
+    if(name==="引き立て") assert.match(p.action+p.measure,/範囲.*納期/);
+  }
+});
+
+test("A hypothetical handover asks about maintenance and a future decision",()=>{
+  const axes=exampleChart(4,60);
+  axes.flatMap(a=>a.items).find(i=>i.name==="目利き力").score=78;
+  const p=strategyFor(axes,"財産の引き継ぎ",reading);
+  assert.equal(p.companion.name,"目利き力");
+  assert.match(p.action,/手入れと頻度/);
+  assert.match(p.measure,/一年.*続けられ/);
+});

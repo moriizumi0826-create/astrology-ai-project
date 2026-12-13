@@ -199,3 +199,36 @@ def test_all_items_match_8563bb7():
             digest.update(json.dumps(axis["items"], separators=(",", ":"), ensure_ascii=False,
                                      sort_keys=True).encode())
     assert digest.hexdigest() == "1bc2708faf01e9116dfb38bbbc970241f128a8b9a0a60a684f8990dfabcffe55"
+
+
+@pytest.mark.parametrize("day,clock,index,expected,ruler,sign_name,destination,pair,angle", [
+    ("2003-02-27", "20:20", 0, 74, "火星", "射手座", 3, (2, 6), 120),
+    ("1967-06-27", "17:29", 0, 74, "土星", "牡羊座", 5, (2, 7), 60),
+    ("1960-11-22", "01:37", 15, 86, "金星", "山羊座", 5, (3, 9), 120),
+    ("1979-08-12", "04:40", 10, 88, "水星", "獅子座", 1, (0, 5), 0),
+])
+def test_reading_matches_whole_sign_chart(day, clock, index, expected, ruler, sign_name,
+                                          destination, pair, angle):
+    result = score(birth(day=day, clock=clock, latitude=35.68944, longitude=139.69167))
+    assert result["version"] == "natal-money-3.0"
+    rulers = result["reading"]["rulers"]
+    assert rulers["2"] == dict(planet=ruler, sign=sign_name, house=destination)
+    items = [item for axis in result["axes"] for item in axis["items"]]
+    item = items[index]
+    assert item["score"] == expected
+    assert any(a["pair"] == pair and a["angle"] == angle and
+               item["rows"][a["row"]][1] == a["points"] != 0 for a in item["aspects"])
+    assert set(result["reading"]) == {"rulers"}
+    assert set(rulers) == {"2", "4", "6", "7", "8", "10", "11"}
+    assert all(set(r) == {"planet", "sign", "house"} for r in rulers.values())
+
+
+def test_rulers_share_natal_boundaries_and_require_complete_data():
+    positions = [0.0] * 10
+    positions[3] = 59.999
+    assert evaluate(positions, 29.999, 0)["reading"]["rulers"]["2"] == dict(
+        planet="金星", sign="牡牛座", house=2)
+    assert evaluate(positions, 30, 0)["reading"]["rulers"]["2"] == dict(
+        planet="水星", sign="牡羊座", house=12)
+    assert "reading" not in evaluate()
+    assert "reading" not in score(birth(clock=None))

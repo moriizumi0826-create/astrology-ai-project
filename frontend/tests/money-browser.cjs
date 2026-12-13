@@ -155,7 +155,7 @@ for (const width of [1280, 390, 320]) {
         await selected(i,it.name);
         assert.equal(await p.innerText(".flow-summary"),original);
         assert.equal(await p.getAttribute("svg .profile","points"),polygon);
-        assert.match(await p.innerText(".strategy"),/注意点[\s\S]*試す一歩/);
+        assert.match(await p.innerText(".strategy"),/注意点[\s\S]*試す一歩[\s\S]*確かめること/);
         assert((await p.innerText(".focus-line")).includes((it.score/10).toFixed(1)));
       }
       const values=(await p.locator(".item strong").allTextContents()).map(v=>Math.round(Number(v)*10));
@@ -189,6 +189,37 @@ for (const width of [1280, 390, 320]) {
     await p.keyboard.press("Tab");
     assert(await p.evaluate(()=>document.activeElement.closest("#birth")!==null));
     if (width===390) {
+      const practices=[];
+      for (const [day,time,name,points,source,action,measure] of [
+        ["2003-02-27","20:20","発想力",74,/火星（射手座）は第3室[\s\S]*加点.*水星と土星の120°/,/一枚の案内/,/質問せず/],
+        ["1967-06-27","17:29","発想力",74,/土星（牡羊座）は第5室[\s\S]*加点.*水星と天王星の60°/,/遊びのルール/,/もう一度遊びたい/],
+        ["1960-11-22","01:37","目利き力",86,/レンタル.*契約/,/防衛力（5\.8点）[\s\S]*更新料.*解約条件/,/負担/],
+        ["1979-08-12","04:40","引き立て",88,/第10室の支配星/,/実行力（4\.7点）[\s\S]*納期.*範囲/,/見本にかかった時間/],
+        ["1979-02-21","08:32","軌道修正力",41,/作業設備/,/所要時間と費用/,/費用.*何分/],
+        ["1950-07-14","17:41","タイミング力",54,/減点.*火星と海王星の0°/,/実行力（4\.8点）も少しずつ/,/準備/],
+      ]){
+        await dates(day,time);
+        const result=await scored();
+        assert(result.reading.rulers["2"]);
+        const count=bodies.length;
+        await p.selectOption("#try-skill",name);
+        assert((await p.innerText(".focus-line")).includes((points/10).toFixed(1)));
+        const content=await p.innerText(".strategy");
+        assert.match(content,source);
+        assert.doesNotMatch(content,/4\.8点）を足がかり|前に推薦してくれた|自分が担った部分を相手が説明/);
+        assert.match(await p.innerText(".action-text"),action);
+        assert.match(await p.innerText(".measure"),measure);
+        practices.push(await p.locator(".strategy p").first().evaluate(el=>el.childNodes[1].textContent));
+        await click(".strategy .item-link");
+        await click(".item[open] .ledger summary");
+        if(name==="発想力") assert.match(await p.innerText(".ledger[open]"),day.startsWith("2003")?/水星・土星 120°/:/水星・天王星 60°/);
+        await click(".item[open] [data-skill]");
+        assert.equal(await p.innerText(".strategy"),content);
+        assert.equal(bodies.length,count);
+        await fit();
+        await click("#back");
+      }
+      assert.notEqual(practices[0],practices[1]);
       const readings=[];
       for(const [day,time,name,score,check] of [
         ["1956-03-08","17:17","棚ぼた運","4.3",/招待|おすそ分け/],

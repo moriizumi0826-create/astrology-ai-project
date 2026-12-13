@@ -168,3 +168,5 @@ dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
   .insight h2{margin-bottom:8px}
   .strategy h3{margin-top:12px}
 }
+.measure{display:block;margin-top:8px;border-top:1px solid #d2e2db;padding-top:6px}
+.measure b{display:inline-block;margin-right:.65em}

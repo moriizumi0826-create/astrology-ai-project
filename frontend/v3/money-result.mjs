@@ -31,8 +31,33 @@ function overview(profile, axes, data) {
   </section>`;
 }
 
+function aspectCue(aspect,pairing) {
+  const [a,b] = aspect.roles;
+  if (aspect.points<0) {
+    const effect = aspect.angle===180 ? "の間で迷いがち" :
+      aspect.angle===90 ? "がぶつかりやすい" : "が重なり、片方に偏りがち";
+    return `減点　${pairing}では「${a}」と「${b}」${effect}です。`;
+  }
+  const effect = {0:"が一緒に働きます",60:"は意識して組み合わせると生きます",
+    90:"の緊張が工夫を促します",120:"が自然につながります",180:"を見比べると発見があります"};
+  return `加点　${pairing}では「${a}」と「${b}」${effect[aspect.angle]}。`;
+}
+
 function strategyView(axes, plan) {
   const {focus, plus, minus, band, scene, caution, action, peer, context, bridge, prominent} = plan;
+  if (plan.resource) {
+    const {place,pairing,aspect} = plan.resource;
+    const helper = plan.companion;
+    const other = helper ? `　${helper.name}（${value(helper.score)}点）${context}` : "";
+    const stage = ["対価につなぐ","機会を受け取る","手元のものを生かす","お金を残す"][focus.axis];
+    const cue = aspect ? aspectCue(aspect,pairing) :
+      plus ? "加点　"+plus.cue : minus ? "減点　"+minus.cue : "";
+    return `<h3 class="focus-line">${axes[focus.axis].name}の「${focus.name}」 ${value(focus.score)}点</h3>
+      <p><b>${stage}</b>${scene}<span class="source">${place}${cue ? "<br>"+cue : ""}</span></p>
+      <p><b>注意点</b>${caution}</p>
+      <p class="action-text"><b>試す一歩${other}</b>${action}<span class="measure"><b>確かめること</b>${plan.measure}</span></p>
+      <button class="item-link" aria-controls="axis">${focus.name}の得点と根拠を見る ↓</button>`;
+  }
   const source = (factor, sign) => {
     if (!factor) return "";
     const extra = prominent && Math.sign(prominent.points)===sign ? ` ／ ${prominent.cue}` : "";
@@ -83,6 +108,7 @@ function method(version) {
   return `<details class="method"><summary>採点方法とタイプの読み方</summary>
     <p>各項目は内部50点から始め、天体の位置・品位・角度などで加減し、0〜100点の整数を10で割って表示します。4軸はそれぞれの項目の単純平均です。最後に小数第2位を四捨五入します。</p>
     <p>タイプでは最高点から${value(closePoints)}点以内の軸を一緒に読みます。「おまかせ」はその中で点の高い項目を一例として選びます。同点は一覧順です。軸を選ぶと、その軸で最後に選んだ項目か、得点の高い項目が開きます。選び直してもタイプや点数は変わりません。</p>
+    <p>試す場面は支配星の所在やサインから読みます。表示する角度は項目の加減点に含まれるものです。場面や組み合わせによる追加の配点はありません。</p>
     <p>ハウス（室）は生活の領域、支配星はその室の星座を担当する天体です。天体の組と項目により、同じ角度でも意味と配点が異なります。合・60°・90°・120°・180°の許容差は順に8°・5°・6°・6°・8°。近いほど強く、同じペアは一度まで。複合配置は項目ごとに最も強い一組だけを採用します。</p>
     <p>出生図・トロピカル・ホールサイン ／ ${version}</p></details>`;
 }
@@ -131,7 +157,7 @@ export function results(root, data) {
   const toReading = () => jump(choice,root.querySelector(".try-choice"));
 
   function choose(name, explicit = false) {
-    const plan = strategyFor(axes,name);
+    const plan = strategyFor(axes,name,data.reading);
     const {axis,index} = plan.focus;
     if (explicit) remembered.set(axis,name);
     choice.value = name;

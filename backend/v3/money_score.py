@@ -175,4 +175,16 @@ def evaluate(longitudes=None, asc=None, mc=None, reason=""):
     for name, count in zip(AXES, COUNTS, strict=True):
         axes.append(summarize_axis(name, items[start:start+count]))
         start += count
-    return dict(version=VERSION, axes=axes, reason=reason)
+    result = dict(version=VERSION, axes=axes, reason=reason)
+    if valid:
+        # Interpretation only. Reuse the same whole-sign chart and traditional rulers.
+        # Keep the integer scores, contribution rows and unscored response unchanged.
+        rising = sign(asc)
+        rulers = {}
+        for house in (2, 4, 6, 7, 8, 10, 11):
+            planet = RULERS[(rising + house - 2) % 12]
+            zodiac = signs[planet]
+            rulers[str(house)] = dict(planet=PLANETS[planet], sign=SIGNS[zodiac - 1],
+                                      house=(zodiac - rising) % 12 + 1)
+        result["reading"] = dict(rulers=rulers)
+    return result

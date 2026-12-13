@@ -1,3 +1,4 @@
+import { resourceFor, applyPractice } from "./money-practice.mjs";
 import { profileFor, closePoints } from "./money-profile.mjs";
 import { advanced, checks, levels, partners, sequences } from "./money-readings.mjs";
 
@@ -45,8 +46,8 @@ const readings = {
     ["知識や道具を貸してくれる人との接点が、負担を減らして挑戦を続ける助けになります。","親切に甘えすぎないよう、頼める範囲やお返しの認識を確かめましょう。","手伝いの申し出があれば、助かる範囲と必要な期間を具体的に伝えてみましょう。"],
   ],
   引き立て: [
-    ["自分が引き受けた役割や成果が人に見えると、次の役を任せてもらうきっかけになります。","チームの成果では、自分の担当が相手に伝わっていないことがあります。","以前の仕事を一つ選び、自分が担った部分と変化を、見守ってくれた人に伝えてみましょう。"],
-    ["経験を知る人の推薦を通じて、自分だけでは届きにくい仕事に接点が生まれます。","期待に応えようと、引き受けられる範囲を超えないように。","推薦を頼める人に、次に任されたい役割と対応できる範囲を一つずつ伝えましょう。"],
+    ["自分が引き受けた役割や成果が人に見えると、次の役を任せてもらうきっかけになります。","チームの成果では、自分の担当が相手に伝わっていないことがあります。","任されたい仕事の例を一つ選び、自分で担える部分を短く説明してみましょう。"],
+    ["経験を知る人の推薦を通じて、自分だけでは届きにくい仕事に接点が生まれます。","期待に応えようと、引き受けられる範囲を超えないように。","紹介してもらうとしたら、どんな役割をどこまで引き受けたいか書いてみましょう。"],
   ],
   財産の引き継ぎ: [
     ["受け継いだ道具や資料の背景を知ることで、今の仕事に残せる価値が見えてきます。","思い入れの強さと、今も役立つかどうかは分けて考えましょう。","譲られたものがあれば、以前の使い方を聞き、今も生かせる点を一つ探してみましょう。"],
@@ -77,12 +78,12 @@ const readings = {
     ["需要や予定の変化に気づくと、今まで出番のなかったものを生かす時期を見極めやすくなります。","一度の変化だけで急いで予定を変えないように。","同じ相談が続くなど、動き出す目印にしたい変化を一つ決めてみましょう。"],
   ],
   軌道修正力: [
-    ["使った費用と得られた反応を見比べると、次に変えるべき点を絞り込めます。","一度の結果に引っ張られると、うまくいっている部分まで変えがちです。","最近の取り組みを一つ振り返り、予想と実際が違った点だけ見直してみましょう。"],
-    ["状況が変わったとき、同じ道具や予算の使い方を切り替えて立て直す場面で役立ちます。","あれこれ一度に変えると、どの変更が役立ったか確かめにくくなります。","反応が変わったものを一つ選び、次は届け方だけ変えて違いを見てみましょう。"],
+    ["使った費用と得られた反応を見比べると、次に変えるべき点を絞り込めます。","一度の結果に引っ張られると、うまくいっている部分まで変えがちです。","一回の作業にかかった費用を見積もりと比べ、差がある部分だけ変えてみましょう。"],
+    ["状況が変わったとき、同じ道具や予算の使い方を切り替えて立て直す場面で役立ちます。","あれこれ一度に変えると、どの変更が役立ったか確かめにくくなります。","一工程だけ別の方法を試し、同じ量を仕上げるまでの時間を比べましょう。"],
   ],
   再投資力: [
-    ["一度得た利益を、次の仕事の質を上げる学びや準備につなげる視点です。","次の可能性に期待するほど、何を改善したいのかが曖昧になりがちです。","前回の利益で次に改善したいことを一つ挙げ、どんな変化なら役立ったと言えるか考えましょう。"],
-    ["一度の成果を次も使える道具や仕組みに変えると、同じ負担を繰り返さずに済みます。","元手をかけて作り直しても、次の出番がなければ使いきれません。","前回の仕事で手間のかかった部分を一つ選び、利益を使って整えたら何回役立つか見積もりましょう。"],
+    ["一度得た利益を、次の仕事の質を上げる学びや準備につなげる視点です。","次の可能性に期待するほど、何を改善したいのかが曖昧になりがちです。","利益が残ったときに改善したいことを一つ選び、効果を測る目安を決めましょう。"],
+    ["一度の成果を次も使える道具や仕組みに変えると、同じ負担を繰り返さずに済みます。","元手をかけて作り直しても、次の出番がなければ使いきれません。","同じ作業を繰り返すなら、利益を使って整えた道具が何回役立つか見積もりましょう。"],
   ],
   管理力: [
     ["支払った日や入金日を記録すると、手元にいくら残るのか見通しを持ちやすくなります。","少額の支出や引き落とし日のずれは、記憶だけでは抜けがちです。","今日の入出金を一件、日付と金額が分かる形で書き、明細と照らしてみましょう。"],
@@ -178,12 +179,25 @@ function readFactors(item) {
 }
 
 function companion(name, items, role) {
-  const options = partners[name].map(([key,step])=>({peer:items.find(it=>it.name===key),step}));
+  const options = partners[name].map(([key,step],index)=>({peer:items.find(it=>it.name===key),step,index}));
   const gap = options[0].peer.score-options[1].peer.score;
   return Math.abs(gap)<=closePoints ? options[role] : options[gap>0?0:1];
 }
 
-export function strategyFor(axes, selected = "") {
+// Resolve the wording only after the final trial has chosen its actual companion.
+function withCompanion(plan,peer,gap) {
+  if (!peer) return {...plan,peer:null,companion:null,relation:"solo",context:""};
+  const {focus} = plan;
+  const near = Math.abs(focus.score-peer.score)<=closePoints;
+  const relation = gap ? "gap" : near ? "near" : peer.score<50 ? "check" :
+    peer.score>=70 && focus.score>=70 ? "both" : peer.score>focus.score ? "support" : "check";
+  const context = gap ? "を補うひと工夫" : peer.score<50 ? "も少しずつ" :
+    relation==="support" ? "を足がかりに" : relation==="both" ? "も生かして" :
+    near ? "と組み合わせて" : "も意識して";
+  return {...plan,peer,companion:peer,relation,context};
+}
+
+export function strategyFor(axes, selected = "", reading) {
   const profile = profileFor(axes);
   if (!profile) return null;
   const items = profile.candidates.flatMap(g=>g.items);
@@ -191,6 +205,7 @@ export function strategyFor(axes, selected = "") {
   if (!focus || !readings[focus.name]) return null;
   const item = axes[focus.axis].items[focus.index];
   const {plus,minus,role,accent} = readFactors(item);
+  const resource = resourceFor(reading, item);
   const band = item.score < 50 ? "low" : item.score >= 85 ? "advanced" : item.score >= 70 ? "high" : "middle";
   const risk = minus?.role >= 0 ? minus.role : role;
   const route = plus?.role >= 0 ? plus.role : role;
@@ -205,7 +220,7 @@ export function strategyFor(axes, selected = "") {
   const [next,together,pitfall,safeguard] = sequences[item.name];
   const follow = items.find(it=>it.name===next);
   const gap = item.score-follow.score>=12 && follow.score<60;
-  const option = companion(item.name,items,accent?.role ?? role);
+  const option = companion(item.name,items,resource?.mode ?? accent?.role ?? role);
   const angle = accent?.angle;
   // A close square or tense conjunction prompts a check. A sextile or opposition
   // calls on a complementary skill. A trine or conjunction develops the focal route.
@@ -213,15 +228,23 @@ export function strategyFor(axes, selected = "") {
   const combine = angle===60 || angle===180;
   const peerHelps = option.peer.score>=50 && (option.peer.score>item.score+closePoints ||
     (item.score>=70 && option.peer.score>=70));
-  const collaborate = band==="middle" && !gap && !check && (combine || (angle==null && peerHelps));
-  const peer = collaborate || (band==="low" && !gap && option.peer.score>follow.score+closePoints) ? option.peer : follow;
-  const near = Math.abs(focus.score-peer.score)<=closePoints;
-  const relation = gap ? "gap" : near ? "near" : peer.score>=70 && focus.score>=70 ? "both" :
-    peer.score>focus.score ? "support" : "check";
-  const context = gap ? "を補うひと工夫" : peer.score<50 ? "も少しずつ" :
-    relation==="support" ? "を足がかりに" : relation==="both" ? "も生かして" :
-    near ? "と組み合わせて" : "も意識して";
+  const collaborate = resource
+    ? !gap && option.peer.score>=50 && (band==="middle" ? combine || peerHelps :
+      band==="high" ? resource.mode===1 && !!resource.aspect :
+      band==="advanced" && peerHelps && resource.aspect?.angle===60)
+    : band==="middle" && !gap && !check && (combine || (angle==null && peerHelps));
   const prominent = accent && accent!==plus && accent!==minus ? accent : null;
+  const alreadyShown = text => profile.flow.text.includes(text);
+  const warning = gap && !alreadyShown(pitfall) ? pitfall :
+    minus?.points<=-3 && band==="high" ? routes[risk][1] : caution;
+  const plan = {focus,plus,minus,band,prominent,scene,caution:warning};
+  if (resource) {
+    const trial = applyPractice(plan,resource,routes,levels[item.name],advanced[item.name],
+      collaborate ? option : null,follow,gap);
+    return withCompanion(trial,trial.companion,gap);
+  }
+
+  // During a rolling update older servers may not yet supply interpretation data.
   let action = ownStep;
   if (band==="advanced") action = advanced[item.name][1];
   else if (band==="high" && (gap || check)) action = safeguard;
@@ -230,10 +253,7 @@ export function strategyFor(axes, selected = "") {
   else if (band==="middle" && angle===120) action = routes[accent.role][2];
   else if (band==="middle" && angle===0) action = routes[1-accent.role][2];
 
-  // A paired step already describes the connection. Otherwise explain how the
-  // two skills work together once, even if the overview picked the same example.
-  const alreadyShown = text => profile.flow.text.includes(text);
   const bridge = !gap && !check && !collaborate && band!=="low" && !alreadyShown(together) ? together : "";
-  return {focus,plus,minus,band,peer,relation,context,prominent,scene,action,bridge,
-    caution:gap && !alreadyShown(pitfall) ? pitfall : minus?.points<=-3 && band==="high" ? routes[risk][1] : caution};
+  const peer = collaborate || (band==="low" && !gap && option.peer.score>follow.score+closePoints) ? option.peer : follow;
+  return withCompanion({...plan,bridge,action},peer,gap);
 }
