@@ -199,3 +199,100 @@ test("A hypothetical handover asks about maintenance and a future decision",()=>
   assert.match(p.action,/手入れと頻度/);
   assert.match(p.measure,/一年.*続けられ/);
 });
+
+test("Each natal trial supplies a decision, including conditional offers and help with borrowed equipment",()=>{
+  const sets=new Map(catalog.flatMap(a=>a.items.map(it=>[it.name,new Set()])));
+  for (const score of [44,61,74,89]) for (const points of [-4,0,4]) {
+    const axes=exampleChart(points,60);
+    const all=axes.flatMap(a=>a.items);
+    for (const it of all) it.score=score;
+    for (const house of [3,5,8]) {
+      const context={rulers:Object.fromEntries(Object.keys(reading.rulers).map(k=>[k,{planet:"火星",sign:"牡羊座",house}]))};
+      for (const it of all) {
+        const result=strategyFor(axes,it.name,context);
+        const {action,measure}=result;
+        assert(action.length<=65 && measure.length<=65,it.name);
+        assert.doesNotMatch(measure,/たか。$|できるか。$|ましょう。ましょう。$/,it.name+" "+measure);
+        assert.doesNotMatch(action+measure,/必ず|当たる|投機|賭け|推薦者に|遺産をもら/);
+        sets.get(it.name).add(measure);
+        if (it.name==="援助" && score>=70 && house===8 && points===-4) {
+          assert.match(action,/貸し手.*組み立て/);
+          assert.match(measure,/組み直して.*教わ.*時間を減らせ/);
+        }
+      }
+    }
+  }
+  for (const [name,decisions] of sets) assert(decisions.size>=3,name);
+});
+
+test("A first try, application, stronger extension and an explicit gap yield different decisions",()=>{
+  for (const name of ["説明力","発掘力","貯蓄力","統率力","援助","再投資力"]) {
+    const run=(score,shortfall=false)=>{
+      const axes=exampleChart(0);
+      for(const i of axes.flatMap(a=>a.items)) i.score=i.name===name?score:
+        shortfall && i.name===sequences[name][0]?42:65;
+      return strategyFor(axes,name,reading);
+    };
+    const levels=[run(44),run(54),run(75),run(89)];
+    assert.equal(new Set(levels.map(t=>t.action)).size,4,name);
+    assert.equal(new Set(levels.map(t=>t.measure)).size,4,name);
+    const gap=run(75,true);
+    assert.equal(gap.relation,"gap");
+    assert.notEqual(gap.action,levels[2].action);
+    if (name==="再投資力") for (const t of levels) assert.doesNotMatch(t.action,/試用品/);
+  }
+});
+
+function natalTrial(name,house,score,sign="乙女座",other={}) {
+  const axes=chart([["基準",60]]);
+  for(const it of axes.flatMap(a=>a.items)) it.score=it.name===name?score:other[it.name]??60;
+  const rulers={...reading.rulers,2:{planet:"水星",house,sign}};
+  return strategyFor(axes,name,{rulers});
+}
+
+test("Each idea setting has its own action and observable decision at the same score",()=>{
+  const subjects=[/実演|動き/,/小物|持ち手|端材/,/案内|窓口/,/部屋|家具|机|配置/,/遊び/,/作業|道具|仕分け/,
+    /相談|予算|納期/,/道具|貸出|返却/,/講座|用語|例題/,/進捗|同僚|報告/,/交流会/,/原稿|資料/];
+  for(const [score,sign] of [[43,"乙女座"],[61,"乙女座"],[61,"牡羊座"],[70,"牡羊座"]]){
+    const actions=new Set(),decisions=new Set();
+    for(let house=1;house<=12;house++){
+      const {scene,action,measure}=natalTrial("発想力",house,score,sign);
+      assert.match(scene+action,subjects[house-1]);
+      assert.doesNotMatch(action,/手順を一つ省いた見本|見本づくりの手順|発想力の/);
+      actions.add(action);
+      decisions.add(measure);
+    }
+    assert.equal(actions.size,12);
+    assert.equal(decisions.size,12);
+  }
+  const room=natalTrial("発想力",4,61,"牡羊座");
+  assert.match(room.action+room.measure,/机.*動線.*配置案.*歩い/);
+  const report=natalTrial("発想力",10,61,"牡羊座");
+  assert.match(report.action+report.measure,/進捗資料.*図.*次の担当者.*引き継ぎ/);
+});
+
+test("Budget includes recurring charges, order precedes delivery, and material gets a trial",()=>{
+  const budget=natalTrial("配分力",9,62);
+  assert.match(budget.action,/初回費用.*継続費用.*利用料.*回数.*合計/);
+  assert.match(budget.measure,/予算.*利用回数.*単価.*総額/);
+  const order=natalTrial("タイミング力",9,75);
+  assert.match(order.action,/希望日.*前日.*配送日数.*逆算.*注文日/);
+  assert.match(order.measure,/到着予定日.*希望日より前.*注文を早め/);
+  const venue=natalTrial("タイミング力",11,75);
+  assert.match(venue.action,/会場.*予約/);
+  assert.doesNotMatch(venue.action+venue.measure,/配送|注文|届く/);
+  const reuse=natalTrial("発掘力",9,58,"乙女座",{良縁運:80});
+  assert.equal(reuse.peer.name,"良縁運");
+  assert.match(reuse.action+reuse.measure,/知人.*手元の学習教材.*研修で試し.*回数が減れば/);
+});
+
+test("A handover is a lasting commitment and invitations can have indirect costs",()=>{
+  const transfer=natalTrial("財産の引き継ぎ",8,70);
+  assert.match(transfer.action+transfer.measure,/手入れ.*修理代.*一年分.*引き受け.*負担/);
+  assert.doesNotMatch(transfer.measure,/使いたい日/);
+  for(const score of [68,86]){
+    const invite=natalTrial("棚ぼた運",11,score,"乙女座",{防衛力:43});
+    assert.match(invite.action+invite.measure,/無料.*交通費.*同伴.*予算.*見送/);
+    assert.doesNotMatch(invite.measure,/参加できるなら参加/);
+  }
+});

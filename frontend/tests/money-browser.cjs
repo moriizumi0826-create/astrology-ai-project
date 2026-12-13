@@ -47,7 +47,7 @@ for (const width of [1280, 390, 320]) {
       assert.equal(await p.getAttribute("[data-axis][aria-pressed=true]","data-axis"),String(group));
       assert.equal(await p.getAttribute("[data-radar][aria-pressed=true]","data-radar"),String(group));
       assert.equal(await p.innerText('.item[aria-current=true] > summary span:first-child'),name);
-      assert((await p.innerText(".jump-up")).includes(name));
+      assert((await p.innerText(".to-practice")).includes(name));
       assert((await p.textContent("#try-skill option:checked")).includes(name));
       assert((await p.innerText(".strategy .item-link")).includes(name));
       assert.equal(await p.locator(".fortune-note").count(),group===1?1:0);
@@ -116,10 +116,8 @@ for (const width of [1280, 390, 320]) {
     await selected(3,"管理力");
     await p.press('[data-radar="2"]',"Enter");
     await selected(2,"配分力");
-    if(width<600){
-      assert.equal(await focus(),"try-skill");
-      assert(await p.locator(".focus-line").evaluate(e=>e.getBoundingClientRect().bottom<innerHeight));
-    }
+    assert.equal(await p.evaluate(()=>document.activeElement.dataset.axis),"2");
+    assert(await p.locator(".item > summary").first().evaluate(e=>e.getBoundingClientRect().bottom<innerHeight));
     assert.deepEqual(await p.locator(".item strong").allTextContents(),["5.9","5.8","6.9","6.2","5.9","5.8"]);
     assert.match(await p.innerText(".formula"),/36\.5 ÷ 6 → 6\.1点/);
     await p.selectOption("#try-skill","再投資力");
@@ -133,7 +131,7 @@ for (const width of [1280, 390, 320]) {
     await selected(1,"財産の引き継ぎ");
     assert.equal(await p.locator("#axis .fortune-note details[open]").count(),0);
     await p.press(".fortune-note summary","Enter");
-    assert.match(await p.innerText(".fortune-note"),/採点外[\s\S]*第9室（専門的な学び）の水瓶座[\s\S]*土星は第8室[\s\S]*昼の式　ASC＋月−太陽/);
+    assert.match(await p.innerText(".fortune-note"),/第9室[\s\S]*専門的な知識[\s\S]*水瓶座を担当する土星（支配星）は第8室[\s\S]*共同利用/);
     await fit();
     await p.locator(".item > summary").nth(4).click();
     await selected(1,"棚ぼた運");
@@ -142,11 +140,12 @@ for (const width of [1280, 390, 320]) {
     assert.equal(await focus(),"try-skill");
     await click(".strategy .item-link");
     assert.equal(await p.innerText(".item[open] summary span:first-child"),"棚ぼた運");
+    assert(await p.evaluate(()=>document.activeElement.matches(".item[open] > summary")));
     await click('[data-radar="2"]');
     await selected(2,"再投資力");
     await click('[data-axis="1"]');
     await selected(1,"棚ぼた運");
-    await click(".jump-up");
+    await click(".to-practice");
     assert.equal(await focus(),"try-skill");
     await p.selectOption("#try-skill","");
     await selected(3,"管理力");
@@ -165,6 +164,14 @@ for (const width of [1280, 390, 320]) {
         assert.match(await p.innerText(".strategy"),/注意点[\s\S]*試す一歩[\s\S]*確かめること/);
         assert((await p.innerText(".focus-line")).includes((it.score/10).toFixed(1)));
       }
+      const spacing = await p.evaluate(()=>{
+        const bars=[...document.querySelectorAll(".track i")].map(el=>el.getBoundingClientRect());
+        const chart=document.querySelector(".personal-chart").getBoundingClientRect();
+        const end=document.querySelector(".formula").getBoundingClientRect().top;
+        return {gap:bars[0].top-chart.bottom,below:bars.at(-1).bottom<=end,
+          step:Math.max(...bars.slice(1).map((b,j)=>b.top-bars[j].top))};
+      });
+      assert(spacing.gap>=0 && spacing.gap<100 && spacing.below && spacing.step<60,JSON.stringify(spacing));
       const values=(await p.locator(".item strong").allTextContents()).map(v=>Math.round(Number(v)*10));
       const sum=values.reduce((a,n)=>a+n,0);
       const expected=(Math.round(sum/values.length)/10).toFixed(1);
@@ -198,7 +205,7 @@ for (const width of [1280, 390, 320]) {
     if (width===390) {
       for (const [day,clock,route,story] of [
         ["1970-08-06","01:43",3,/近所.*募集.*機材.*共同.*会費/],
-        ["1982-10-21","20:44",4,/家族の紹介.*仲間.*作業場.*融通.*時間帯/],
+        ["1982-10-21","20:44",4,/家族の紹介.*仲間.*作業場.*融通.*利用料/],
       ]) {
         await dates(day,clock);
         const result=await scored();
@@ -206,9 +213,10 @@ for (const width of [1280, 390, 320]) {
         const count=bodies.length;
         await p.press('[data-radar="1"]',"Enter");
         assert.equal(await p.locator(".fortune-note").count(),1);
-        assert.match(await p.innerText(".fortune-note p"),story);
+        assert.match(await p.innerText(".fortune-note > p"),story);
         await click(".fortune-note summary");
-        assert.match(await p.innerText(".fortune-note details"),/夜の式　ASC＋太陽−月/);
+        assert.match(await p.innerText(".fortune-note details"),/第11室[\s\S]*仲間[\s\S]*牡牛座を担当する金星（支配星）は第[34]室/);
+        assert.doesNotMatch(await p.innerText(".fortune-note"),/ASC|昼の式|夜の式|採点外|点数には含め/);
         await fit();
         assert.equal(bodies.length,count);
         await click("#back");
@@ -220,7 +228,8 @@ for (const width of [1280, 390, 320]) {
         ["1960-11-22","01:37","目利き力",86,/レンタル.*契約/,/防衛力（5\.8点）[\s\S]*更新料.*解約条件/,/負担/],
         ["1979-08-12","04:40","引き立て",88,/第10室の支配星/,/実行力（4\.7点）[\s\S]*納期.*範囲/,/見本にかかった時間/],
         ["1979-02-21","08:32","軌道修正力",41,/作業設備/,/所要時間と費用/,/費用.*何分/],
-        ["1950-07-14","17:41","タイミング力",54,/減点.*火星と海王星の0°/,/実行力（4\.8点）も少しずつ/,/準備/],
+        ["1990-06-15","12:00","援助",76,/第8室の支配星・火星/,/貸し手.*組み立て/,/組み直して.*時間を減らせ/],
+        ["1950-07-14","17:41","タイミング力",54,/減点.*火星と海王星の0°/,/実行力（4\.8点）も少しずつ[\s\S]*準備の一工程/,/時間.*着手日を早め/],
       ]){
         await dates(day,time);
         const result=await scored();
@@ -244,6 +253,27 @@ for (const width of [1280, 390, 320]) {
         await click("#back");
       }
       assert.notEqual(practices[0],practices[1]);
+      // One date with different birth times exercises the originally repeated path.
+      for(const [day,time,cases] of [
+        ["1990-06-15","04:00",[["発想力",/進捗資料.*図/,/次の担当者.*引き継ぎ/]]],
+        ["1990-06-15","10:00",[
+          ["配分力",/初回費用.*継続費用.*回数/,/利用回数.*単価.*総額/],
+          ["発掘力",/知人.*手元の学習教材/,/研修で試し.*回数/]]],
+        ["1990-06-15","11:00",[["タイミング力",/希望日.*配送日数.*注文日/,/到着予定日.*希望日より前/]]],
+        ["1990-06-15","12:00",[["財産の引き継ぎ",/手入れ.*修理代/,/引き受け.*負担/]]],
+        ["1990-06-15","20:00",[["発想力",/正面.*実演/,/左右.*向き/]]],
+        ["1991-02-04","08:00",[["発想力",/机.*動線/,/配置案.*歩い/]]],
+      ]){
+        await dates(day,time);
+        await scored();
+        for(const [name,action,decision] of cases){
+          await p.selectOption("#try-skill",name);
+          assert.match(await p.innerText(".action-text"),action);
+          assert.match(await p.innerText(".measure"),decision);
+          await fit();
+        }
+        await click("#back");
+      }
       const readings=[];
       for(const [day,time,name,score,check] of [
         ["1956-03-08","17:17","棚ぼた運","4.3",/招待|おすそ分け/],
@@ -262,10 +292,13 @@ for (const width of [1280, 390, 320]) {
         if (name==="棚ぼた運") assert.doesNotMatch(text,/空き時間|投機|当たる/);
         if (score==="4.3") assert.doesNotMatch(text,/強みを生かす|持ち味が生きる/);
         if (name==="棚ぼた運" && score==="4.3") assert.match(text,/当てにせず/);
-        if (name==="棚ぼた運" && score==="8.6") assert.match(text,/自己負担.*参加したい/);
+        if (name==="棚ぼた運" && score==="8.6") {
+          assert.match(await p.innerText(".action-text"),/無料.*交通費.*同伴/);
+          assert.match(await p.innerText(".measure"),/自己負担.*予算内.*同伴.*見送/);
+        }
         if (name==="再投資力" && score==="9.5") {
           assert.doesNotMatch(text,/まだ手元にない利益/);
-          assert.match(text,/何に使った分が役立ったのか/);
+          assert.match(text,/利益.*借り[\s\S]*短縮できた時間と利用料/);
         }
         readings.push(await p.locator(".strategy p").evaluateAll(nodes=>nodes.map(el=>Array.from(el.childNodes)
           .filter(n=>n.nodeType===Node.TEXT_NODE).map(n=>n.textContent.trim()).join(""))));

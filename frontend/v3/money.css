@@ -18,7 +18,7 @@ small{color:#756936;letter-spacing:.19em;font:600 12px Georgia,serif}
 p{font-size:14px;color:#566356;margin:8px 0 18px}
 .copy p:first-of-type{font-size:17px;line-height:2.1}
 .legend{font-size:14px;padding:20px 0;margin:32px 0;border-block:1px solid #d2d9c9}
-form,.breakdown,.overview,.insight{padding:32px;background:white;border:1px solid #dfe5da;border-radius:18px}
+form,.overview,.insight{padding:32px;background:white;border:1px solid #dfe5da;border-radius:18px}
 fieldset{margin:0;padding:0;border:0;min-width:0}
 legend,label{font-size:14px}
 .fields>*{flex:1;min-width:0}
@@ -37,14 +37,14 @@ button:disabled,input:disabled,fieldset:disabled{opacity:.55}
 nav{margin-bottom:18px}
 nav button{font-size:13px}
 svg{width:100%;display:block;margin:14px auto;max-width:400px}
-.choices{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.choices button{font-size:14px;padding:7px 0}
+.choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0 6px}
+.choices button{font-size:14px;padding:4px 0;line-height:1.3;min-height:44px;white-space:nowrap}
 .choices b{display:block;font-size:17px}
 [aria-pressed=true],[aria-pressed=true]:hover{color:white;background:#245f90;border-color:#245f90}
 .item{border-top:1px solid #e1e7e6}
 .item > summary{list-style:none;padding:12px 0;font-size:14px}
 .item > summary::-webkit-details-marker{display:none}
-.item > summary span:first-child{width:7em}
+.item > summary span:first-child{width:7.35em}
 .item > summary span:nth-child(2){flex:1}
 .item > summary:after{content:"＋";color:#325373}
 .item[open] > summary:after{content:"−"}
@@ -70,20 +70,20 @@ dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
   header{padding:16px}
   header a:first-child{font-size:18px}
   .desktop{display:none}
-  form,.breakdown,.overview,.insight{padding:18px;min-width:0}
+  form,.overview,.insight{padding:18px;min-width:0}
   .fields,.item > summary{gap:7px}
-  .item > summary span:first-child{width:6.5em}
+  .item > summary{padding:9px 0;gap:5px;min-height:44px}
   .choices button{font-size:13px}
   .choices b{font-size:15px}
   .explain{padding:10px}
   svg{max-width:290px}
   input,select{padding:7px}
 }
-@media(max-width:360px){.fields{display:block}.choices{grid-template-columns:1fr 1fr}header a:first-child{font-size:16px}}
+@media(max-width:360px){.fields{display:block}header a:first-child{font-size:16px}}
 #result{row-gap:24px}
 .no-birth{background:#f0f6f3;padding:12px;border-radius:8px}
 .overview{min-width:0}
-.money-type{container-type:inline-size;border-bottom:1px solid #dce7e3;padding-bottom:15px}
+.money-type{container-type:inline-size;border-bottom:1px solid #dce7e3;padding-bottom:4px}
 .type-label{font-size:13px;letter-spacing:.1em;font-weight:600;color:#706139}
 .money-type h2{font-size:clamp(17px,7.2cqi,24px);font-weight:600;letter-spacing:.01em;color:#075e57;margin:4px 0}
 .money-type p{text-wrap:pretty;font-size:14px;line-height:1.75;margin:7px 0 0;color:#354638}
@@ -130,23 +130,24 @@ dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
 }
 #result{column-gap:24px}
 #result > .overview:has([role=status]){grid-column:1/-1}
-.breakdown{grid-column:1/-1}
-.breakdown h2{font-size:21px}
-#axis h3{margin:16px 0 8px;font-weight:600}
+.result-notes{grid-column:1/-1}
+#axis h3{margin-bottom:8px;font-weight:600}
+.personal-chart{margin-block:10px 0}
+.choices button:focus-visible,.fortune-note summary:focus-visible{outline:2px solid #245f90;outline-offset:2px}
 .formula{background:#eff6f4;padding:10px 14px;color:#234e46;font-variant-numeric:tabular-nums;border-radius:8px;margin:6px 0}
 .formula b{font-size:17px;white-space:nowrap}
 .fortune-note{border-left:3px solid #bea364;margin:14px 0 8px;padding-left:12px;font-size:14px;line-height:1.7}
 .fortune-note strong{color:#54451f}
-.fortune-note span{display:inline-block;margin-left:9px;color:#706038;font-size:12px}
 .fortune-note p{margin:3px 0;color:#354638}
-.fortune-note details{color:#526558;font-size:13px}
-.fortune-note summary{color:#195d55;padding:6px 0;width:fit-content}
-.hint,.disclaimer,.privacy,#location-note{font-size:13px;line-height:1.7;margin:8px 0}
+.fortune-note details,.fortune-note details p{color:#475e53;font-size:13px}
+.fortune-note details b{display:block;color:#245b53;margin-top:5px}
+.fortune-note summary{color:#195d55;padding:8px 0;width:fit-content}
+.disclaimer,.privacy,#location-note{font-size:13px;line-height:1.7;margin:8px 0}
 #location-note{margin-top:-4px}
 .method>summary{padding:9px 0;font-size:14px;color:#295d51}
 .method{border-top:1px solid #dbe5ec}
 .disclaimer,.privacy{margin:12px 0 0}
-.chart-help{margin-bottom:0}
+.chart-help{margin:8px 0 0}
 @media(max-width:840px){
   main{padding-top:16px}
   header{padding:12px 16px}
@@ -165,7 +166,11 @@ dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
 .flow-summary b,.pair{display:block;color:#27584d;font-size:14px;margin-bottom:3px}
 .pair{font-weight:500}
 .try-choice{scroll-margin-top:14px}
-.jump-up{margin:4px 0 0}
+.to-practice{margin:4px 0 0}
+@media(max-width:840px){
+  #axis .item-link::after{content:" ↓"}
+  .strategy .item-link::after{content:" ↑"}
+}
 .item[aria-current=true] > summary{background:#edf6f3;color:#14554e;font-weight:600}
 .item[aria-current=true] > summary span:first-child{padding-left:4px}
 #axis h3{margin-top:8px}

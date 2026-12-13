@@ -239,8 +239,7 @@ export function strategyFor(axes, selected = "", reading) {
     minus?.points<=-3 && band==="high" ? routes[risk][1] : caution;
   const plan = {focus,plus,minus,band,prominent,scene,caution:warning};
   if (resource) {
-    const trial = applyPractice(plan,resource,routes,levels[item.name],advanced[item.name],
-      collaborate ? option : null,follow,gap);
+    const trial = applyPractice(plan,resource,collaborate ? option : null,follow,gap);
     return withCompanion(trial,trial.companion,gap);
   }
 
