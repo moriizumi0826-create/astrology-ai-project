@@ -3038,9 +3038,8 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
       .then(async (nextForecast) => {
         if (!active) return;
         const selectedYearForecast = forecastWithSelectedYear(nextForecast, activeYear);
+        // A time answer also triggers this refresh. Keep both month selections.
         setForecast(selectedYearForecast);
-        setSelectedMonthIndex(realtimeMonthIndex(monthlyData(selectedYearForecast)));
-        setSelectedMonthlyMonthIndex(workdayMonthIndex());
         const storedPayload = await getStoredReadingResultAsync({ allowStale: true });
         const nextPayload = {
           ...(storedPayload || {}),

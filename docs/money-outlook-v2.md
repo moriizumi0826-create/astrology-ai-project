@@ -110,6 +110,24 @@ const { chromium } = require("playwright");
 '@ | node -
 ```
 
+### 校閲修正2　強制再読込でも選択月を維持
+
+`b3f8aaa` では、端末の時計が12月のときに2027年6月を選んで［はい］を押すと、月別詳細の要求が `month=12` に戻った。`frontend/v3/paid-forecast.jsx` で強制再取得の完了時に当月を選び直していた2か所の代入を削除した。初期表示と明示的な年変更時の月設定は維持。APIと計算の変更はない。
+
+上記の架空会員用ブラウザで遷移先を [強制再読込の星の見通し](http://127.0.0.1:15193/index.html?refresh=1#forecast) に変更し、［月間］→［2027年］→［6月］→［はい］→［不明・仮入力］と操作する。再選択せずに、回答ごとに次の点を確かめる。
+
+- 月間の見出しは「月間運勢グラフ 2027年6月」。年次概要は2027年、月別詳細は `year=2027`、`scope=month`、`month=6`。
+- ［はい］で「お金」「総合運」の各30日分が年次応答の6月と一致し、［不明・仮入力］でどちらも全日「—」に戻る。
+
+回帰試験では端末の時計を2026年12月に固定し、6月に実行しても当月への初期化を検出する。Chromeの[1280px](money-outlook/refresh-june-1280.jpg)・[390px](money-outlook/refresh-june-390.jpg)・[320px](money-outlook/refresh-june-320.jpg)ですべて成功。各画像は［はい］の後の表示。320pxでは既存の「今月のテーマ」が3行に折り返す。月は選択でき、ページ全体の横はみ出しはなかった。
+
+修正後はChrome 8件（強制再読込3件と下記の通常表示など5件）、Python 28件、Node 21件が成功。ローカル用と架空ホスト指定の配信用ビルドが成功し、配信用にはテストログイン画面が含まれなかった。Browserslistとチャンクサイズの警告は継続。今回の差分と `5396209` からの全差分に対して `git apply --reverse --check --cached` で切戻しの可否を検査した。実際の切替・切戻しは行っていない。
+
+```powershell
+$env:OUTLOOK_SCREENS = "1"
+node --test --test-name-pattern="refresh=1" frontend/tests/money-outlook-browser.cjs
+```
+
 ### 校閲修正1　出生時刻の回答後も表示年と日別・月間・年間を維持
 
 `ddff8b5` の通常予報では、2027年の年間表示で［はい］を押すと次の年次要求が `year=2026` に戻った。回答を画面の再生成キーから外し、表示年を予報データと分けて保持した。確認の有無が変わったときは概要と詳細を無効にし、同じ年で再取得する。前の回答で開始した応答を混ぜない。計算・API・権限の変更はない。
@@ -128,7 +146,7 @@ const { chromium } = require("playwright");
 py -3.13 -B -X utf8 -m pytest -q -p no:cacheprovider backend/tests/test_money_outlook.py --tb=short
 node --test frontend/tests/money-outlook.test.mjs frontend/tests/v3-forecast-preview.test.mjs frontend/tests/v3-session-refresh.test.mjs frontend/tests/yearly-overview-entry.test.mjs frontend/tests/monthly-overview.test.mjs frontend/tests/reading-storage.test.mjs
 $env:OUTLOOK_SCREENS = "1"
-node --test --test-name-pattern="2027|daily answer|yearly 409" frontend/tests/money-outlook-browser.cjs
+node --test --test-name-pattern="2027 annual|daily answer|yearly 409" frontend/tests/money-outlook-browser.cjs
 ```
 
 ### 初回提出時の検証記録（ddff8b5）

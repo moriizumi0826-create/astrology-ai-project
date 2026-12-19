@@ -184,6 +184,51 @@ for (const width of [1280,390,320]) test("2027 annual and monthly selection surv
   assert.deepEqual(failures,[]);
 });
 
+for (const width of [1280,390,320]) test("refresh=1 keeps June 2027 across birth time answers "+width,async t=>{
+  const {p,failures}=await setup(t,width);
+  p.setDefaultTimeout(60000);
+  // A reset to today's month must fail even when this test runs in June.
+  await p.clock.setFixedTime(new Date("2026-12-19T12:00:00+09:00"));
+  const button=name=>p.getByRole("button",{name,exact:true}).first();
+  const graph=p.getByRole("heading",{name:/^月間運勢グラフ 2027年/});
+  const june="月間運勢グラフ 2027年6月";
+  await p.goto(origin+"/index.html?refresh=1#forecast");
+  await button("月間").click();
+  await button("2026年の表示年を変更").click();
+  await button("2027年").click();
+  await graph.waitFor();
+  await button("6月").click();
+  await p.getByText(june,{exact:true}).waitFor();
+  for(const [answer,confirmed] of [["はい",true],["不明・仮入力",false]]) {
+    const summary=p.waitForResponse(r=>r.url().includes("yearly-forecast?year=") && r.request().postDataJSON().time_confirmed===confirmed);
+    const detail=p.waitForResponse(r=>r.url().includes("yearly-forecast/detail?") && new URL(r.url()).searchParams.get("scope")==="month" && r.request().postDataJSON().time_confirmed===confirmed);
+    await button(answer).click();
+    const data=await (await summary).json();
+    assert.equal(data.cache.year,2027);
+    assert.equal(data.money_status,confirmed?"ok":"confirmation_required");
+    const params=new URL((await detail).url()).searchParams;
+    assert.equal(params.get("year"),"2027");
+    assert.equal(params.get("month"),"6");
+    assert.equal(await graph.innerText(),june);
+    assert.equal(await button("月間").getAttribute("aria-pressed"),"true");
+    const days=data.yearly_data.filter(d=>d.date.startsWith("2027-06"));
+    assert.equal(days.length,30);
+    for(const [name,key] of [["お金","money"],["総合運","total"]]) {
+      const cells=p.locator("table:visible tr").filter({hasText:name}).last().locator("td");
+      const scores=days.map(d=>d.scores[key]);
+      assert(scores.every(n=>confirmed?Number.isFinite(n):n===null));
+      assert.deepEqual(await cells.allTextContents(),scores.map(n=>n===null?"—":n===0?"±0":n>0?"+"+n:String(n)));
+    }
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"viewport overflow");
+    if(confirmed && process.env.OUTLOOK_SCREENS==="1") {
+      mkdirSync(screens,{recursive:true});
+      await p.evaluate(()=>window.scrollTo(0,0));
+      await p.screenshot({path:path.join(screens,`refresh-june-${width}.jpg`),quality:85,animations:"disabled"});
+    }
+  }
+  assert.deepEqual(failures,[]);
+});
+
 test("daily answer can be withdrawn while a confirmed summary is still in flight",async t=>{
   const {p,failures}=await setup(t,390);
   p.setDefaultTimeout(60000);
