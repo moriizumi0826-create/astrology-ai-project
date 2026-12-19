@@ -1,3 +1,5 @@
+@import "./diagnosis-beta.css";
+
 .entry-page main { padding-top: 128px; }
 .entry-section { padding-inline: max(32px, calc((100vw - 1180px) / 2)); }
 .entry-hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 56px; align-items: center; padding-bottom: 64px; }
@@ -6,7 +8,7 @@
 .entry-hero h1 { margin: 0 0 24px; font-family: "Noto Sans JP", sans-serif; font-size: clamp(26px, 3.1vw, 40px); font-weight: 400; line-height: 1.7; letter-spacing: -.04em; color: #424f40; }
 .entry-hero-description { font-size: 14px; line-height: 2; color: #65685e; }
 .entry-hero-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
-.entry-hero-button { display: flex; justify-content: center; align-items: center; min-height: 52px; padding: 16px 12px; background: #5f6654; color: #fff; font-size: 13px; text-align: center; transition: background-color .2s; }
+.entry-hero-button { display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 52px; padding: 16px 12px; background: #5f6654; color: #fff; font-size: 13px; text-align: center; transition: background-color .2s; }
 .entry-hero-button:hover { background: #48523f; }
 @media (min-width: 1024px) {
   .entry-hero-actions { grid-template-columns: 1.2fr 1.2fr .85fr; }

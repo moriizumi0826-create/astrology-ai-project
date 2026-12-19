@@ -6,6 +6,7 @@ import { birthPayload, EMPTY_BIRTH } from './alignment-session.mjs';
 import { readCareer } from './career-reading.mjs';
 import { CareerWheel } from './career-wheel.jsx';
 import './career.css';
+import './diagnosis-beta.css';
 
 function Placement({ step }) {
   const { cusp, ruler, occupants, number } = step;
@@ -121,7 +122,7 @@ function App() {
   return <main className="career-page">
     <a className="career-back" href="/entry.html">← The Celestial Atelier</a>
     <header className="career-intro">
-      <h1>向いてる仕事で何を極める？</h1>
+      <h1 className="diagnosis-title">向いてる仕事で何を極める？<span className="diagnosis-beta">β版</span></h1>
       <p>出生図の2ハウス、6ハウス、10ハウス・MCから、稼ぐ持ち味とその育て方を探ります。</p>
     </header>
     <form className="career-form" onSubmit={submit} aria-busy={busy}>

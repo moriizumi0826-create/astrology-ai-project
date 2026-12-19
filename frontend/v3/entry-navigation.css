@@ -29,11 +29,14 @@
   .entry-member { grid-column: 2; grid-row: 1; }
   .entry-menu { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .entry-menu a { padding: 10px 4px; font-size: 12px; background: #f0f1e9; }
-  .entry-menu-trial span { display: none; }
+  .entry-menu-trial [aria-hidden] { display: none; }
   .entry-menu-desktop-label { display: none; }
   .entry-menu-mobile-label { display: inline; }
   .entry-page main { padding-top: 152px; }
   .entry-page main section[id] { scroll-margin-top: 136px; }
+}
+@media (max-width: 499px) {
+  .entry-menu .entry-menu-trial { flex-direction: column; gap: 2px; padding-block: 3px; }
 }
 @media (max-width: 359px) {
   .entry-header { padding-inline: 12px; }
