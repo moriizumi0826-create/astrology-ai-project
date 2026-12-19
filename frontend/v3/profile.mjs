@@ -1,3 +1,4 @@
+import { supported } from "./money-outlook.mjs";
 import { initializeAuth } from "./auth-client.mjs";
 import { deleteJson, getJson, putJson } from "./api.mjs";
 import { configureStorage, storageOwner, getStoredReadingForm, storeReadingForm, clearReadingResult, normalizeReadingRequest } from "./reading-storage.js";
@@ -10,23 +11,31 @@ let hydrated = false;
 
 export function birthProfile(form) {
   const normalized = normalizeReadingRequest(form);
-  const fields = ["full_name", "birth_date", "birth_time", "birth_time_unknown", "birthplace", "latitude", "longitude", "timezone_offset", "timezone_name", "birth_time_fold", "birth_country", "birth_prefecture"];
+  const fields = ["full_name", "birth_date", "birth_time", "birth_time_unknown", "birth_time_source", "birthplace", "latitude", "longitude", "timezone_offset", "timezone_name", "birth_time_fold", "birth_country", "birth_prefecture"];
   return Object.fromEntries(fields.filter(key => normalized[key] !== undefined).map(key => [key, normalized[key]]));
 }
 export function profileRevision() { return revision; }
-export async function prepareSession({ refreshForecast = false } = {}) {
+export async function prepareSession({ refreshForecast = false, moneyOnly = false, current = () => true } = {}) {
   await initializeAuth();
   const session = await getJson("/api/v3/session");
+  if (!current()) return session;
   if (storageOwner() !== encodeURIComponent(session.user_id || "anonymous")) hydrated = false;
   configureStorage(session);
   if (owner !== session.user_id) { owner = session.user_id; hydrated = false; revision = null; }
+  if (moneyOnly && (!session.capabilities?.stellar_forecast || !supported(session))) return session;
   if (String(owner || "").startsWith("supabase:") && (!hydrated || refreshForecast && session.money_version && session.capabilities?.stellar_forecast)) {
     const expectedOwner = owner;
     const { saved } = await getJson("/api/v3/profile");
+    if (!current()) return session;
     if (owner !== expectedOwner) throw new Error("会員が切り替わりました。再読み込みしてください。");
-    if (!hydrated || revision !== (saved?.revision ?? null) || JSON.stringify(getStoredReadingForm()) !== JSON.stringify(saved?.profile || null)) {
+    const profile = saved?.profile || null;
+    // Keep partial legacy records usable for non-money charts without inventing an actual time.
+    const form = profile && (!profile.birth_time || profile.birth_time_unknown ||
+      ["unknown", "temporary"].includes(profile.birth_time_source))
+      ? { ...profile, birth_time: null, birth_time_unknown: true, birth_time_fold: null } : profile;
+    if (!hydrated || revision !== (saved?.revision ?? null) || JSON.stringify(getStoredReadingForm()) !== JSON.stringify(form)) {
       profileGeneration++;
-      storeReadingForm(saved?.profile || null);
+      storeReadingForm(form);
       clearReadingResult();
     }
     revision = saved?.revision ?? null;
@@ -41,6 +50,9 @@ export async function saveMemberProfile(form) {
   const { saved } = await putJson("/api/v3/profile", { profile: birthProfile(form), expected_revision: revision });
   if (owner !== expectedOwner) throw new Error("会員が切り替わりました。再読み込みしてください。");
   revision = saved.revision;
+  profileGeneration++;
+  storeReadingForm(saved.profile);
+  clearReadingResult();
 }
 export async function deleteMemberProfile() {
   const session = await prepareSession();
@@ -49,6 +61,7 @@ export async function deleteMemberProfile() {
   storeReadingForm(null);
   clearReadingResult();
   revision = null;
+  profileGeneration++;
   hydrated = true;
   return result;
 }

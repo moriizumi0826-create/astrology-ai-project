@@ -25,7 +25,7 @@ for (const width of [1280, 390, 320]) {
     const fit = async()=>{
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.match(await p.innerText(".reading-tip"),/カメラの買い替え.*貯蓄力.*突然の故障.*備蓄力/);
-      assert.equal(await p.locator("#series, .examples, #result a:not([href='/index.html#money-forecast'])").count(),0);
+      assert.equal(await p.locator("#series, .examples, #result a:not([href^='/index.html#money-forecast?date='])").count(),0);
       assert.equal((await p.textContent("#result")).match(/連載|第[1-5]回|架空|比較例|undefined|NaN/)?.[0],undefined);
     };
     const dates = async(day,clock)=>{

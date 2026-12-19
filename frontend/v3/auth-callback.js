@@ -1,3 +1,4 @@
+import { moneyReturn, moneyLink, forgetMoney } from "./money-navigation.mjs";
 import { memberCopy } from "./member-copy.mjs";
 import { authClient, authMessage } from "./auth-client.mjs";
 import { getJson } from "./api.mjs";
@@ -13,6 +14,7 @@ const failedLink = query.has("error") || hash.has("error");
 const googleLogin = query.get("mode") === "google";
 let client;
 (async () => {
+  if (recovery || failedLink) forgetMoney();
   if (googleLogin && failedLink) throw new Error("Googleログインがキャンセルされたか、認証を完了できませんでした。ログイン画面からもう一度お試しください。");
   client = await authClient();
   if (tokenHash) {
@@ -37,16 +39,34 @@ let client;
   $("#submit").textContent = recovery ? "パスワードを更新" : "ホロスコープへ進む";
   if (!recovery) {
     await finishMemberLogin(null, false);
+    const direct = getStoredReadingForm() && moneyReturn(true);
+    if (direct) {
+      location.replace(direct);
+      return;
+    }
+    const shortcut = document.createElement("a");
+    shortcut.href = moneyLink();
+    shortcut.textContent = "星の見通しの「お金」を開く";
+    $("#status").after(shortcut);
     if (!getStoredReadingForm()) {
       $("#heading").textContent = "出生データの登録";
-      $("#status").textContent = "あなたの出生データを登録します。保存後、ホロスコープを表示します。";
+      shortcut.hidden = true;
+      $("#status").textContent = moneyReturn() ? "出生情報を保存すると、星の見通しの「お金」に戻ります。" : "出生情報を保存した後、表示先を選べます。";
       const container = $("#profile-editor");
       container.hidden = false;
       container.textContent = "入力フォームを読み込んでいます…";
       const { mountBirthEditor } = await import("./account-birth-editor.jsx");
       await mountBirthEditor(container, {
         purpose: "onboarding",
-        onSaved() { location.replace("/index.html#horoscope"); },
+        onSaved() {
+          const target = moneyReturn(true);
+          if (target) { location.replace(target); return; }
+          container.hidden = true;
+          $("#heading").textContent = "出生情報を保存しました";
+          $("#status").textContent = "表示する画面を選んでください。";
+          shortcut.hidden = false;
+          $("#callback-form").hidden = false;
+        },
       });
       return;
     }

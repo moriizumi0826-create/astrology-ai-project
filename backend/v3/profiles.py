@@ -1,6 +1,7 @@
 """One private birth profile per authenticated account, with optimistic locking."""
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.app.schemas import ReadingRequest
@@ -12,6 +13,7 @@ router = APIRouter(prefix="/api/v3/profile")
 
 class BirthProfile(ReadingRequest):
     model_config = ConfigDict(extra="forbid")
+    birth_time_source: Literal["actual", "unknown", "temporary"] | None = None
     birth_country: str | None = Field(default=None, max_length=100)
     birth_prefecture: str | None = Field(default=None, max_length=100)
 
@@ -56,6 +58,20 @@ def save(payload: SaveProfile, request: Request, owner=Depends(identity)):
     subject, token = owner
     # Only birth inputs are durable. Display timezone, chart date and paid results are not profiles.
     body = {"profile": payload.profile.model_dump(mode="json", exclude={"display_timezone_name", "target_date"})}
+    profile = body["profile"]
+    source = profile["birth_time_source"]
+    if source == "actual" and profile["birth_time_unknown"]:
+        raise HTTPException(422, "出生時刻の区分と入力が一致しません。")
+    if source in ("unknown", "temporary") or profile["birth_time_unknown"]:
+        profile.update(birth_time=None, birth_time_unknown=True, birth_time_fold=None,
+                       birth_time_source=source or "unknown")
+    elif source is None:
+        # A legacy editor cannot turn an unknown/temporary time into a real one.
+        if payload.expected_revision is not None:
+            previous = (load(request, owner)["saved"] or {}).get("profile") or {}
+            if previous.get("birth_time_unknown") or previous.get("birth_time_source") in ("unknown", "temporary"):
+                raise HTTPException(409, "最新の画面で出生情報を編集してください。")
+        profile.pop("birth_time_source")
     if payload.expected_revision is None:
         method, params = "POST", {}
         body["user_id"] = subject

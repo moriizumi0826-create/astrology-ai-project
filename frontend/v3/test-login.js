@@ -1,3 +1,4 @@
+import { moneyReturn } from "./money-navigation.mjs";
 // Explicit local-test backend only; never used with Supabase authentication.
 import { getJson, postJson } from "./api.mjs";
 import { configureStorage, getStoredReadingForm, getStoredReadingResult, storeReadingForm, storeReadingResult } from "./reading-storage.js";
@@ -8,12 +9,12 @@ const errorBox = document.querySelector("#error");
 const status = document.querySelector("#status");
 let anonymousForm = null;
 let anonymousResult = null;
-const destination = () => getStoredReadingForm() ? "/index.html#forecast" : "/entry.html";
+const destination = () => moneyReturn(true) || (getStoredReadingForm() ? "/index.html#forecast" : "/entry.html");
 
 getJson("/api/v3/session").then(session => {
   configureStorage(session);
   if (session.state === "paid") { location.replace(destination()); return; }
-  if (!session.user_id) {
+  if (!session.user_id && !moneyReturn()) {
     anonymousForm = getStoredReadingForm();
     anonymousResult = getStoredReadingResult({ allowStale: true });
     document.querySelector("#transfer-row").hidden = !anonymousForm;

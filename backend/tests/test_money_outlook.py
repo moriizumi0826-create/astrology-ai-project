@@ -12,7 +12,7 @@ DAY = date(2026, 12, 19)
 DETAIL = "/api/v3/money/forecast"
 SCORE = "/api/v3/money/score"
 YEAR = "/api/v3/yearly-forecast"
-YES = dict(money_version=m.VERSION, time_confirmed=True, profile_revision=1)
+YES = dict(money_version=m.VERSION, money_profile_mode="saved-v1", profile_revision=1)
 INPUT = dict(day=PROFILE["birth_date"], clock="12:00", latitude=PROFILE["latitude"],
              longitude=PROFILE["longitude"], zone="Asia/Tokyo")
 QUERY = dict(YES, date=DAY.isoformat(), view="daily")
@@ -125,10 +125,14 @@ def test_auth_before_version_even_old_payload(client, role, code):
 
 
 def test_profile_and_date_bounds(client,monkeypatch):
-    for mode,confirmed,status in [("missing",False,"profile_missing"),("unknown",False,"time_unknown"),
-                                  ("updated",False,"confirmation_required"),("updated",True,"profile_mismatch")]:
-        data=client.post(DETAIL,json=dict(QUERY,time_confirmed=confirmed),headers={"x-profile":mode}).json()
-        assert data["money_status"]==status and set(data)=={"money_version","money_master","money_status"}
+    for mode,status in [("missing","profile_missing"),("unknown","time_unknown"),
+                        ("temporary","time_temporary"),("unset","time_missing"),("updated","profile_mismatch")]:
+        data=client.post(DETAIL,json=QUERY,headers={"x-profile":mode}).json()
+        assert data["money_status"]==status and "rows" not in data and data["profile_revision"] is None
+    assert client.get("/api/v3/session").json()["money_profile_mode"] == "saved-v1"
+    for path in [DETAIL,YEAR,YEAR+"/detail?scope=month&month=12"]:
+        for old in [dict(money_version=m.VERSION),dict(YES,money_profile_mode="old"),dict(YES,time_confirmed=True)]:
+            assert client.post(path,json=old).status_code==409
     for key in ["birth_date","user_id"]:
         assert client.post(DETAIL,json={**QUERY,key:"a"}).status_code==422
     for key in ["axes","start","date"]:
@@ -138,12 +142,12 @@ def test_profile_and_date_bounds(client,monkeypatch):
     assert client.post(DETAIL,json=dict(QUERY,date="2028-02-29")).json()["rows"][0]["date"]=="2028-02-29"
     assert "outlook" not in client.post(SCORE,json=dict(INPUT,clock=None)).json()
     monkeypatch.setattr(api,"saved_profile",lambda _:dict(profile=dict(PROFILE,birth_time="05:30"),revision=1))
-    assert client.post(DETAIL,json=dict(QUERY,time_confirmed=False)).json()["money_status"]=="confirmation_required"
+    assert client.post(DETAIL,json=QUERY).json()["money_status"]=="ok"
 
 
 def test_limits_and_legacy_offset(client):
     for i in range(13):
-        r=client.post(DETAIL,json=dict(QUERY,time_confirmed=False))
+        r=client.post(DETAIL,json=QUERY)
         assert r.status_code==(429 if i==12 else 200)
     a = api.legacy._yearly_birth_input(api.ReadingRequest.model_validate(dict(PROFILE,birth_date="1949-06-20")))
     assert a.timezone_offset==10
@@ -162,6 +166,7 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
     assert len(outlook["daily"])==90
     assert all(set(d)=={"date","overall"} for d in outlook["daily"])
     annual=post(DETAIL,dict(QUERY,view="annual"))
+    assert annual["profile_revision"] == 1 and annual["money_profile_mode"] == "saved-v1"
     assert len(annual["rows"])==12 and annual["money_master"]==outlook["master"]
     daily = m.days(m.birth_chart(api.legacy._yearly_birth_input(api.ReadingRequest.model_validate(PROFILE))),
                    date(2026,1,1),365,m.master()[1],reasons=False)
@@ -186,7 +191,7 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
         if scope=="day":
             assert d["yearly_data"][0]["scores"] == summary["yearly_data"][-13]["scores"]
             assert d["yearly_data"][0]["scores"]["money"] == post(DETAIL,QUERY)["rows"][0]["money"]
-    for body,reason in [(dict(PROFILE,**YES)|{"time_confirmed":False},"confirmation_required"),
+    for body,reason in [(dict(PROFILE,**YES)|{"profile_revision":2},"profile_mismatch"),
                         (dict(PROFILE,**YES)|{"longitude":120},"profile_mismatch")]:
         blocked=post(YEAR,body)
         assert blocked["money_status"]==reason and not blocked["money_peaks"]
@@ -237,9 +242,9 @@ def test_dst_duplicate_skipped_date_and_time_mismatch(client,monkeypatch):
         profile = dict(PROFILE,birth_date=day,birth_time=time,timezone_name="America/New_York",birth_time_fold=fold)
         monkeypatch.setattr(api,"saved_profile",lambda _:dict(profile=profile,revision=1))
         return client.post(DETAIL,json=QUERY).json()
-    assert with_profile("2020-03-08","02:30")["money_status"]=="time_unknown"
-    assert with_profile("2020-11-01","01:30")["money_status"]=="time_unknown"
+    assert with_profile("2020-03-08","02:30")["money_status"]=="time_invalid"
+    assert with_profile("2020-11-01","01:30")["money_status"]=="time_invalid"
     assert with_profile("2020-11-01","01:30",0)["rows"]!=with_profile("2020-11-01","01:30",1)["rows"]
-    assert client.post(DETAIL,json=dict(QUERY,time_confirmed="true")).status_code==422
+    assert client.post(DETAIL,json=dict(QUERY,time_confirmed="true")).status_code==409
     assert client.post(DETAIL,json=dict(QUERY,profile_revision=True)).status_code==422
     assert client.post(YEAR).status_code==409

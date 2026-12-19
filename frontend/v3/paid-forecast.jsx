@@ -1,6 +1,7 @@
+import { startMoney, forecastSelection } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
-import { TimeGate, MoneyReasons } from "./money-detail.jsx";
-import { VERSION, link, reloadMessage, measure } from "./money-outlook.mjs";
+import { MoneyReasons, MoneyPanel } from "./money-detail.jsx";
+import { VERSION, reloadMessage, measure, profileContract, checkForecast, supported } from "./money-outlook.mjs";
 import { profileRevision } from "./profile.mjs";
 import { memberCopy } from "./member-copy.mjs";
 import { TransitNatalSunMap, Horoscope3DMap } from "./horoscope-map.jsx";
@@ -94,10 +95,11 @@ function cx(...values) {
 
 function requestYearlyForecast(payload, year, { retryTransient = false } = {}) {
   const normalizedPayload = payload?.birth_date ? normalizeReadingRequest(payload) : payload;
-  // Never share confirmed data across sessions, profile revisions or master changes.
+  // Never share personal data across sessions, profile revisions or master changes.
   if (normalizedPayload?.money_version) {
     return postJson(`/api/yearly-forecast?year=${year}`, normalizedPayload).then(data => {
-      if (data.money_version !== VERSION || !data.money_master || forecastYear(data) !== year)
+      checkForecast(data, normalizedPayload.profile_revision);
+      if (forecastYear(data) !== year)
         throw new Error(reloadMessage);
       return data;
     });
@@ -1221,7 +1223,14 @@ const FORECAST_YEAR_OPTIONS = Array.from(
   (_, index) => MIN_FORECAST_YEAR + index
 );
 
-function UnifiedForecastView({
+function UnifiedForecastView({ money, refresh, ...props }) {
+  const { session } = useAccess();
+  return <ForecastGalaxyBackground innerClassName="min-w-0">
+    {money ? <MoneyPanel route={money} session={session} refresh={refresh}/> : <ForecastCategories {...props}/>}
+  </ForecastGalaxyBackground>;
+}
+
+function ForecastCategories({
   data,
   stats,
   forecast,
@@ -1246,11 +1255,13 @@ function UnifiedForecastView({
   detailLoadingKeys,
   onRequestDayDetail,
   onDailyDisplayDateChange,
+  dailyOverviewDate,
 }) {
   const monthlyTransitDays = useMemo(
     () => dailyDataForMonth(forecast, activeYear, selectedMonthlyMonthIndex),
     [forecast, activeYear, selectedMonthlyMonthIndex]
   );
+  const { session } = useAccess();
   const [selectedUnifiedMonthlyDayIndex, setSelectedUnifiedMonthlyDayIndex] = useState(() => realtimeDayIndex(monthlyTransitDays));
   const [expandedForecastMapViews, setExpandedForecastMapViews] = useState({ monthly: false, annual: false });
   const [eventNavigation, setEventNavigation] = useState(null);
@@ -1273,7 +1284,8 @@ function UnifiedForecastView({
     : Number(String(currentLocalDate()).slice(0, 4)) || activeYear;
   const monthlyTransitDateRange = `${dateKey(monthlyTransitDays[0]?.date)}:${dateKey(monthlyTransitDays[monthlyTransitDays.length - 1]?.date)}:${monthlyTransitDays.length}`;
   useEffect(() => {
-    setSelectedUnifiedMonthlyDayIndex(realtimeDayIndex(monthlyTransitDays));
+    const index = monthlyTransitDays.findIndex(row => dateKey(row.date) === forecastSelection()?.date);
+    setSelectedUnifiedMonthlyDayIndex(index < 0 ? realtimeDayIndex(monthlyTransitDays) : index);
   }, [monthlyTransitDateRange]);
   useEffect(() => {
     if (forecastYearSelectorOpen) {
@@ -1295,6 +1307,9 @@ function UnifiedForecastView({
       onSelectDayIndex: setSelectedAnnualDayIndex,
     };
   const mapDate = dateKey(mapConfig.day?.date);
+  const selectedPeriod = String(activeYear)+"-"+String(1+(activeUnifiedView==="monthly" ? selectedMonthlyMonthIndex : selectedMonthIndex)).padStart(2,"0");
+  const moneyDate = activeUnifiedView==="daily" ? dailyOverviewDate :
+    mapDate?.startsWith(selectedPeriod+"-") ? mapDate : selectedPeriod+"-01";
   const mapDayPending = Boolean(!(activeUnifiedView === 'daily' && eventNavigation) && mapDate && (
     detailLoadingKeys.has(`day:${mapDate}`) || !yearlyDayDetailLoaded(forecast, mapDate)
   ));
@@ -1323,10 +1338,12 @@ function UnifiedForecastView({
   }, [forecast, forecastMapIsExpanded, mapDate, onRequestDayDetail]);
 
   return (
-    <ForecastGalaxyBackground>
+    <>
       <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-5">
         <div className="min-w-0">
           <h2 className="font-serif text-2xl font-semibold leading-tight text-starlight sm:text-4xl">星の見通し</h2>
+          {supported(session) && <button className="mt-2 text-sm font-bold text-gold underline" onClick={() =>
+            startMoney(activeUnifiedView, moneyDate)}>お金 · 4つの力を見る →</button>}
         </div>
         <div className="flex shrink-0 rounded-full border border-white/10 bg-white/[0.06] p-1 font-mono text-[10px] font-bold text-mist shadow-[0_10px_28px_rgba(0,0,0,0.22)] sm:text-xs">
           {UNIFIED_FORECAST_TABS.map((item) => (
@@ -1398,6 +1415,7 @@ function UnifiedForecastView({
         <DashboardDailyDetailContentLayer
           key={`daily-${dailyViewResetKey}`}
           data={dailyDetailData}
+          initialDay={forecastSelection()?.view === "daily" ? forecastSelection().date : null}
           onDisplayDateChange={onDailyDisplayDateChange}
           onOpenEventMap={openEventMap}
         />
@@ -1423,7 +1441,7 @@ function UnifiedForecastView({
       {activeUnifiedView === "annual" ? (
         annualDetailPending
           ? <ForecastLoadingPanel label="年間詳細を読込中" />
-          : <OraclePanel stats={stats} forecast={forecast} />
+          : <OraclePanel stats={stats} forecast={forecast} moneyDate={moneyDate} />
       ) : null}
       {forecastMapIsCollapsible ? (
         <button
@@ -1486,7 +1504,7 @@ function UnifiedForecastView({
           {stats.peak && <FooterStats stats={stats} />}
         </div>
       ) : null}
-    </ForecastGalaxyBackground>
+    </>
   );
 }
 
@@ -1679,10 +1697,10 @@ function formatHeaderCalendarDate(value) {
   return `${match[1]}/${Number(match[2])}/${Number(match[3])}`;
 }
 
-function OraclePanel({ stats, forecast }) {
+function OraclePanel({ stats, forecast, moneyDate }) {
   // Keep supplementary panels for later authoring, but omit them from the live page.
   const showAnnualSupplements = false;
-  const [analysisMode, setAnalysisMode] = useState("summary");
+  const [analysisMode, setAnalysisMode] = useState(() => forecastSelection()?.view === "annual" ? forecastSelection().topic || "summary" : "summary");
   const [openTransitAspectKeys, setOpenTransitAspectKeys] = useState(() => new Set());
   const themeItems = themeItemsFromForecast(forecast);
   const lessonItems = lessonItemsFromForecast(forecast);
@@ -1754,7 +1772,7 @@ function OraclePanel({ stats, forecast }) {
               <button
                 key={value}
                 type="button"
-                onClick={() => setAnalysisMode(value)}
+                onClick={() => value === "money" && forecast?.money_version ? startMoney("annual", moneyDate || String(activeYear)+"-01-01", analysisMode) : setAnalysisMode(value)}
                 className={cx(
                   "shrink-0 rounded-full px-2 py-1.5 transition sm:px-3",
                   analysisMode === value ? "bg-gold text-[#241a00]" : "hover:bg-white/10 hover:text-starlight"
@@ -1817,7 +1835,7 @@ function OraclePanel({ stats, forecast }) {
               <button
                 key={value}
                 type="button"
-                onClick={() => setAnalysisMode(value)}
+                onClick={() => value === "money" && forecast?.money_version ? startMoney("annual", moneyDate || String(activeYear)+"-01-01", analysisMode) : setAnalysisMode(value)}
                 className={cx(
                   "shrink-0 rounded-full px-2 py-1.5 transition sm:px-3",
                   analysisMode === value ? "bg-gold text-[#241a00]" : "hover:bg-white/10 hover:text-starlight"
@@ -2248,7 +2266,8 @@ function MoneyPeak({forecast, month}) {
       <p>{peak.dates.map(d=>d.slice(0,month==null?7:10)).join("、")}　{measure(peak.value)}</p>
       <p>代表日 {peak.representative}</p><MoneyReasons reasons={peak.reasons}/>
     </>}
-    <a className="underline" href={link}>お金の詳細・4つの力へ →</a>
+    <button className="underline" onClick={() => startMoney(month == null ? "annual" : "monthly",
+      peak?.representative || key + (month == null ? "-01-01" : "-01"))}>お金の4つの力を見る →</button>
   </section>;
 }
 
@@ -2430,7 +2449,7 @@ function Matrix({
   selectedDayIndex: controlledSelectedDayIndex = null,
   setSelectedDayIndex: controlledSetSelectedDayIndex = null,
 }) {
-  const [analysisMode, setAnalysisMode] = useState("overview");
+  const [analysisMode, setAnalysisMode] = useState(() => forecastSelection()?.view === "monthly" ? forecastSelection().topic || "overview" : "overview");
   const [openMonthlyAspectKeys, setOpenMonthlyAspectKeys] = useState(() => new Set());
   const selectedMonth = clamp(selectedMonthIndex, 0, data.length - 1);
   const dailyData = useMemo(() => dailyDataForMonth(forecast, activeYear, selectedMonth), [forecast, activeYear, selectedMonth]);
@@ -2543,7 +2562,7 @@ function Matrix({
               <button
                 key={value}
                 type="button"
-                onClick={() => setAnalysisMode(value)}
+                onClick={() => value === "money" && forecast?.money_version ? startMoney("monthly", dateKey(dailyData[safeSelectedDayIndex]?.date), analysisMode) : setAnalysisMode(value)}
                 className={cx(
                   "rounded-full px-1.5 py-1.5 transition sm:px-3",
                   activeAnalysisMode === value ? "bg-gold text-[#241a00]" : "hover:bg-white/10 hover:text-starlight"
@@ -2837,23 +2856,26 @@ function PremiumAccessDialog({ open, onClose }) {
 
 function matchingForecast(a,b) {
   return a?.money_version === VERSION && b?.money_version === VERSION &&
+    a.money_profile_mode === b.money_profile_mode && a.profile_revision === b.profile_revision &&
     a.money_master === b.money_master && a.master_version === b.master_version &&
     a.money_status === b.money_status && a.money_months?.[0]?.date === b.money_months?.[0]?.date;
 }
 
-function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
+function ForecastDetailPage({ onHoroscope, reset }) {
   const { session } = useAccess();
   const CAN_ACCESS_PREMIUM = featurePolicy(session).stellarForecast;
   const v2 = Boolean(session.money_version);
-  const confirmed = answer === true;
-  const confirmationEpoch = React.useRef(0);
-  const epoch = confirmationEpoch.current;
-  const withConfirmation = form => v2 ? { ...form, money_version: VERSION, time_confirmed:confirmed, profile_revision:profileRevision() } : form;
+  const requestEpoch = React.useRef(0);
+  const epoch = requestEpoch.current;
+  useEffect(() => () => { requestEpoch.current++; }, []);
+  const withProfile = form => v2 ? { ...form, ...profileContract(profileRevision()) } : form;
   async function loadYear(form, year, options) {
     try {
-      return await requestYearlyForecast(withConfirmation(form),year,options);
+      const data = await requestYearlyForecast(withProfile(form),year,options);
+      if (v2 && epoch === requestEpoch.current && data.money_status === "profile_mismatch") reset();
+      return data;
     } catch (error) {
-      if (epoch === confirmationEpoch.current && ([401,403,409,503].includes(error.status) || error.message===reloadMessage)) reset(error);
+      if (epoch === requestEpoch.current && ([401,403,409,503].includes(error.status) || error.message===reloadMessage)) reset(error);
       throw error;
     }
   }
@@ -2861,8 +2883,8 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
   const [forecast, setForecast] = useState(() => (CAN_ACCESS_PREMIUM && !v2 ? getForecast() : null));
   const [readingPayload, setReadingPayload] = useState(() => getStoredReadingResult({ allowStale: true }) || {});
   const [readingStorageHydrated, setReadingStorageHydrated] = useState(forceRefresh);
-  // Keep navigation independent of the data being replaced after a time answer.
-  const [activeYear, setActiveYear] = useState(() => forecastYear(forecast));
+  const [resume] = useState(forecastSelection);
+  const [activeYear, setActiveYear] = useState(() => resume ? Number(resume.date.slice(0,4)) : forecastYear(forecast));
   const [yearDialogOpen, setYearDialogOpen] = useState(false);
   const [premiumPromptOpen, setPremiumPromptOpen] = useState(false);
   const [targetYear, setTargetYear] = useState(String(activeYear));
@@ -2876,22 +2898,6 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
   const latestRefreshInProgressRef = React.useRef(false);
   const [latestUpdateError, setLatestUpdateError] = useState("");
   const [refreshingLatest, setRefreshingLatest] = useState(false);
-  function answerTime(next) {
-    choose(next);
-    if (next === confirmed) return;
-    // Invalidate in-flight summaries and details, even for a rapid yes/no/yes.
-    confirmationEpoch.current += 1;
-    if (calculatingYear) setActiveYear(Number(targetYear));
-    setCalculatingYear(false);
-    latestRefreshInProgressRef.current = false;
-    setRefreshingLatest(false);
-    forecastDetailRequestsRef.current.clear();
-    setForecastDetailLoadingKeys(new Set());
-    setForecastDetailError("");
-    setYearCalculationError("");
-    setForecast(null);
-    setReadingPayload(current => ({ ...current, yearly_forecast:null, yearlyForecast:null }));
-  }
   const [versionState, setVersionState] = useState({
     checking: true,
     currentMasterVersion: "",
@@ -3015,7 +3021,7 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
     return () => {
       active = false;
     };
-  }, [activeYear, forceRefresh, needsDeferredWidgets, needsInitialForecast, confirmed]);
+  }, [activeYear, forceRefresh, needsDeferredWidgets, needsInitialForecast]);
   useEffect(() => {
     if (!yearDialogOpen) {
       setTargetYear(String(activeYear));
@@ -3038,7 +3044,7 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
       .then(async (nextForecast) => {
         if (!active) return;
         const selectedYearForecast = forecastWithSelectedYear(nextForecast, activeYear);
-        // A time answer also triggers this refresh. Keep both month selections.
+        // Keep both month selections across a forced refresh.
         setForecast(selectedYearForecast);
         const storedPayload = await getStoredReadingResultAsync({ allowStale: true });
         const nextPayload = {
@@ -3061,14 +3067,14 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
     return () => {
       active = false;
     };
-  }, [activeYear, forceRefresh, confirmed]);
+  }, [activeYear, forceRefresh]);
   const data = useMemo(() => monthlyData(forecast), [forecast]);
   const stats = useMemo(() => aggregateStats(data), [data]);
   const [selectedSeriesKey, setSelectedSeriesKey] = useState("general");
-  const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => realtimeMonthIndex(data));
-  const [selectedMonthlyMonthIndex, setSelectedMonthlyMonthIndex] = useState(workdayMonthIndex);
+  const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => resume ? Number(resume.date.slice(5,7))-1 : realtimeMonthIndex(data));
+  const [selectedMonthlyMonthIndex, setSelectedMonthlyMonthIndex] = useState(() => resume ? Number(resume.date.slice(5,7))-1 : workdayMonthIndex());
   const [activeView, setActiveView] = useState(CAN_ACCESS_PREMIUM ? "unified" : "horoscope");
-  const [activeUnifiedView, setActiveUnifiedView] = useState("daily");
+  const [activeUnifiedView, setActiveUnifiedView] = useState(resume?.view || "daily");
   const [dailyViewResetKey, setDailyViewResetKey] = useState(0);
   const [dailyOverviewDate, setDailyOverviewDate] = useState(() => currentLocalDate());
   const handleSelectUnifiedView = React.useCallback((view) => {
@@ -3107,16 +3113,16 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
     setForecastDetailLoadingKeys((current) => new Set([...current, detailKey]));
     setForecastDetailError("");
     try {
-      const detail = await postJson(`/api/yearly-forecast/detail?${params.toString()}`, withConfirmation(formPayload));
-      if (forecastRef.current !== requestIdentity) return;
+      const detail = await postJson(`/api/yearly-forecast/detail?${params.toString()}`, withProfile(formPayload));
+      if (epoch !== requestEpoch.current || forecastRef.current !== requestIdentity) return;
       if (v2 && !matchingForecast(source,detail)) { reset(); return; }
       setForecast((current) => mergeYearlyForecastDetail(current, detail));
     } catch (error) {
-      if (forecastRef.current !== requestIdentity) return;
+      if (epoch !== requestEpoch.current || forecastRef.current !== requestIdentity) return;
       if ([401,403,409,503].includes(error.status)) { reset(error); return; }
       setForecastDetailError(readableErrorMessage(error, "年間予測の詳細取得に失敗しました。"));
     } finally {
-      if (epoch === confirmationEpoch.current) {
+      if (epoch === requestEpoch.current) {
         forecastDetailRequestsRef.current.delete(detailKey);
         setForecastDetailLoadingKeys((current) => {
           const next = new Set(current);
@@ -3204,7 +3210,8 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
   const [selectedAnnualDayIndex, setSelectedAnnualDayIndex] = useState(() => realtimeDayIndex(annualTransitDays));
   const annualTransitDateRange = `${dateKey(annualTransitDays[0]?.date)}:${dateKey(annualTransitDays[annualTransitDays.length - 1]?.date)}:${annualTransitDays.length}`;
   useEffect(() => {
-    setSelectedAnnualDayIndex(realtimeDayIndex(annualTransitDays));
+    const index = annualTransitDays.findIndex(row => dateKey(row.date) === resume?.date);
+    setSelectedAnnualDayIndex(index < 0 ? realtimeDayIndex(annualTransitDays) : index);
   }, [annualTransitDateRange]);
   const annualTransitDayIndex = clamp(selectedAnnualDayIndex, 0, Math.max(0, annualTransitDays.length - 1));
   const dailyDetailData = useMemo(() => {
@@ -3272,11 +3279,11 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
       const nextReading = await postJsonWithTransientRetry("/api/paid-reading?defer_widgets=true", formPayload).catch((error) => {
         throw new Error(`ホロスコープの再計算に失敗しました: ${readableErrorMessage(error, "API通信に失敗しました")}`);
       });
-      if (epoch !== confirmationEpoch.current) return;
+      if (epoch !== requestEpoch.current) return;
       const nextForecastPayload = await loadYear(formPayload, activeYear, { retryTransient: true }).catch((error) => {
         throw new Error(`年次予測の再計算に失敗しました: ${readableErrorMessage(error, "API通信に失敗しました")}`);
       });
-      if (epoch !== confirmationEpoch.current) return;
+      if (epoch !== requestEpoch.current) return;
       const selectedYearForecast = forecastWithSelectedYear(nextForecastPayload, activeYear);
       const masterVersion = versionFromPayload(nextReading) || versionFromPayload(nextForecastPayload);
       if (!masterVersion) {
@@ -3305,9 +3312,9 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
         error: "",
       });
     } catch (error) {
-      if (epoch === confirmationEpoch.current) setLatestUpdateError(readableErrorMessage(error, "最新版への更新に失敗しました。"));
+      if (epoch === requestEpoch.current) setLatestUpdateError(readableErrorMessage(error, "最新版への更新に失敗しました。"));
     } finally {
-      if (epoch === confirmationEpoch.current) {
+      if (epoch === requestEpoch.current) {
         latestRefreshInProgressRef.current = false;
         setRefreshingLatest(false);
       }
@@ -3341,7 +3348,7 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
     setYearCalculationError("");
     try {
       const nextForecast = await loadYear(formPayload, normalizedYear, { retryTransient: true });
-      if (epoch !== confirmationEpoch.current) return;
+      if (epoch !== requestEpoch.current) return;
       const selectedYearForecast = forecastWithSelectedYear(nextForecast, normalizedYear);
       setActiveYear(normalizedYear);
       setForecast(selectedYearForecast);
@@ -3357,9 +3364,9 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
       setReadingPayload(nextPayload);
       setYearDialogOpen(false);
     } catch (error) {
-      if (epoch === confirmationEpoch.current) setYearCalculationError(readableErrorMessage(error, "年間予測の計算に失敗しました。"));
+      if (epoch === requestEpoch.current) setYearCalculationError(readableErrorMessage(error, "年間予測の計算に失敗しました。"));
     } finally {
-      if (epoch === confirmationEpoch.current) setCalculatingYear(false);
+      if (epoch === requestEpoch.current) setCalculatingYear(false);
     }
   };
 
@@ -3378,7 +3385,6 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
         onPremiumRequired={() => setPremiumPromptOpen(true)}
       />
       <main className="mx-auto grid max-w-none gap-3 px-0.5 pb-4 pt-[56px] sm:gap-6 sm:px-4 sm:pb-10 sm:pt-36 lg:px-6 lg:pb-20 lg:pt-[136px]">
-        {v2 && <TimeGate normal answer={answer} choose={answerTime}/>}
         {v2 && forecast?.money_status==="profile_mismatch" && <p>{reloadMessage}</p>}
         {yearCalculationError ? (
           <div className="rounded-2xl border border-[#ffb4ab]/30 bg-[#3a1d1d]/45 px-4 py-3 text-xs leading-6 text-[#ffb4ab] sm:text-sm">
@@ -3430,6 +3436,7 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
             dailyViewResetKey={dailyViewResetKey}
             detailLoadingKeys={forecastDetailLoadingKeys}
             onRequestDayDetail={requestForecastDayDetail}
+            dailyOverviewDate={dailyOverviewDate}
             onDailyDisplayDateChange={setDailyOverviewDate}
           />
         ) : null}
@@ -3468,17 +3475,30 @@ function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
 }
 
 export default function PaidForecast(props) {
-  const [answer,choose] = useState(null);
+  const { session } = useAccess();
   const [generation,bump] = useState(0);
   const [message,stop] = useState("");
-  const scope = String(answer)+generation;
-  const mounted = React.useRef(scope);
-  mounted.current = scope;
+  const mounted = React.useRef(generation);
+  mounted.current = generation;
+  useEffect(() => () => { mounted.current = null; }, []);
   function reset(error) {
-    if (mounted.current !== scope) return;
-    if (error || generation) stop(error?.message || reloadMessage);
-    else bump(1);
+    if (mounted.current !== generation) return;
+    if (error || generation) {
+      stop(error?.message || reloadMessage);
+      if ([401,403,503].includes(error?.status)) props.refresh();
+    } else {
+      stop("登録情報を読み込んでいます…");
+      props.refresh().then(() => { bump(1); stop(""); });
+    }
   }
-  if (message) return <p role="alert" className="p-8">{message}</p>;
-  return <ForecastDetailPage {...props} answer={answer} choose={choose} reset={reset} key={generation}/>;
+  if (props.money) return <div className="min-h-screen text-starlight">
+    <Header activeView="unified" setActiveView={v => { if (v === "horoscope") props.onHoroscope(); else location.hash="forecast"; }}
+      canAccessPremium={featurePolicy(session).stellarForecast} />
+    <main className="px-0.5 pt-[68px] sm:px-4 sm:pt-36 lg:px-6 lg:pt-[136px]">
+      <UnifiedForecastView money={props.money} refresh={props.refresh}/>
+    </main>
+  </div>;
+  if (message) return <p role="alert" className="p-8">{message} <button onClick={() => location.reload()}>再読み込み</button></p>;
+  if (session.money_version && !supported(session)) return <p role="alert">{reloadMessage}</p>;
+  return <ForecastDetailPage {...props} reset={reset} key={generation}/>;
 }

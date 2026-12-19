@@ -1,3 +1,4 @@
+import { moneyReturn, forgetMoney, moneyLink } from "./money-navigation.mjs";
 import { memberCopy } from "./member-copy.mjs";
 import { authClient, authMessage, initializeAuth } from "./auth-client.mjs";
 import { getJson } from "./api.mjs";
@@ -11,7 +12,9 @@ const form = $("#member-form"), button = $("#submit"), status = $("#status"), er
 let mode = location.hash === "#signup" ? "signup" : "login", client, authConfig, busy = false, ready = false, sent = false, sentEmail = "";
 const labels = { login: "ログイン", signup: "新規登録", reset: "再設定メールを送信" };
 configureStorage(null);
-const destination = () => getStoredReadingForm() ? "/index.html#horoscope" : "/auth-callback.html?mode=onboarding";
+const destination = (consume = false) => getStoredReadingForm()
+  ? moneyReturn(consume) || "/index.html#horoscope" : "/auth-callback.html?mode=onboarding";
+document.querySelectorAll('a[href="/entry.html"]').forEach(a => a.addEventListener("click", forgetMoney));
 function clearFeedback() { errorBox.textContent = ""; status.textContent = ""; }
 function setBusy(value) {
   busy = value;
@@ -77,7 +80,15 @@ async function initialize() {
     if (session.user_id) {
       await finishMemberLogin(null, false);
       $("#continue").href = destination();
-      $("#continue").textContent = getStoredReadingForm() ? "ホロスコープへ進む" : "出生データを入力して始める";
+      const direct = moneyReturn() && getStoredReadingForm();
+      if (direct) $("#continue").onclick = () => { $("#continue").href = destination(true); };
+      else if (getStoredReadingForm()) {
+        const shortcut = document.createElement("a");
+        shortcut.href = moneyLink();
+        shortcut.textContent = "星の見通しの「お金」を開く";
+        $("#continue").after(shortcut);
+      }
+      $("#continue").textContent = direct ? "星の見通しの「お金」を開く" : getStoredReadingForm() ? "ホロスコープへ進む" : "出生データを入力して始める";
       const { data, error } = await client.auth.getUser();
       if (error) throw error;
       $("#account-email").textContent = data.user?.email || "メールアドレスを取得できませんでした。";
@@ -140,7 +151,7 @@ form.addEventListener("submit", async event => {
       if (error) throw error;
       await finishMemberLogin(null, false);
       $("#password").value = "";
-      location.assign(destination());
+      location.replace(destination(true));
       navigating = true;
       return;
     }
@@ -171,6 +182,6 @@ $("#signout").addEventListener("click", async () => {
   try {
     const { error } = await client.auth.signOut({ scope: "local" });
     if (error) throw error;
-    configureStorage(null); location.replace("/login.html");
+    forgetMoney(); configureStorage(null); location.replace("/login.html");
   } catch (error) { showError(error); setBusy(false); }
 });

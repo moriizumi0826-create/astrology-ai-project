@@ -55,7 +55,8 @@ export const PREFECTURE_OPTIONS = [
 
 
 export function initialBirthData(saved = {}, meta = {}) {
-  const birthTimeUnknown = Boolean(saved.birth_time_unknown ?? meta.birth_time_unknown);
+  const birthTimeUnknown = ["unknown", "temporary"].includes(saved.birth_time_source) ||
+    Boolean(saved.birth_time_unknown ?? meta.birth_time_unknown);
   const scope = birthSearchScope({ ...meta, ...saved });
   const timezoneName = String(saved.timezone_name || meta.timezone_name || (scope === "JP" && saved.timezone_offset == null ? "Asia/Tokyo" : ""));
   return {
@@ -79,10 +80,10 @@ export function initialBirthData(saved = {}, meta = {}) {
 
 
 
-// Editors require an explicit time; legacy unknown-time profiles must not become noon silently.
 export function editableBirthData(saved = {}, meta = {}) {
   const form = initialBirthData(saved, meta);
-  return { ...form, birth_time_unknown: false };
+  return { ...form, birth_time_source: form.birth_time_unknown
+    ? (saved.birth_time_source === "temporary" ? "temporary" : "unknown") : "actual" };
 }
 
 export function birthFormSnapshot(form) {
@@ -91,6 +92,7 @@ export function birthFormSnapshot(form) {
     birth_date: normalizeBirthDate(form.birth_date),
     birth_time: form.birth_time_unknown ? "" : normalizeBirthTime(form.birth_time),
     birth_time_unknown: Boolean(form.birth_time_unknown),
+    birth_time_source: form.birth_time_source,
     birth_prefecture: String(form.birth_prefecture || ""),
     birth_country: birthSearchScope(form),
     birth_time_fold: form.birth_time_fold === "" || form.birth_time_fold == null ? null : Number(form.birth_time_fold),

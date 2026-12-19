@@ -38,12 +38,14 @@ test('saved profiles without a separate prefecture can be edited without another
   form.full_name='修正済み';
   assert.equal(buildReadingRequest(form).birthplace,'Tokyo, Japan');
 });
-test('V3 editors require explicit time and never silently convert legacy unknown time to noon',()=>{
+test('V3 editors preserve unknown times, distinguish placeholders and accept real noon',()=>{
   const form=editableBirthData({full_name:'本人',birth_date:'1990-01-01',birth_time:'12:00',birth_time_unknown:true,latitude:35.68,longitude:139.76,timezone_name:'Asia/Tokyo'},{birthplace:'Tokyo'});
-  assert.equal(form.birth_time,'');assert.equal(form.birth_time_unknown,false);
-  assert.throws(()=>buildReadingRequest(form),/出生時刻/);
+  assert.equal(form.birth_time,'');assert.equal(form.birth_time_unknown,true);
+  assert.equal(buildReadingRequest(form).birth_time,null);
+  assert.equal(editableBirthData({birth_time:"08:00",birth_time_source:"temporary"}).birth_time_unknown,true);
+  form.birth_time_unknown=false;
   form.birth_time='12:00';assert.equal(buildReadingRequest(form).birth_time,'12:00');
-  assert.doesNotMatch(read('entry.html'),/id="birth-time-unknown"/);
+  assert.match(read('entry.html'),/id="birth-time-unknown"/);
   assert.doesNotMatch(read('birth-data-editor.jsx'),/type="checkbox"/);
-  for(const name of ['entry.html','birth-data-editor.jsx'])assert.match(read(name),/仮に12:00と入力してください/);
+  for(const name of ['entry.html','birth-data-editor.jsx'])assert.doesNotMatch(read(name),/仮に12:00と入力してください/);
 });

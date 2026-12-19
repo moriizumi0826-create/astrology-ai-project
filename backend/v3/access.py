@@ -10,6 +10,9 @@ from pydantic import BaseModel
 from backend.v3.member_copy import member_copy
 
 
+PROFILE_MODE = "saved-v1"
+
+
 @dataclass(frozen=True)
 class AccessContext:
     # Future authentication adapter supplies a verified internal account ID.
@@ -36,6 +39,8 @@ class AccessSnapshot(BaseModel):
     access_source: Literal["none", "subscription", "invite", "owner"] = "none"
     capabilities: Capabilities
     money_version: str | None = None
+    money_profile_mode: str | None = None
+    forecast_expired: bool = False
 
 
 def evaluate_access(context: AccessContext, now: datetime) -> AccessSnapshot:
@@ -107,6 +112,9 @@ def get_access_snapshot(context: AccessContext = Depends(get_access_context)) ->
     access = evaluate_access(context, datetime.now(timezone.utc))
     if enabled():
         access.money_version = VERSION
+        access.money_profile_mode = PROFILE_MODE
+        access.forecast_expired = bool(access.state == "free" and context.entitlement == "active"
+                                       and context.valid_until is not None)
     return access
 
 

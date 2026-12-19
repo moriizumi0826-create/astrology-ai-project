@@ -32,9 +32,10 @@ export function BirthDataEditor({ initialForm = {}, meta = {}, onSearchLocations
   const needsTimeConfirmation = ambiguousTimeKey === birthTimeKey(form);
 
   const updateField = (name, value) => {
-    if (["birth_date", "birth_time", "birth_time_unknown", "timezone_name"].includes(name)) setAmbiguousTimeKey(null);
+    if (["birth_time_source", "birth_date", "birth_time", "birth_time_unknown", "timezone_name"].includes(name)) setAmbiguousTimeKey(null);
     setForm((current) => ({
       ...current, [name]: value,
+      ...(name === "birth_time_source" ? { birth_time_unknown: value !== "actual", birth_time: "", birth_time_fold: "" } : {}),
       ...(["birth_date", "birth_time", "birth_time_unknown", "timezone_name"].includes(name) ? { birth_time_fold: "" } : {}),
       ...(name === "timezone_name" ? { timezone_offset: "" } : {}),
     }));
@@ -205,12 +206,19 @@ export function BirthDataEditor({ initialForm = {}, meta = {}, onSearchLocations
                   className={fieldClass}
                   type="time"
                   step="60"
+                  disabled={form.birth_time_unknown}
                   value={form.birth_time}
                   onChange={(event) => updateField("birth_time", event.target.value)}
-                  required
+                  required={!form.birth_time_unknown}
                 />
               </label>
-              <p className="mt-3 text-xs leading-5 text-[#c7c6cc]">出生時刻が分からない場合は、仮に12:00と入力してください。時刻によって変わるアセンダント・ハウスなどの結果は参考値となります。</p>
+              <select className={fieldClass} aria-label="出生時刻の区分" value={form.birth_time_source}
+                onChange={event => updateField("birth_time_source", event.target.value)}>
+                <option value="actual">実際の時刻</option>
+                <option value="unknown">不明</option>
+                <option value="temporary">仮入力（予報には使わない）</option>
+              </select>
+              <p className="mt-3 text-xs leading-5 text-[#c7c6cc]">仮の時刻を入力した方は、不明に変更できます。不明・仮入力では時刻を保存せず、金運予報は表示されません。</p>
             </div>
           </div>
 

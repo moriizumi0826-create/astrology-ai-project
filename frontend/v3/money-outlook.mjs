@@ -1,6 +1,17 @@
+import { moneyLink } from "./money-navigation.mjs";
 export const VERSION = "money-outlook-2";
 export const reloadMessage = "予報が更新されました。ページを再読み込みしてください。";
-export const link = "/index.html#money-forecast";
+const link = moneyLink();
+export const PROFILE_MODE = "saved-v1";
+export const supported = session => session?.money_version === VERSION && session.money_profile_mode === PROFILE_MODE;
+export const profileContract = revision => ({ money_version: VERSION, money_profile_mode: PROFILE_MODE, profile_revision: revision });
+export function checkForecast(data, revision) {
+  if (!supported(data) || !data.money_master || !data.money_status || data.money_status === "confirmation_required" ||
+      (data.money_status === "ok" && (!Number.isInteger(revision) || data.profile_revision !== revision)))
+    throw new Error(reloadMessage);
+  return data;
+}
+
 export const axes = ["稼ぎ力", "恵まれ度", "運用力", "キープ力"];
 export const measure = v => Number.isFinite(v) ? v.toFixed(1) : "—";
 export const x = (index, n) => 6 + 288 * index / Math.max(1, n - 1);
@@ -48,6 +59,7 @@ export function appendOutlook(root, data) {
   const dot = svg.querySelector("circle");
   slider.oninput = () => {
     const row = rows[slider.value];
+    panel.querySelector("a").href = moneyLink(row.date);
     const label = row.date + "　" + measure(row.overall);
     panel.querySelector("output").textContent = label;
     slider.setAttribute("aria-valuetext", label);

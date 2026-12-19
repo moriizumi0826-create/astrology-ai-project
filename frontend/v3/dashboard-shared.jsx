@@ -2325,7 +2325,7 @@ export function DashboardV2HoroscopePage({ data, belowMetaContent = null }) {
   );
 }
 
-export function DashboardDailyDetailContentLayer({ data = dashboardData, className = "", onDisplayDateChange = null, onOpenEventMap = null }) {
+export function DashboardDailyDetailContentLayer({ initialDay, data = dashboardData, className = "", onDisplayDateChange = null, onOpenEventMap = null }) {
   if (data?.is_loading) {
     return (
       <DashboardV2Card className={className} bodyClassName="flex min-h-[220px] items-center justify-center p-8">
@@ -2335,6 +2335,7 @@ export function DashboardDailyDetailContentLayer({ data = dashboardData, classNa
   }
   return (
     <DashboardDailyDetailLayerBase
+      initialDay={initialDay}
       data={data}
       className={className}
       onDisplayDateChange={onDisplayDateChange}
@@ -2344,13 +2345,17 @@ export function DashboardDailyDetailContentLayer({ data = dashboardData, classNa
 }
 
 function DashboardDailyDetailLayerBase({
+  initialDay,
   data = dashboardData,
   className = "",
   onDisplayDateChange = null,
   onOpenEventMap = null,
 }) {
   const [activeDailyData, setActiveDailyData] = useState(data);
-  const [selectedDailyDate, setSelectedDailyDate] = useState(() => currentLocalDate());
+  const [selectedDailyDate, setSelectedDailyDate] = useState(() => {
+    const now = currentLocalDate();
+    return initialDay >= addDaysToIsoDate(now,-6) && initialDay <= addDaysToIsoDate(now,6) ? initialDay : now;
+  });
   const [isDailyDateLoading, setIsDailyDateLoading] = useState(false);
   const [dailyDateError, setDailyDateError] = useState("");
   const [focusedAspect, setFocusedAspect] = useState(null);
@@ -2370,7 +2375,8 @@ function DashboardDailyDetailLayerBase({
   useEffect(() => {
     const today = currentLocalDate();
     const sourceDate = dashboardDataDate(data);
-    const nextDate = sourceDate === today ? sourceDate : today;
+    const nextDate = initialDay && selectedDailyDate >= dailyDateMin && selectedDailyDate <= dailyDateMax
+      ? selectedDailyDate : today;
     setActiveDailyData(data);
     setSelectedDailyDate(nextDate);
     setFocusedAspect(null);

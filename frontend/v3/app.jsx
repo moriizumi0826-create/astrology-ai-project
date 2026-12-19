@@ -20,8 +20,9 @@ import { featurePolicy } from "./feature-policy.mjs";
 import { calendarMapNavigation } from "./calendar-map-navigation.mjs";
 import { prepareSession, profileRevision, profileEpoch } from "./profile.mjs";
 
-const MoneyDetail = lazy(() => import("./money-detail.jsx"));
-const moneyRoute = () => location.hash === "#money-forecast";
+import { moneyRoute, forgetMoney } from "./money-navigation.mjs";
+import { supported } from "./money-outlook.mjs";
+
 const PaidForecast = lazy(() => import("./paid-forecast.jsx"));
 
 function Horoscope({ onForecast, session }) {
@@ -30,7 +31,7 @@ function Horoscope({ onForecast, session }) {
   const [result, setResult] = useState(() => freeResult(getStoredReadingResult({ allowStale: true })));
   const [revision, setRevision] = useState(0);
   const [chartForm, setChartForm] = useState(() => getStoredReadingForm() || {});
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(() => location.hash === "#forecast" && !stellarForecast);
   const [menuOpen, setMenuOpen] = useState(() => !stellarForecast);
   const [eventNavigation, setEventNavigation] = useState(null);
   const eventMapRef = useRef(null);
@@ -101,7 +102,7 @@ function Horoscope({ onForecast, session }) {
   </div>;
 }
 
-function Workspace({ session }) {
+function Workspace({ session, money, refresh }) {
   const { stellarForecast } = featurePolicy(session);
   const initialView = location.hash === "#horoscope" || !stellarForecast ? "horoscope" : "forecast";
   const [view, setView] = useState(initialView);
@@ -124,7 +125,7 @@ function Workspace({ session }) {
     return () => window.removeEventListener("hashchange", syncView);
   }, [stellarForecast]);
   useEffect(() => {
-    if (!paidRequested || !stellarForecast || paidReady) return;
+    if (money || !paidRequested || !stellarForecast || paidReady) return;
     let active = true;
     setError("");
     postJson("/api/paid-reading?defer_widgets=true", getStoredReadingForm()).then(async result => {
@@ -133,7 +134,10 @@ function Workspace({ session }) {
       if (active) setPaidReady(true);
     }).catch(failure => { if (active) setError(failure.message); });
     return () => { active = false; };
-  }, [paidRequested, stellarForecast, retry]);
+  }, [paidRequested, stellarForecast, retry, money]);
+  if (money) return <Suspense fallback={<p role="status">星の見通しを読み込んでいます…</p>}>
+    <PaidForecast money={money} refresh={refresh} onHoroscope={() => navigate("horoscope")} />
+  </Suspense>;
   return <>
     <div hidden={view !== "horoscope"}>
       <Horoscope session={session} onForecast={() => navigate("forecast")} />
@@ -142,7 +146,7 @@ function Workspace({ session }) {
       {error
         ? <section className="p-8"><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>再試行</button><button className="ml-5" onClick={() => navigate("horoscope")}>Horoscopeへ戻る</button></section>
         : paidReady
-          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast onHoroscope={() => navigate("horoscope")} /></Suspense>
+          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
           : <p className="p-8" role="status">星の見通しの計算を開始しています…</p>}
     </div>}
     <footer aria-label="法務情報" className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-slate-200/90 bg-[#f8fafc] px-4 py-5 text-center text-xs text-[#0A192F]/70">
@@ -159,13 +163,28 @@ function App() {
   const [money, setMoney] = useState(moneyRoute);
   useEffect(() => {
     function sync() {
-      setMoney(moneyRoute());
+      const route = moneyRoute();
+      setMoney(route);
+      if (currentSession.current?.money_version || route) {
+        generation.current++;
+        refreshing.current = false;
+        setSession(null);
+        refresh();
+        return;
+      }
       if (!moneyRoute() && currentSession.current && !getStoredReadingForm()) location.replace("/entry.html");
     }
     function restore(e) { if (e.persisted) location.reload(); }
+    function hide() {
+      if (currentSession.current?.user_id) {
+        generation.current++;
+        document.getElementById("forecast-detail-root").hidden = true;
+      }
+    }
+    window.addEventListener("pagehide",hide);
     window.addEventListener("hashchange",sync);
     window.addEventListener("pageshow",restore);
-    return () => { window.removeEventListener("hashchange",sync); window.removeEventListener("pageshow",restore); };
+    return () => { window.removeEventListener("pagehide",hide); window.removeEventListener("hashchange",sync); window.removeEventListener("pageshow",restore); };
   }, []);
   const [session, setSession] = useState(null);
   const [error, setError] = useState("");
@@ -178,10 +197,16 @@ function App() {
     refreshing.current = true;
     const started = generation.current;
     try {
-      const next = await prepareSession({refreshForecast:true});
+      const next = await prepareSession({refreshForecast:true, moneyOnly:!!moneyRoute(), current:() => started === generation.current});
       if (started !== generation.current) return;
       configureStorage(next);
-      if (!moneyRoute() && !getStoredReadingForm()) { location.replace("/entry.html"); return; }
+      if (!moneyRoute() && !getStoredReadingForm() && !(location.hash === "#forecast" && !featurePolicy(next).stellarForecast)) {
+        location.replace("/entry.html"); return;
+      }
+      if (currentSession.current && currentSession.current.user_id !== next.user_id) {
+        history.replaceState(null, "");
+        forgetMoney();
+      }
       currentSession.current = next;
       setSession(next); setError(""); setConnectionWarning(false);
     } catch (failure) {
@@ -192,11 +217,11 @@ function App() {
         currentSession.current = null;
         configureStorage(null); setSession(null); setConnectionWarning(false); setError(failure.message);
       }
-    } finally { refreshing.current = false; }
+    } finally { if (started === generation.current) refreshing.current = false; }
   };
   useEffect(() => { refresh(); const timer = setInterval(refresh, 30000); window.addEventListener("focus", refresh); window.addEventListener("online", refresh); return () => { generation.current += 1; clearInterval(timer); window.removeEventListener("focus", refresh); window.removeEventListener("online", refresh); }; }, []);
   useEffect(() => {
-    const changed = () => { generation.current += 1; currentSession.current = null; configureStorage(null); setSession(null); location.replace("/login.html"); };
+    const changed = () => { forgetMoney(); history.replaceState(null, ""); generation.current += 1; currentSession.current = null; configureStorage(null); setSession(null); location.replace("/login.html"); };
     window.addEventListener("v3-auth-changed", changed);
     return () => window.removeEventListener("v3-auth-changed", changed);
   }, []);
@@ -207,6 +232,8 @@ function App() {
       const checking = { ...session, state: "checking", capabilities: {} };
       currentSession.current = checking;
       configureStorage(checking);
+      generation.current++;
+      refreshing.current = false;
       setSession(checking); // remove paid UI/caches before asynchronous revalidation
       refresh();
     }, Math.min(Math.max(Number.isFinite(remaining) ? remaining : 0, 0) + 1, 2147483647));
@@ -214,11 +241,16 @@ function App() {
   }, [session?.state, session?.valid_until, session?.access_source]);
   if (error) return <section className="p-8"><p role="alert">{error}</p><button onClick={refresh}>再試行</button><a className="ml-5 underline" href="/login.html">ログイン画面へ</a></section>;
   if (!session) return <p className="p-8" role="status">利用状態を確認しています…</p>;
-  const scope = [session.user_id, session.state, session.money_version, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast].join(":");
-  if (money) return <Suspense fallback={<p role="status">読込中…</p>}><MoneyDetail key={scope} session={session} refresh={refresh}/></Suspense>;
+  const scope = [session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast].join(":");
+  if (!money && session.money_version && !supported(session) && featurePolicy(session).stellarForecast && location.hash !== "#horoscope")
+    return <p role="alert">予報が更新されました。ページを再読み込みしてください。</p>;
+  const workspace = <Workspace key={scope} session={session} money={money} refresh={refresh} />;
   return <AccessContext.Provider value={{ session }}>
     {connectionWarning && <div role="status" className="fixed bottom-3 left-1/2 z-[8000] w-[min(92vw,36rem)] -translate-x-1/2 rounded-xl border border-gold/30 bg-midnight px-4 py-3 text-sm text-starlight shadow-lg">通信が不安定なため、接続を再確認しています。<button type="button" className="ml-3 text-gold underline" onClick={refresh}>再試行</button></div>}
-    <CalendarWorkspace key={session.user_id || 'anonymous'}><DeviceTimeBoundary key={`${session.user_id}:${session.state}`} refreshReading={postJson}><Workspace key={scope} session={session} /></DeviceTimeBoundary></CalendarWorkspace>
+    <CalendarWorkspace key={session.user_id || 'anonymous'}>
+      {/* The money period uses Japan time and never needs a device-time horoscope. */}
+      {money ? workspace : <DeviceTimeBoundary key={scope} refreshReading={postJson}>{workspace}</DeviceTimeBoundary>}
+    </CalendarWorkspace>
   </AccessContext.Provider>;
 }
 

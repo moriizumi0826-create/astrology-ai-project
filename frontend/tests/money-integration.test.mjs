@@ -1,0 +1,118 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
+import { VERSION, checkForecast, profileContract } from "../v3/money-outlook.mjs";
+import { publicPeriod, strongest, graphPath, range } from "../v3/money-period.mjs";
+const read = file => readFileSync(new URL("../v3/"+file,import.meta.url),"utf8");
+
+test("the fixed money route carries only one real calendar date",()=>{
+  assert.equal(moneyRoute("#money-forecastx"),null);
+  assert.equal(moneyRoute("#forecast"),null);
+  assert.equal(moneyRoute("#money-forecast").date,null);
+  for (const v of ["0000-01-01","2027-02-29","2026-13-01","2026-02-31","2027-01-02&date=2026-01-01","2027-01-01&name=a","//example.org"]) {
+    assert.equal(moneyRoute("#money-forecast?date="+v).date,null);
+    assert.equal(moneyLink(v),"/index.html#money-forecast");
+  }
+  assert.equal(validDay("2028-02-29"),true);
+  assert.equal(changeMoneyYear("2028-02-29",2027),"2027-02-28");
+  assert.equal(changeMoneyYear("2027-01-23",2026),"2026-01-23");
+  assert.deepEqual(moneyRoute("#money-forecast?date=2027-01-23"),{date:"2027-01-23"});
+});
+
+test("login intent is one-shot, fixed, expires in 30 min and fails closed", t=>{
+  const old=Object.getOwnPropertyDescriptor(globalThis,"sessionStorage");
+  t.after(()=>old ? Object.defineProperty(globalThis,"sessionStorage",old) : delete globalThis.sessionStorage);
+  let item;
+  Object.defineProperty(globalThis,"sessionStorage",{configurable:true,value:{
+    setItem:(_,x)=>{item=x;},getItem:()=>item,removeItem:()=>{item=null;}
+  }});
+  rememberMoney("2027-01-23");
+  assert.deepEqual(Object.keys(JSON.parse(item)).sort(),["date","target","until"]);
+  assert.equal(moneyReturn(true),moneyLink("2027-01-23"));
+  assert.equal(moneyReturn(),null);
+  for(const obj of [{until:Date.now()-1},{until:Date.now()+31*60*1000},{target:"//evil.test"}]){
+    rememberMoney("2027-01-23");
+    item=JSON.stringify({...JSON.parse(item),...obj});
+    assert.equal(moneyReturn(),null);
+  }
+  rememberMoney("2027-01-23");forgetMoney();assert.equal(moneyReturn(),null);
+  Object.defineProperty(globalThis,"sessionStorage",{get(){throw Error("blocked");}});
+  rememberMoney("2027-01-23");assert.equal(moneyReturn(),null);
+});
+
+test("only numeric public example A and its representative days ship",()=>{
+  const sample=JSON.parse(read("money-preview.json"));
+  assert.equal(sample.days.length,365);assert.equal(sample.months.length,12);
+  for (const [d,a,b,c,e,total,...extra] of [...sample.days,...sample.months]) {
+    assert(validDay(d));assert.equal(Math.round(([a,b,c,e].reduce((s,n)=>s+Math.round(n*10),0))/4)/10,total);
+    assert(extra.length===0 || (extra.length===2 && extra[0].length===5 && extra[0].every(validDay)));
+  }
+  const jan=publicPeriod("monthly","2027-01-23");
+  assert.equal(jan.rows[22].overall,53.9);
+  assert.deepEqual(jan.money_peaks.map(p=>p.value),[57.7,60.6,61.6,56,56.9]);
+  assert.deepEqual(strongest({axes:[60,60,40,40],overall:50}),[0,1]);
+  assert.equal(publicPeriod("annual","2027-01-01").rows.length,12);
+  assert.equal(publicPeriod("daily","2027-02-01").rows.length,1);
+  assert.equal(graphPath([{axes:[60]},{axes:[null]},{axes:[50]}],0,x=>x,x=>x),"M0 60  M2 50");
+  assert.deepEqual(range([{axes:[null,null,null,null]}],true),[45,55,5]);
+});
+
+test("incompatible or stale personal values are rejected",()=>{
+  const data={...profileContract(7),money_master:"m",money_status:"ok"};
+  assert.equal(checkForecast(data,7),data);
+  for(const diff of [{money_version:null},{money_profile_mode:null},{money_master:""},{profile_revision:6},{money_status:"confirmation_required"}])
+    assert.throws(()=>checkForecast({...data,...diff},7));
+  assert.equal(data.money_version,VERSION);
+  for(const name of ["paid-forecast.jsx","money-detail.jsx","app.jsx"])
+    assert.doesNotMatch(read(name),/TimeGate|time_confirmed|回答を変更|実際の出生時刻ですか|<MoneyDetail/);
+});
+
+test("money session loads only entitled profiles and drops stale generations and other accounts", async t=>{
+  const {prepareSession,profileRevision,profileEpoch,saveMemberProfile}=await import("../v3/profile.mjs");
+  const {getStoredReadingForm,storeReadingResult,getStoredReadingResult,configureStorage}=await import("../v3/reading-storage.js");
+  const original=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;configureStorage(null);});
+  const user={state:"paid",user_id:"supabase:one",capabilities:{stellar_forecast:true},
+    money_version:VERSION,money_profile_mode:"saved-v1"};
+  let session={...user,capabilities:{},state:"free"};
+  let saved={revision:1,profile:{full_name:"テスト",birthplace:"東京",birth_date:"1990-01-01",
+    birth_time:"12:00",birth_time_unknown:true,timezone_name:"Asia/Tokyo",latitude:35,longitude:139}};
+  let reads=0,put;
+  globalThis.fetch=async (url,options)=>{
+    if (url==="/api/v3/auth/config") return Response.json({mode:"local_test"});
+    if (url==="/api/v3/session") return Response.json(session);
+    assert.equal(url,"/api/v3/profile");
+    if (options.method==="PUT") {
+      put=JSON.parse(options.body);
+      saved={profile:put.profile,revision:saved.revision+1};
+    } else { assert.equal(options.method,"GET");reads++; }
+    return Response.json({saved});
+  };
+  const load=(current)=>prepareSession({moneyOnly:true,refreshForecast:true,current});
+  await load();
+  session={...user,money_profile_mode:null};await load();
+  assert.equal(reads,0);
+  session=user;await load();
+  assert.equal(getStoredReadingForm().birth_time,null);
+  await saveMemberProfile({...getStoredReadingForm(),birth_time_source:"unknown"});
+  assert.equal(put.expected_revision,1);
+  assert.equal(put.profile.birth_time,null);
+  assert.equal(put.profile.birth_time_unknown,true);
+  await storeReadingResult({yearly_forecast:{money_version:VERSION},meta:{test:true}});
+  assert.equal(getStoredReadingResult({allowStale:true}).yearly_forecast,null);
+  saved={revision:3,profile:{...saved.profile,birth_time:"12:00",birth_time_unknown:false,birth_time_source:"actual"}};
+  const before=profileEpoch();
+  let count=0;
+  await load(()=>++count===1);
+  assert.equal(profileRevision(),2);
+  assert.equal(profileEpoch(),before);
+  await load();
+  assert.equal(profileRevision(),3);
+  assert.equal(getStoredReadingForm().birth_time,"12:00");
+  assert.equal(getStoredReadingResult({allowStale:true}),null);
+  session={...user,user_id:"supabase:two"};saved=null;
+  await load();
+  assert.equal(getStoredReadingForm(),null);
+  assert.equal(profileRevision(),null);
+});

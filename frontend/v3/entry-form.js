@@ -14,6 +14,7 @@ const FORECAST_DETAIL_PATH = "/index.html#horoscope";
 
 const form = document.querySelector("#reading-form");
 const birthDateInput = form.querySelector('input[name="birth_date"]');
+const unknownTime = document.querySelector("#birth-time-unknown");
 const birthTimeInput = document.querySelector("#birth-time-input");
 const birthPrefectureSelect = document.querySelector("#birth-prefecture");
 const birthCountrySelect = document.querySelector("#birth-country");
@@ -67,7 +68,8 @@ function collectFormSnapshot() {
     full_name: form.querySelector('input[name="full_name"]').value || "",
     birth_date: form.querySelector('input[name="birth_date"]').value || "",
     birth_time: birthTimeInput.value || "",
-    birth_time_unknown: false,
+    birth_time_unknown: unknownTime.checked,
+    birth_time_source: unknownTime.checked ? "unknown" : "actual",
     birth_prefecture: birthPrefectureSelect.value || "",
     birth_country: birthCountrySelect.value,
     birth_time_fold: birthTimeFoldSelect.value === "" ? null : Number(birthTimeFoldSelect.value),
@@ -93,7 +95,8 @@ function restoreFormSnapshot() {
 
   form.querySelector('input[name="full_name"]').value = saved.full_name || "";
   birthDateInput.value = normalizeBirthDateInput(saved.birth_date || "");
-  birthTimeInput.value = saved.birth_time_unknown ? "" : normalizeBirthTimeInput(saved.birth_time || "") || "";
+  unknownTime.checked = !!saved.birth_time_unknown || ["unknown", "temporary"].includes(saved.birth_time_source);
+  birthTimeInput.value = unknownTime.checked ? "" : normalizeBirthTimeInput(saved.birth_time || "") || "";
   birthPrefectureSelect.value = saved.birth_prefecture || "";
   birthCountrySelect.value = birthSearchScope(saved);
   birthTimeFoldSelect.value = String(saved.birth_time_fold ?? "");
@@ -257,8 +260,9 @@ function clearError() {
 
 
 function syncBirthTimeState() {
-  birthTimeInput.disabled = false;
-  birthTimeInput.required = true;
+  birthTimeInput.disabled = unknownTime.checked;
+  birthTimeInput.required = !unknownTime.checked;
+  if (unknownTime.checked) { birthTimeInput.value = ""; resetBirthTimeConfirmation(); }
 }
 
 restoreFormSnapshot();
@@ -279,6 +283,7 @@ timezoneNameInput.addEventListener("input", () => {
 });
 birthDateInput.addEventListener("input", resetBirthTimeConfirmation);
 birthTimeInput.addEventListener("input", resetBirthTimeConfirmation);
+unknownTime.addEventListener("change", syncBirthTimeState);
 syncBirthTimeState();
 searchLocationButton.addEventListener("click", searchLocationCandidates);
 birthplaceInput.addEventListener("input", clearResolvedBirthplace);

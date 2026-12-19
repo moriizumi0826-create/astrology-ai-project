@@ -74,9 +74,25 @@ class SupabaseTests(unittest.TestCase):
         self.assertNotIn("target_date", call.kwargs["json"]["profile"])
         self.assertNotIn("display_timezone_name", call.kwargs["json"]["profile"])
 
+    def test_legacy_profile_editor_cannot_promote_temporary_time(self):
+        saved = dict(FORM, birth_time_source="temporary")
+        self.http.side_effect = [self.user(), httpx.Response(200, json=[{"profile": saved, "revision": 3}])]
+        response = self.client.put("/api/v3/profile", headers=HEADERS, json={"profile": FORM, "expected_revision": 3})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.http.call_args.args[0], "GET")
+
+    def test_placeholder_is_not_stored_as_real_time(self):
+        self.http.side_effect = [self.user(), httpx.Response(201, json=[{"profile": FORM, "revision": 1}])]
+        response = self.client.put("/api/v3/profile", headers=HEADERS,
+                                   json={"profile": dict(FORM, birth_time_source="temporary")})
+        self.assertEqual(response.status_code, 200)
+        saved = self.http.call_args.kwargs["json"]["profile"]
+        self.assertTrue(saved["birth_time_unknown"])
+        self.assertIsNone(saved["birth_time"])
+
     def test_update_conflict_is_not_overwritten(self):
         self.http.side_effect = [self.user(), httpx.Response(200, json=[])]
-        response = self.client.put("/api/v3/profile", headers=HEADERS, json={"profile": FORM, "expected_revision": 3})
+        response = self.client.put("/api/v3/profile", headers=HEADERS, json={"profile": dict(FORM, birth_time_source="actual"), "expected_revision": 3})
         self.assertEqual(response.status_code, 409)
         self.assertEqual(self.http.call_args.args[0], "PATCH")
         self.assertEqual(self.http.call_args.kwargs["params"]["revision"], "eq.3")

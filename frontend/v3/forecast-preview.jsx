@@ -15,7 +15,7 @@ export function ForecastPreview({ session, onHoroscope }) {
       </div>
       <button type="button" onClick={onHoroscope} className="shrink-0 rounded-lg border border-gold/30 px-4 py-2 text-sm text-gold">Horoscopeへ戻る</button>
     </div>
-    {session.money_version && <a className="mb-4 block text-gold underline" href="/index.html#money-forecast">お金の詳細・4つの力の見本 →</a>}
+    {session.money_version && <a className="mb-4 block text-gold underline" href="/index.html#money-forecast">お金の4つの力を見る →</a>}
     <figure className="overflow-hidden rounded-xl border border-gold/25 bg-[#101827]">
       <figcaption className="border-b border-gold/20 px-4 py-3 text-xs leading-6 text-slate-300">サンプルの出生データによる表示例です。画像内のボタンやカレンダーは操作できません。</figcaption>
       <picture>

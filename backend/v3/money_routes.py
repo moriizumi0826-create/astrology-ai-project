@@ -3,32 +3,32 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
+from pydantic import BaseModel, ConfigDict, StrictInt
 
 from backend.app import main as legacy
 from backend.app.schemas import ReadingRequest
 from backend.app.services import yearly_forecast_service as yearly
 from . import money_forecast as calc, profiles
-from .access import AccessSnapshot, require_paid_access
+from .access import PROFILE_MODE, AccessSnapshot, require_paid_access
 from .rate_limit import check_request_limit
 
 router = APIRouter()
 RELOAD = "予報が更新されました。ページを再読み込みしてください。"
 
 
-class Confirmation(BaseModel):
+class ProfileContract(BaseModel):
     money_version: str | None = None
-    time_confirmed: StrictBool = False
+    money_profile_mode: str | None = None
     profile_revision: StrictInt | None = None
 
 
-class ForecastRequest(Confirmation):
+class ForecastRequest(ProfileContract):
     model_config = ConfigDict(extra="forbid")
     date: date
     view: Literal["daily", "monthly", "annual"]
 
 
-class YearRequest(ReadingRequest, Confirmation):
+class YearRequest(ReadingRequest, ProfileContract):
     pass
 
 
@@ -38,7 +38,10 @@ async def authorize(request: Request, access: AccessSnapshot = Depends(require_p
     # Run before Pydantic discards extra fields or rejects an old request.
     raw = await request.json() if await request.body() else {}
     version = raw.get("money_version") if isinstance(raw, dict) else None
-    if version != (calc.VERSION if calc.enabled() else None):
+    mode = raw.get("money_profile_mode") if isinstance(raw, dict) else None
+    if version != access.money_version or mode != access.money_profile_mode:
+        raise HTTPException(409, RELOAD)
+    if isinstance(raw, dict) and "time_confirmed" in raw:
         raise HTTPException(409, RELOAD)
     return access
 
@@ -60,21 +63,27 @@ def resolve(request, payload, requested=None):
     if not saved or not saved.get("profile"):
         return None, "profile_missing"
     raw = saved["profile"]
-    if not raw.get("birth_time") or raw.get("birth_time_unknown"):
+    if payload.profile_revision is None or payload.profile_revision != saved.get("revision"):
+        return None, "profile_mismatch"
+    source = raw.get("birth_time_source")
+    if source == "temporary":
+        return None, "time_temporary"
+    if raw.get("birth_time_unknown") or source == "unknown":
         return None, "time_unknown"
+    if not raw.get("birth_time"):
+        return None, "time_missing"
+    if source not in (None, "actual"):
+        return None, "time_invalid"
     try:
         birth = legacy._yearly_birth_input(ReadingRequest.model_validate(raw))
     except ValueError:
-        return None, "time_unknown"
-    if not payload.time_confirmed:
-        return None, "confirmation_required"
-    if (payload.profile_revision is None or payload.profile_revision != saved.get("revision")
-            or requested and (requested.birth_time_unknown or birth_key(requested) != birth_key(birth))):
+        return None, "time_invalid"
+    if requested and (requested.birth_time_unknown or birth_key(requested) != birth_key(birth)):
         return None, "profile_mismatch"
     try:
         return calc.birth_chart(birth), "ok"
     except (ValueError, calc.swe.Error):
-        return None, "time_unknown"
+        return None, "calculation_failed"
 
 
 @router.post("/money/forecast")
@@ -88,7 +97,8 @@ def outlook(payload: ForecastRequest, request: Request, access=Depends(authorize
         raise HTTPException(422, "対象期間外です。")
     chart, status = resolve(request, payload)
     tag, table = calc.master()
-    result = dict(money_version=calc.VERSION, money_master=tag, money_status=status)
+    result = dict(money_version=calc.VERSION, money_master=tag, money_status=status,
+                  money_profile_mode=PROFILE_MODE, profile_revision=payload.profile_revision if chart else None)
     if chart:
         result.update(calc.period(chart, payload.date, payload.view, table),
                       first_year=1900, last_year=last_year)
@@ -119,7 +129,8 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
                     if key.startswith("genre_") and isinstance(value, dict):
                         aspect[key] = {k: v for k, v in value.items() if k != "money"}
         version = legacy._master_version_payload()["masterVersion"]
-        result.update(masterVersion=version, master_version=version)
+        result.update(masterVersion=version, master_version=version, money_profile_mode=PROFILE_MODE,
+                      profile_revision=payload.profile_revision if chart else None)
         return result
     except (ValueError, FileNotFoundError):
         raise HTTPException(400, "出生情報と対象期間を確認してください。") from None

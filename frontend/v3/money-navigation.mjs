@@ -1,0 +1,61 @@
+const key = "v3-return-money";
+const lifetime = 30 * 60 * 1000;
+const base = "/index.html#money-forecast";
+
+export function validDay(date) {
+  if (typeof date !== "string" || date.startsWith("0000-") || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(date + "T00:00:00Z");
+  return Number.isFinite(+parsed) && parsed.toISOString().slice(0, 10) === date;
+}
+
+export function changeMoneyYear(date, year) {
+  const next = String(year) + date.slice(4);
+  return validDay(next) ? next : String(year) + "-02-28";
+}
+
+export function moneyRoute(hash = location.hash) {
+  if (hash === "#money-forecast") return { date: null };
+  if (!hash.startsWith("#money-forecast?")) return null;
+  const date = /^#money-forecast\?date=(.+)$/.exec(hash)?.[1];
+  return { date: validDay(date) ? date : null };
+}
+
+export const moneyLink = date => base + (validDay(date) ? "?date=" + date : "");
+
+export function rememberMoney(date) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ target: "money", date: validDay(date) ? date : null, until: Date.now() + lifetime }));
+  } catch { /* The completion screen also offers a fixed link. */ }
+}
+export function forgetMoney() {
+  try { sessionStorage.removeItem(key); } catch { /* optional */ }
+}
+export function moneyReturn(consume = false) {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key));
+    if (consume) forgetMoney();
+    const remaining = value?.until - Date.now();
+    if (value?.target === "money" && remaining > 0 && remaining <= lifetime)
+      return moneyLink(value.date);
+  } catch { /* Invalid or unavailable storage. */ }
+  forgetMoney();
+  return null;
+}
+
+// Only display choices go into same-tab history, never birth data, results or identity.
+export function startMoney(view, date, topic) {
+  const origin = { view, date, topic };
+  history.replaceState({ ...history.state, forecastSelection: origin }, "");
+  history.pushState({ origin, moneySelection: { view, date } }, "", moneyLink(date));
+  window.dispatchEvent(new Event("hashchange"));
+}
+export function openTopic(view, date, topic) {
+  const selection = { view, date, topic };
+  history.pushState({ forecastSelection: selection }, "", "/index.html#forecast");
+  window.dispatchEvent(new Event("hashchange"));
+}
+export function forecastSelection() {
+  const s = history.state?.forecastSelection;
+  return validDay(s?.date) && Number(s.date.slice(0,4)) >= 1900 && Number(s.date.slice(0,4)) <= 2027 &&
+    ["daily", "monthly", "annual"].includes(s.view) ? s : null;
+}

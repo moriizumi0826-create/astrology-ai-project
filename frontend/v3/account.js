@@ -1,3 +1,4 @@
+import { moneyReturn } from "./money-navigation.mjs";
 import { memberCopy } from "./member-copy.mjs";
 import { deleteJson, getJson } from "./api.mjs";
 import { authClient, authMessage, initializeAuth, isMemberMode } from "./auth-client.mjs";
@@ -55,6 +56,12 @@ async function load() {
     const { mountBirthEditor } = await import("./account-birth-editor.jsx");
     birthEditor = await mountBirthEditor(document.querySelector("#profile-editor"), {
       onSaved() {
+        const target = location.hash === "#profile-editor" && moneyReturn(true);
+        if (target) {
+          if (document.referrer.startsWith(location.origin + "/index.html")) history.back();
+          else location.replace(target);
+          return;
+        }
         status.textContent = "出生情報をアカウントに保存しました。";
         deleteProfileButton.dataset.saved = "true";
         errorBox.hidden = true;
