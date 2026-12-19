@@ -9,6 +9,7 @@ const form = $("birth");
 const zone = "Asia/Tokyo";
 const today = new Intl.DateTimeFormat("sv-SE", {timeZone:zone});
 let request;
+let readingOnly = false;
 for (const {name} of PREFECTURES) {
   const initial = name === EMPTY_BIRTH.prefecture;
   $("prefecture").add(new Option(name, name, initial, initial));
@@ -45,16 +46,11 @@ function changed(event) {
     $("fold").value = "";
   }
   if (id === "prefecture") describeLocation();
-  if (id === "unknown") {
-    const readingOnly = $("unknown").checked;
-    $("day").disabled = $("clock").disabled = $("location").disabled = readingOnly;
-    $("when").hidden = $("location").hidden = readingOnly;
-    $("no-birth").hidden = !readingOnly;
-    $("submit").textContent = readingOnly ? "未採点で解説を読む" : "4つの力を見る";
-  }
 }
 
-function showResults(data) {
+function showResults(data, guideOnly = false) {
+  readingOnly = guideOnly;
+  $("back").textContent = readingOnly ? "← 個別診断に戻る" : "← 入力を直す";
   results($("result"), data);
   $("intro").hidden = true;
   $("view").hidden = false;
@@ -62,15 +58,18 @@ function showResults(data) {
   window.scrollTo(0,0);
 }
 
+$("unknown").disabled = false;
+$("unknown").onclick = () => {
+  cancel();
+  showResults({reason:"出生情報を使わないため、全項目が未採点です。低い評価ではありません。", axes:meanings}, true);
+};
+
 form.oninput = changed;
 form.noValidate = true;
 form.onsubmit = async event => {
   event.preventDefault();
   cancel();
-  if ($("unknown").checked) {
-    showResults({reason:"出生情報を使わないため、全項目が未採点です。", axes:meanings});
-    return;
-  }
+
   const day = $("day");
   day.max = today.format();
   if (day.validity.rangeOverflow) return guide("day", "生年月日は日本時間の今日以前の日付を選んでください。");
@@ -126,12 +125,12 @@ function clear() {
   back();
   form.reset();
   describeLocation();
-  changed({target:$("unknown")});
+  changed({target:$("day")});
 }
 function returnToForm(reset) {
   if (reset) clear();
   else back();
-  $($("unknown").checked ? "unknown" : "day").focus();
+  $(!reset && readingOnly ? "unknown" : "day").focus();
 }
 $("back").onclick = () => returnToForm(false);
 $("clear").onclick = () => returnToForm(true);

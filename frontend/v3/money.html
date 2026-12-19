@@ -23,11 +23,10 @@
       <p>占星術の解釈です。収入や資産の増減を予測するものではありません。</p>
     </div>
     <form autocomplete="off" id="birth">
-      <h2>出生情報</h2>
-      <p class="intro-help">生年月日と出生時刻を入力し、出生地を確認してください。</p>
-      <label class="check"><input id="unknown" type="checkbox">時刻がわからない・解説だけ読みたい</label>
-      <p class="no-birth" id="no-birth" hidden>出生情報の入力・送信は不要です。タイプや点数を出さず、4軸と26項目の意味を表示します。</p>
-      <div class="fields" id="when">
+      <button type="button" id="unknown" disabled>入力せず解説を読む</button>
+      <p class="reading-help">出生時刻がわからなくても、4つの力と26項目の意味を読めます。</p>
+      <h2>出生情報で個別診断</h2>
+      <div class="fields">
         <label>生年月日<input id="day" type="date" required min="1800-01-01"></label>
         <label>出生時刻（日本時間）<input id="clock" type="time" required></label>
       </div>

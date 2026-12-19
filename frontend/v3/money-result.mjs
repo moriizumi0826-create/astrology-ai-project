@@ -7,9 +7,18 @@ const themes = ["仕事で対価を得る", "人や環境から受け取る", "�
 const value = n => n == null ? "未採点" : (n / 10).toFixed(1);
 const signed = n => (n > 0 ? "+" : "") + n;
 
+function readingTip() {
+  return `<aside class="reading-tip">
+    <b>貯蓄力と備蓄力の違い</b>
+    <p>来年のカメラの買い替えに向けて、毎月少しずつ貯めるのが貯蓄力。突然の故障に備えて、修理代を取り分けておくのが備蓄力です。</p>
+    <p>前回、急な出費をどうまかないましたか？　「予定している出費」と「もしもの出費」を一つずつ書き出してみましょう。</p>
+  </aside>`;
+}
+
 function overview(profile, axes, data) {
   if (!profile) return `<h2>4つの力を知る</h2>
-    <p role="status">${data.reason || "点数を算出できないため、各項目の意味を表示します。"}</p>`;
+    <p role="status">${data.reason || "点数を算出できないため、各項目の意味を表示します。"}</p>
+    ${readingTip()}`;
   return `<section class="money-type" aria-labelledby="type-name">
       <span class="type-label">あなたの金運タイプ</span>
       <h2 id="type-name">${profile.title}</h2>
@@ -24,6 +33,7 @@ function insight(profile, axes) {
   return `<section class="insight" aria-labelledby="flow">
     <h2 id="flow">お金の巡り方</h2>
     <p class="flow-summary"><b>${profile.flow.a.name} ${value(profile.flow.a.score)}点 × ${profile.flow.b.name} ${value(profile.flow.b.score)}点</b>${profile.flow.text}</p>
+    ${readingTip()}
     <label class="try-choice">試す力<select id="try-skill">
       <option value="">おまかせ（${profile.strengths[0].name}）</option>
       ${axes.map(axis=>`<optgroup label="${axis.name}">${axis.items.map(item=>

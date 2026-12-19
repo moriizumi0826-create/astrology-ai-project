@@ -24,6 +24,7 @@ for (const width of [1280, 390, 320]) {
     const focus = ()=>p.evaluate(()=>document.activeElement.id);
     const fit = async()=>{
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      assert.match(await p.innerText(".reading-tip"),/カメラの買い替え.*貯蓄力.*突然の故障.*備蓄力/);
       assert.equal(await p.locator("#series, .examples, #result a").count(),0);
       assert.equal((await p.textContent("#result")).match(/連載|第[1-5]回|架空|比較例|undefined|NaN/)?.[0],undefined);
     };
@@ -58,16 +59,16 @@ for (const width of [1280, 390, 320]) {
       assert.equal(await p.textContent("#result"),"");
       for(const id of ["day","clock","fold"]) assert.equal(await p.inputValue("#"+id),"");
       assert.equal(await p.inputValue("#prefecture"),"東京都");
-      assert(!await p.isChecked("#unknown"));
+      assert(await p.isVisible("#unknown"));
       assert(!await p.isVisible("#repeat"));
     };
     const unscored = async()=>{
       const n=bodies.length;
-      await p.check("#unknown");
-      assert(!await p.isVisible("#day") && !await p.isVisible("#location"));
-      await click("#submit");
+      const day = await p.inputValue("#day");
+      await click("#unknown");
+      assert.equal(await p.inputValue("#day"),day);
       await p.waitForSelector("#result [role=status]");
-      assert.match(await p.innerText("#result"),/未採点/);
+      assert.match(await p.innerText("#result"),/未採点.*低い評価ではありません/);
       assert.equal(await p.locator("#result svg, .insight, .item-link, .method, .ledger, .track, #try-skill, .formula").count(),0);
       for (let i=0;i<4;i++){
         await click('[data-axis="'+i+'"]');
@@ -96,7 +97,7 @@ for (const width of [1280, 390, 320]) {
     await unscored();
     await p.press("#back","Enter");
     assert.equal(await focus(),"unknown");
-    await p.uncheck("#unknown");
+    assert(await p.isVisible("#day"));
     await click("#submit");
     assert.equal(await focus(),"day");
     assert.equal(await p.getAttribute("#day","max"),new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tokyo"}).format());
