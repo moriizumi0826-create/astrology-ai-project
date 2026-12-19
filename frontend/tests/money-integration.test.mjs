@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dailyForecastRange, openTopic, startMoney, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
+import { watchForecastNavigation, dailyForecastRange, openTopic, startMoney, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
 import { VERSION, checkForecast, profileContract } from "../v3/money-outlook.mjs";
 import { publicPeriod, strongest, graphPath, range } from "../v3/money-period.mjs";
 const read = file => readFileSync(new URL("../v3/"+file,import.meta.url),"utf8");
@@ -117,9 +117,7 @@ test("money session loads only entitled profiles and drops stale generations and
   assert.equal(profileRevision(),null);
 });
 
-function simulatedHistory(t, initialState) {
-  const states = [initialState];
-  const events = [];
+function simulatedHistory(t, initialState, path="/index.html#forecast") {
   const old = {history:globalThis.history, window:globalThis.window};
   t.after(() => {
     for (const [key,value] of Object.entries(old)) {
@@ -127,12 +125,44 @@ function simulatedHistory(t, initialState) {
       else globalThis[key] = value;
     }
   });
-  globalThis.window = {dispatchEvent: event => events.push(event.type)};
+  const browser = globalThis.window = new EventTarget();
+  const url = browser.location = new URL(path, "http://localhost");
+  const states = [initialState], urls = [url.href], forward = [], events = [];
+  for (const type of ["v3-forecast-navigation","popstate","hashchange"]) {
+    browser.addEventListener(type, event => events.push(event.type));
+  }
+  function traverse(href) {
+    const oldURL = url.href, oldSearch = url.search, oldHash = url.hash;
+    url.href = href;
+    browser.dispatchEvent(new Event("popstate"));
+    // Same query: Chrome follows popstate with hashchange. A changed query only emits popstate.
+    if (oldSearch === url.search && oldHash !== url.hash) {
+      browser.dispatchEvent(Object.assign(new Event("hashchange"), {oldURL,newURL:url.href}));
+    }
+  }
   globalThis.history = {
     get state() { return states.at(-1); },
-    replaceState(value) { states[states.length-1] = value; },
-    pushState(value) { states.push(value); },
-    back() { states.pop(); },
+    replaceState(value, title, href) {
+      if (href) url.href = new URL(href, url).href;
+      states[states.length-1] = value;
+      urls[urls.length-1] = url.href;
+    },
+    pushState(value, title, href) {
+      forward.length = 0;
+      url.href = new URL(href, url).href;
+      states.push(value);
+      urls.push(url.href);
+    },
+    back() {
+      forward.push([states.pop(),urls.pop()]);
+      traverse(urls.at(-1));
+    },
+    forward() {
+      const [value,href] = forward.pop();
+      states.push(value);
+      urls.push(href);
+      traverse(href);
+    },
   };
   return {states,events};
 }
@@ -157,7 +187,7 @@ test("daily topic changes preserve the selected day or stay on money outside the
   }
   assert.equal(openTopic("monthly","2027-01-10","work",today),"");
   assert.equal(forecastSelection().date,"2027-01-10");
-  assert.equal(events.length,4);
+  assert.equal(events.filter(e=>e==="v3-forecast-navigation").length,4);
 });
 
 test("returning from money restores the prior period and topic after changing the money view", t=>{
@@ -173,5 +203,58 @@ test("returning from money restores the prior period and topic after changing th
       assert.deepEqual(forecastSelection(),{view,date,topic});
     }
   }
-  assert.equal(events.length,6);
+  assert.equal(events.filter(e=>e==="v3-forecast-navigation").length,6);
+});
+
+for (const query of ["?refresh=1",""]) {
+  test("one sync per push, back and forward, none on date selection: "+(query||"normal"), t=>{
+    const {events,states}=simulatedHistory(t,{}, "/index.html"+query+"#forecast");
+    const visits=[];
+    const stop=watchForecastNavigation(()=>{
+      visits.push({url:window.location.href, choice:forecastSelection() || history.state.moneySelection});
+    });
+    const origin={view:"monthly",date:"2027-01-23",topic:"work"};
+    startMoney(origin.view,origin.date,origin.topic);
+    assert.equal(visits.length,1);
+    const choice={view:"monthly",date:"2027-01-31",axis:2};
+    history.replaceState({...history.state,moneySelection:choice},"",moneyLink(choice.date));
+    assert.equal(states.length,2);
+    assert.equal(visits.length,1);
+    const expectedEvents=query ? ["popstate"] : ["popstate","hashchange"];
+    for (let i=0;i<2;i++) {
+      events.length=0;
+      history.back();
+      assert.deepEqual(events,expectedEvents);
+      assert.equal(visits.length,2+i*2);
+      assert.deepEqual(visits.at(-1),{url:"http://localhost/index.html"+query+"#forecast",choice:origin});
+      events.length=0;
+      history.forward();
+      assert.deepEqual(events,expectedEvents);
+      assert.equal(visits.length,3+i*2);
+      assert.deepEqual(visits.at(-1),{url:"http://localhost"+moneyLink(choice.date),choice});
+    }
+    openTopic("monthly",choice.date,"love");
+    assert.equal(visits.length,6);
+    assert.equal(visits.at(-1).choice.topic,"love");
+    stop();
+    history.back();
+    assert.equal(visits.length,6);
+  });
+}
+
+test("hash-only changes work, stale hashes are ignored and same-URL history states still restore", t=>{
+  simulatedHistory(t,{});
+  let count=0;
+  const stop=watchForecastNavigation(()=>{count++;});
+  window.location.hash="horoscope";
+  window.dispatchEvent(new Event("hashchange"));
+  assert.equal(count,1);
+  window.dispatchEvent(Object.assign(new Event("hashchange"),{newURL:"http://localhost/index.html#forecast"}));
+  assert.equal(count,1);
+  history.replaceState({forecastSelection:{topic:"love"}},"","/index.html#forecast");
+  history.pushState({forecastSelection:{topic:"work"}},"","/index.html#forecast");
+  history.back();
+  history.forward();
+  assert.equal(count,3);
+  stop();
 });

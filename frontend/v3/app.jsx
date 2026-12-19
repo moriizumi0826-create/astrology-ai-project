@@ -20,7 +20,7 @@ import { featurePolicy } from "./feature-policy.mjs";
 import { calendarMapNavigation } from "./calendar-map-navigation.mjs";
 import { prepareSession, profileRevision, profileEpoch } from "./profile.mjs";
 
-import { moneyRoute, forgetMoney } from "./money-navigation.mjs";
+import { moneyRoute, forgetMoney, watchForecastNavigation } from "./money-navigation.mjs";
 import { supported } from "./money-outlook.mjs";
 
 const PaidForecast = lazy(() => import("./paid-forecast.jsx"));
@@ -110,12 +110,17 @@ function Workspace({ session, money, refresh }) {
   const [paidReady, setPaidReady] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  // With money enabled App revalidates the session and remounts the destination.
+  // Leave the in-place view switch only for the legacy workspace.
+  const managedNavigation = Boolean(session.money_version || money);
   const navigate = next => {
-    if (next === "forecast" && stellarForecast) setPaidRequested(true);
     location.hash = next;
+    if (managedNavigation) return;
+    if (next === "forecast" && stellarForecast) setPaidRequested(true);
     setView(next);
   };
   useEffect(() => {
+    if (managedNavigation) return;
     const syncView = () => {
       const next = location.hash === "#forecast" && stellarForecast ? "forecast" : "horoscope";
       if (next === "forecast") setPaidRequested(true);
@@ -123,7 +128,7 @@ function Workspace({ session, money, refresh }) {
     };
     window.addEventListener("hashchange", syncView);
     return () => window.removeEventListener("hashchange", syncView);
-  }, [stellarForecast]);
+  }, [stellarForecast, managedNavigation]);
   useEffect(() => {
     if (money || !paidRequested || !stellarForecast || paidReady) return;
     let active = true;
@@ -165,7 +170,7 @@ function App() {
     function sync() {
       const route = moneyRoute();
       setMoney(route);
-      if (currentSession.current?.money_version || route) {
+      if (!currentSession.current || currentSession.current.money_version || route) {
         generation.current++;
         refreshing.current = false;
         setSession(null);
@@ -176,15 +181,20 @@ function App() {
     }
     function restore(e) { if (e.persisted) location.reload(); }
     function hide() {
+      stopNavigation(); // a persisted pageshow already reloads the document
       if (currentSession.current?.user_id) {
         generation.current++;
         document.getElementById("forecast-detail-root").hidden = true;
       }
     }
+    const stopNavigation = watchForecastNavigation(sync);
     window.addEventListener("pagehide",hide);
-    window.addEventListener("hashchange",sync);
     window.addEventListener("pageshow",restore);
-    return () => { window.removeEventListener("pagehide",hide); window.removeEventListener("hashchange",sync); window.removeEventListener("pageshow",restore); };
+    return () => {
+      stopNavigation();
+      window.removeEventListener("pagehide",hide);
+      window.removeEventListener("pageshow",restore);
+    };
   }, []);
   const [session, setSession] = useState(null);
   const [error, setError] = useState("");

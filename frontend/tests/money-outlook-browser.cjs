@@ -149,35 +149,77 @@ for (const width of [1280,390,320]) {
   });
 
   for (const [period,view] of [["月間","monthly"],["年間","annual"]]) {
-    test(period+" 仕事 via top money button and back "+width,async t=>{
-      const {p,failures}=await setup(t,width);
-      p.setDefaultTimeout(90000);
-      const summary=p.waitForRequest(r=>r.url().includes("yearly-forecast?year="));
-      await p.goto(origin+"/index.html?refresh=1#forecast");
-      const body=(await summary).postDataJSON();
-      assert.equal(body.money_profile_mode,"saved-v1");
-      assert(!("time_confirmed" in body));
-      const tab=p.getByRole("button",{name:period,exact:true}).first();
-      await tab.click();
-      const group=p.getByRole("group",{name:period+"の分野"});
-      await group.getByRole("button",{name:"仕事",exact:true}).click();
-      const work=group.getByRole("button",{name:"仕事",pressed:true,exact:true});
-      await work.waitFor();
-      const shortcut=p.getByRole("button",{name:"お金 · 4つの力を見る →"});
-      await shortcut.click();
-      await p.locator(".mo-aux").waitFor();
-      const selection=await p.evaluate(()=>history.state.origin);
-      assert.equal(selection.topic,"work");
-      assert.equal(selection.view,view);
-      assert.equal(await p.locator(".mo-tabs [aria-pressed=true]").innerText(),period);
-      await p.locator(".mo-plot").press("End");
-      await p.locator(".mo-panel button:visible").filter({hasText:"全分野に戻る"}).first().click();
-      await shortcut.waitFor();
-      await work.waitFor();
-      assert.equal(await tab.getAttribute("aria-pressed"),"true");
-      assert.deepEqual(await p.evaluate(()=>history.state.forecastSelection),selection);
-      assert.deepEqual(failures,[]);
-    });
+    for (const path of ["/index.html?refresh=1#forecast","/index.html#forecast"]) {
+      test(period+" 仕事 via top money button and back "+width+" "+path,async t=>{
+        const {p,failures,calls}=await setup(t,width);
+        p.setDefaultTimeout(90000);
+        const summary=p.waitForRequest(r=>r.url().includes("yearly-forecast?year="));
+        await p.goto(origin+path);
+        const body=(await summary).postDataJSON();
+        assert.equal(body.money_profile_mode,"saved-v1");
+        assert(!("time_confirmed" in body));
+        const tab=p.getByRole("button",{name:period,exact:true}).first();
+        await tab.click();
+        const group=p.getByRole("group",{name:period+"の分野"});
+        await group.getByRole("button",{name:"仕事",exact:true}).click();
+        const work=group.getByRole("button",{name:"仕事",pressed:true,exact:true});
+        await work.waitFor();
+        const shortcut=p.getByRole("button",{name:"お金 · 4つの力を見る →"});
+        const length=await p.evaluate(()=>history.length);
+        const count=(from,endpoint)=>calls.slice(from).filter(c=>c==="/api/v3/"+endpoint).length;
+        const assertVisit=(from, money)=>{
+          assert.equal(count(from,"session"),1,"one access check");
+          assert.equal(count(from,"profile"),1,"one profile check");
+          assert.equal(count(from,"money/forecast"),money?1:0,"money request count");
+          assert.equal(count(from,"yearly-forecast"),money?0:1,"year summary request count");
+        };
+        let from=calls.length;
+        await shortcut.click();
+        await p.locator(".mo-aux").waitFor();
+        assertVisit(from,true);
+        const selection=await p.evaluate(()=>history.state.origin);
+        assert.equal(selection.topic,"work");
+        assert.equal(selection.view,view);
+        assert.equal(await p.locator(".mo-tabs [aria-pressed=true]").innerText(),period);
+        const plot=p.locator(".mo-plot");
+        await plot.press("Home");
+        await plot.press("End");
+        const chosen=await p.evaluate(()=>history.state.moneySelection);
+        const moneyURL=p.url();
+        assert.equal(await p.evaluate(()=>history.length),length+1);
+        assert.equal(chosen.view,view);
+        assert.equal(chosen.date.slice(0,4),selection.date.slice(0,4));
+        assertVisit(from,true); // date-only changes must not restart loading
+
+        async function verifyReturn(){
+          await shortcut.waitFor();
+          await work.waitFor();
+          assert.equal(p.url(),origin+path);
+          assert.equal(await p.locator(".mo-panel").count(),0);
+          assert.equal(await tab.getAttribute("aria-pressed"),"true");
+          const year=selection.date.slice(0,4);
+          assert(await p.getByRole("button",{name:year+"年の表示年を変更",exact:true}).isVisible());
+          assert.deepEqual(await p.evaluate(()=>history.state.forecastSelection),selection);
+          assertVisit(from,false);
+        }
+        from=calls.length;
+        await p.locator(".mo-panel button:visible").filter({hasText:"全分野に戻る"}).first().click();
+        await verifyReturn();
+        from=calls.length;
+        await p.goForward();
+        await p.locator(".mo-aux").waitFor();
+        assert.equal(p.url(),moneyURL);
+        assert.equal(await p.locator(".mo-tabs [aria-pressed=true]").innerText(),period);
+        assert.deepEqual(await p.evaluate(()=>history.state.moneySelection),chosen);
+        assert.equal(await plot.getAttribute("aria-valuenow"),await plot.getAttribute("aria-valuemax"));
+        assertVisit(from,true);
+        from=calls.length;
+        await p.goBack();
+        await verifyReturn();
+        assert.equal(await p.evaluate(()=>history.length),length+1);
+        assert.deepEqual(failures,[]);
+      });
+    }
   }
 }
 

@@ -44,12 +44,37 @@ export function moneyReturn(consume = false) {
   return null;
 }
 
+// A traversal can deliver popstate alone (different query), or popstate then
+// hashchange. Always process the traversal, even for distinct entries with the
+// same URL. A push is explicit, while a date/axis replaceState remains silent.
+const pushed = "v3-forecast-navigation";
+export function watchForecastNavigation(sync, target = window) {
+  let poppedURL = null;
+  function onNavigation(event) {
+    const url = target.location.href;
+    if (event.type === "hashchange") {
+      if (event.newURL && event.newURL !== url) return; // superseded navigation
+      const alreadySynced = poppedURL === url;
+      poppedURL = null;
+      if (alreadySynced) return;
+    } else {
+      poppedURL = event.type === "popstate" ? url : null;
+    }
+    sync();
+  }
+  const events = ["popstate", "hashchange", pushed];
+  for (const type of events) target.addEventListener(type, onNavigation);
+  return () => {
+    for (const type of events) target.removeEventListener(type, onNavigation);
+  };
+}
+
 // Only display choices go into same-tab history, never birth data, results or identity.
 export function startMoney(view, date, topic) {
   const origin = { view, date, topic };
   history.replaceState({ ...history.state, forecastSelection: origin }, "");
   history.pushState({ origin, moneySelection: { view, date } }, "", moneyLink(date));
-  window.dispatchEvent(new Event("hashchange"));
+  window.dispatchEvent(new Event(pushed));
 }
 // Other daily forecasts use the device calendar. Compare the literal date selected in Japan.
 export function dailyForecastRange(today = localDate()) {
@@ -71,7 +96,7 @@ export function openTopic(view, date, topic, today) {
   }
   const selection = { view, date, topic };
   history.pushState({ forecastSelection: selection }, "", "/index.html#forecast");
-  window.dispatchEvent(new Event("hashchange"));
+  window.dispatchEvent(new Event(pushed));
   return "";
 }
 export function forecastSelection() {

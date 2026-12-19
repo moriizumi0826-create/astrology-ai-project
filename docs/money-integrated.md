@@ -41,6 +41,29 @@ $env:OUTLOOK_SCREENS = "1"
 node --test --test-isolation=none tests/money-outlook-browser.cjs
 ```
 
+## Chromeで見つかった履歴復帰の再確認
+
+`3e3b223` では、元のURLに `?refresh=1` があると、戻る際に `popstate` だけが発生してお金の表示が残った。今回の修正では、履歴移動を `popstate` で処理し、続けて同じURLに届く `hashchange` を重複処理しない。アプリが履歴を1件追加したときは明示的に1回同期する。同一期間内の選択日や軸の変更では履歴を更新するだけで、再取得しない。
+
+統括の標準ビルド後、上記の隔離サーバーをその出力で起動する。既存の Playwright と Chrome を使い、frontend で次を実行する。
+
+```powershell
+node --test --test-isolation=none --test-name-pattern="via top money button" tests/money-outlook-browser.cjs
+```
+
+幅1280・390・320px、月間・年間、下記2つの開始URLの計12通りを確認する。
+
+- `/index.html?refresh=1#forecast` は強制再読込。元のクエリを保持する。
+- `/index.html#forecast` は通常表示。両イベントが続く場合も移動は1回になる。
+
+［仕事］→上部の［お金 · 4つの力を見る］→グラフの先頭・末尾→［全分野に戻る］→ブラウザの進む→戻るの順に操作する。戻るたびにお金の表示が消え、元のURL、年、単位、仕事の選択が復元される。進むと選択後の位置と軸を復元する。追加される履歴は1件。各移動のセッションと登録版の確認は各1回、移動先の金運予報または年次概要の取得は1回。期間内のグラフ選択で追加取得は発生しない。
+
+制作担当が今回実施したフロント試験は下記の81件。イベント単独・連続、同じURLの別履歴、遅れて届くイベント、選択日の変更を模擬した。ブラウザ試験は構文確認まで。標準ビルドとChromeの実測は統括が担当する。前回のバックエンド90件は地名DBを備えた隔離環境で統括が全件合格を確認済み。
+
+```powershell
+node --test --test-isolation=none tests/money*.test.mjs tests/birth*.test.mjs tests/v3-birth-separation.test.mjs tests/v3-forecast-preview.test.mjs tests/v3-session-refresh.test.mjs tests/reading-storage.test.mjs tests/v3-calendar-map-navigation.test.mjs tests/v3-integration.test.mjs
+```
+
 ## 校閲修正1回目の回帰確認
 
 前回提出 `8146f0a` との差分。会員APIと計算は変更していない。上記のサーバーと隔離したブラウザで、1280、390、320pxごとに次の2経路を確認する。
@@ -74,4 +97,20 @@ node --test --test-isolation=none tests/money*.test.mjs tests/birth*.test.mjs te
 
 ## 切り戻し方法
 
-ローカルの作業ツリーがクリーンであることと対象コミットを確認し、今回の往復修正のみを戻す場合は `git revert <修正コミットID>` を使う。統合全体を戻す場合は修正コミット、初回提出 `8146f0a` の順で取り消し、画面、API、テストを同じ版にそろえる。旧版と新版を混在させず、同じ組で再ビルドして年次概要・詳細と無料診断を再試験する。DB移行や既存プロフィールの書き換えは不要。旧版に戻すと以前の確認画面も復帰するため、切り戻しの判断と本番作業は別途行う。
+基準版 `15fb822` からの次の3コミットを一組とする。API・画面・テスト・手順書を一緒に戻す。作業はローカルのクリーンな対象ブランチで行い、履歴を確認してから、下記の新しい順で取り消す。
+
+1. 履歴復帰修正 `Handle forecast history traversal once across query and hash changes`（この節を追加したコミット。親は `3e3b223`）
+2. 分野復元・日別対象期間修正 `3e3b223`
+3. API・画面の初回統合 `8146f0a`
+
+`<履歴復帰修正ID>` には1のコミットIDを使う。後続変更がある場合は、その変更を取り消し対象に含めない。次は切り戻しが必要になったときの手順であり、今回の校閲では実行しない。
+
+```powershell
+git status --short
+git log --oneline --first-parent 15fb822..HEAD
+git revert --no-commit <履歴復帰修正ID> 3e3b223 8146f0a
+git diff --cached --check
+git diff --cached --stat 15fb822
+```
+
+競合したら中断して差分を確認する。関連ファイルが基準版に戻り、無関係な後続変更が保持されていることを確認する。同じ組のAPIと画面で再ビルドし、無料診断・年次概要・年次詳細を再試験してから、取り消しを1件のローカルコミットにまとめる。DB移行や既存プロフィールの書き換えは不要。基準版に戻すと以前の時刻確認も復帰する。切り戻し判断と本番作業は別途行う。
