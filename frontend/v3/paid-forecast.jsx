@@ -1231,6 +1231,7 @@ function UnifiedForecastView({ money, refresh, ...props }) {
 }
 
 function ForecastCategories({
+  origin,
   data,
   stats,
   forecast,
@@ -1262,6 +1263,14 @@ function ForecastCategories({
     [forecast, activeYear, selectedMonthlyMonthIndex]
   );
   const { session } = useAccess();
+  // Keep the category shared by the top shortcut, the analysis tabs and the peak links.
+  const [monthlyTopic, setMonthlyTopic] = useState((origin?.view === "monthly" && origin.topic) || "overview");
+  const [annualTopic, setAnnualTopic] = useState((origin?.view === "annual" && origin.topic) || "summary");
+  const activeTopic = {
+    monthly: monthlyTopic,
+    annual: annualTopic,
+    daily: origin?.view === "daily" ? origin.topic : undefined,
+  }[activeUnifiedView];
   const [selectedUnifiedMonthlyDayIndex, setSelectedUnifiedMonthlyDayIndex] = useState(() => realtimeDayIndex(monthlyTransitDays));
   const [expandedForecastMapViews, setExpandedForecastMapViews] = useState({ monthly: false, annual: false });
   const [eventNavigation, setEventNavigation] = useState(null);
@@ -1281,12 +1290,12 @@ function ForecastCategories({
   const canSelectForecastYear = activeUnifiedView !== "daily";
   const displayedForecastYear = canSelectForecastYear
     ? activeYear
-    : Number(String(currentLocalDate()).slice(0, 4)) || activeYear;
+    : Number(dailyOverviewDate.slice(0, 4)) || activeYear;
   const monthlyTransitDateRange = `${dateKey(monthlyTransitDays[0]?.date)}:${dateKey(monthlyTransitDays[monthlyTransitDays.length - 1]?.date)}:${monthlyTransitDays.length}`;
   useEffect(() => {
-    const index = monthlyTransitDays.findIndex(row => dateKey(row.date) === forecastSelection()?.date);
+    const index = monthlyTransitDays.findIndex(row => dateKey(row.date) === origin?.date);
     setSelectedUnifiedMonthlyDayIndex(index < 0 ? realtimeDayIndex(monthlyTransitDays) : index);
-  }, [monthlyTransitDateRange]);
+  }, [monthlyTransitDateRange, origin]);
   useEffect(() => {
     if (forecastYearSelectorOpen) {
       activeForecastYearButtonRef.current?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -1343,7 +1352,7 @@ function ForecastCategories({
         <div className="min-w-0">
           <h2 className="font-serif text-2xl font-semibold leading-tight text-starlight sm:text-4xl">星の見通し</h2>
           {supported(session) && <button className="mt-2 text-sm font-bold text-gold underline" onClick={() =>
-            startMoney(activeUnifiedView, moneyDate)}>お金 · 4つの力を見る →</button>}
+            startMoney(activeUnifiedView, moneyDate, activeTopic)}>お金 · 4つの力を見る →</button>}
         </div>
         <div className="flex shrink-0 rounded-full border border-white/10 bg-white/[0.06] p-1 font-mono text-[10px] font-bold text-mist shadow-[0_10px_28px_rgba(0,0,0,0.22)] sm:text-xs">
           {UNIFIED_FORECAST_TABS.map((item) => (
@@ -1415,7 +1424,7 @@ function ForecastCategories({
         <DashboardDailyDetailContentLayer
           key={`daily-${dailyViewResetKey}`}
           data={dailyDetailData}
-          initialDay={forecastSelection()?.view === "daily" ? forecastSelection().date : null}
+          initialDay={origin?.view === "daily" ? origin.date : null}
           onDisplayDateChange={onDailyDisplayDateChange}
           onOpenEventMap={openEventMap}
         />
@@ -1428,6 +1437,8 @@ function ForecastCategories({
           data={data}
           selectedSeriesKey={selectedSeriesKey}
           setSelectedSeriesKey={setSelectedSeriesKey}
+          analysisMode={monthlyTopic}
+          setAnalysisMode={setMonthlyTopic}
           selectedMonthIndex={selectedMonthlyMonthIndex}
           setSelectedMonthIndex={setSelectedMonthlyMonthIndex}
           forecast={forecast}
@@ -1441,7 +1452,8 @@ function ForecastCategories({
       {activeUnifiedView === "annual" ? (
         annualDetailPending
           ? <ForecastLoadingPanel label="年間詳細を読込中" />
-          : <OraclePanel stats={stats} forecast={forecast} moneyDate={moneyDate} />
+          : <OraclePanel stats={stats} forecast={forecast} moneyDate={moneyDate}
+              analysisMode={annualTopic} setAnalysisMode={setAnnualTopic} />
       ) : null}
       {forecastMapIsCollapsible ? (
         <button
@@ -1478,6 +1490,8 @@ function ForecastCategories({
           data={data}
           selectedSeriesKey={selectedSeriesKey}
           setSelectedSeriesKey={setSelectedSeriesKey}
+          analysisMode={monthlyTopic}
+          setAnalysisMode={setMonthlyTopic}
           selectedMonthIndex={selectedMonthlyMonthIndex}
           setSelectedMonthIndex={setSelectedMonthlyMonthIndex}
           forecast={forecast}
@@ -1697,10 +1711,9 @@ function formatHeaderCalendarDate(value) {
   return `${match[1]}/${Number(match[2])}/${Number(match[3])}`;
 }
 
-function OraclePanel({ stats, forecast, moneyDate }) {
+function OraclePanel({ stats, forecast, moneyDate, analysisMode, setAnalysisMode }) {
   // Keep supplementary panels for later authoring, but omit them from the live page.
   const showAnnualSupplements = false;
-  const [analysisMode, setAnalysisMode] = useState(() => forecastSelection()?.view === "annual" ? forecastSelection().topic || "summary" : "summary");
   const [openTransitAspectKeys, setOpenTransitAspectKeys] = useState(() => new Set());
   const themeItems = themeItemsFromForecast(forecast);
   const lessonItems = lessonItemsFromForecast(forecast);
@@ -1766,12 +1779,13 @@ function OraclePanel({ stats, forecast, moneyDate }) {
               {analysisTitle}
             </h2>
           </div>
-          <div className="flex w-full items-start overflow-x-auto rounded-full border border-white/10 bg-white/[0.04] p-1 font-mono text-[7px] font-bold text-mist [scrollbar-width:none] sm:w-auto sm:shrink-0 sm:text-[10px]">
+          <div role="group" aria-label="年間の分野" className="flex w-full items-start overflow-x-auto rounded-full border border-white/10 bg-white/[0.04] p-1 font-mono text-[7px] font-bold text-mist [scrollbar-width:none] sm:w-auto sm:shrink-0 sm:text-[10px]">
             <div className="flex shrink-0 flex-col">
             {[["summary", "総括"]].map(([value, label]) => (
               <button
                 key={value}
                 type="button"
+                aria-pressed={analysisMode === value}
                 onClick={() => value === "money" && forecast?.money_version ? startMoney("annual", moneyDate || String(activeYear)+"-01-01", analysisMode) : setAnalysisMode(value)}
                 className={cx(
                   "shrink-0 rounded-full px-2 py-1.5 transition sm:px-3",
@@ -1835,6 +1849,7 @@ function OraclePanel({ stats, forecast, moneyDate }) {
               <button
                 key={value}
                 type="button"
+                aria-pressed={analysisMode === value}
                 onClick={() => value === "money" && forecast?.money_version ? startMoney("annual", moneyDate || String(activeYear)+"-01-01", analysisMode) : setAnalysisMode(value)}
                 className={cx(
                   "shrink-0 rounded-full px-2 py-1.5 transition sm:px-3",
@@ -2255,7 +2270,7 @@ function PeakMeter({ label, value, color }) {
   );
 }
 
-function MoneyPeak({forecast, month}) {
+function MoneyPeak({forecast, month, topic}) {
   const year = forecastYear(forecast);
   const key = month == null ? year : `${year}-${String(month+1).padStart(2,"0")}`;
   const valid = forecast.money_months?.some(m=>m.date.startsWith(String(key)) && m.valid>0);
@@ -2267,11 +2282,11 @@ function MoneyPeak({forecast, month}) {
       <p>代表日 {peak.representative}</p><MoneyReasons reasons={peak.reasons}/>
     </>}
     <button className="underline" onClick={() => startMoney(month == null ? "annual" : "monthly",
-      peak?.representative || key + (month == null ? "-01-01" : "-01"))}>お金の4つの力を見る →</button>
+      peak?.representative || key + (month == null ? "-01-01" : "-01"), topic)}>お金の4つの力を見る →</button>
   </section>;
 }
 
-function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth }) {
+function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth, topic }) {
   const periodByCategory = useMemo(
     () => monthlyPeakPeriodsForMonth(forecast, activeYear, selectedMonth),
     [forecast, activeYear, selectedMonth]
@@ -2284,7 +2299,7 @@ function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth }) {
         <span className="font-mono text-[10px] font-bold text-mist sm:text-xs">{MONTH_LABELS[selectedMonth]}</span>
       </div>
       <div className="divide-y divide-white/10">
-        {forecast?.money_version && <MoneyPeak forecast={forecast} month={selectedMonth}/>}
+        {forecast?.money_version && <MoneyPeak forecast={forecast} month={selectedMonth} topic={topic}/>}
         {MONTHLY_PEAK_CATEGORIES.filter(c => !forecast?.money_version || c.key!=="money").map(({ key, label, Icon, color }) => {
           const period = periodByCategory[key]?.[0] || null;
           const factors = Array.isArray(period?.factors) ? period.factors.slice(0, 4) : [];
@@ -2437,6 +2452,8 @@ function AnnualScoreMatrix({ v2, data, selectedSeriesKey, selectedMonthIndex }) 
 }
 
 function Matrix({
+  analysisMode,
+  setAnalysisMode,
   data,
   selectedSeriesKey,
   setSelectedSeriesKey,
@@ -2449,7 +2466,6 @@ function Matrix({
   selectedDayIndex: controlledSelectedDayIndex = null,
   setSelectedDayIndex: controlledSetSelectedDayIndex = null,
 }) {
-  const [analysisMode, setAnalysisMode] = useState(() => forecastSelection()?.view === "monthly" ? forecastSelection().topic || "overview" : "overview");
   const [openMonthlyAspectKeys, setOpenMonthlyAspectKeys] = useState(() => new Set());
   const selectedMonth = clamp(selectedMonthIndex, 0, data.length - 1);
   const dailyData = useMemo(() => dailyDataForMonth(forecast, activeYear, selectedMonth), [forecast, activeYear, selectedMonth]);
@@ -2549,7 +2565,7 @@ function Matrix({
               {modeTitle}
             </h2>
           </div>
-          <div className="ml-auto flex w-fit max-w-full shrink-0 rounded-full border border-white/10 bg-white/[0.04] p-1 font-mono text-[7px] font-bold text-mist sm:text-[10px]">
+          <div role="group" aria-label="月間の分野" className="ml-auto flex w-fit max-w-full shrink-0 rounded-full border border-white/10 bg-white/[0.04] p-1 font-mono text-[7px] font-bold text-mist sm:text-[10px]">
             {[
               ...(monthlyOverview ? [["overview", "総評"]] : []),
               ["theme", "テーマ"],
@@ -2562,7 +2578,8 @@ function Matrix({
               <button
                 key={value}
                 type="button"
-                onClick={() => value === "money" && forecast?.money_version ? startMoney("monthly", dateKey(dailyData[safeSelectedDayIndex]?.date), analysisMode) : setAnalysisMode(value)}
+                aria-pressed={activeAnalysisMode === value}
+                onClick={() => value === "money" && forecast?.money_version ? startMoney("monthly", dateKey(dailyData[safeSelectedDayIndex]?.date), activeAnalysisMode) : setAnalysisMode(value)}
                 className={cx(
                   "rounded-full px-1.5 py-1.5 transition sm:px-3",
                   activeAnalysisMode === value ? "bg-gold text-[#241a00]" : "hover:bg-white/10 hover:text-starlight"
@@ -2616,6 +2633,7 @@ function Matrix({
       />
       <MonthlyScoreMatrix v2={!!forecast?.money_version} dailyData={dailyData} selectedSeriesKey={selectedSeriesKey} selectedDayIndex={safeSelectedDayIndex} />
       <MonthlyPeakDetailTable
+        topic={activeAnalysisMode}
         forecast={forecast}
         activeYear={activeYear}
         selectedMonth={selectedMonth}
@@ -3076,7 +3094,7 @@ function ForecastDetailPage({ onHoroscope, reset }) {
   const [activeView, setActiveView] = useState(CAN_ACCESS_PREMIUM ? "unified" : "horoscope");
   const [activeUnifiedView, setActiveUnifiedView] = useState(resume?.view || "daily");
   const [dailyViewResetKey, setDailyViewResetKey] = useState(0);
-  const [dailyOverviewDate, setDailyOverviewDate] = useState(() => currentLocalDate());
+  const [dailyOverviewDate, setDailyOverviewDate] = useState(() => resume?.view === "daily" ? resume.date : currentLocalDate());
   const handleSelectUnifiedView = React.useCallback((view) => {
     if (view === "daily") {
       setDailyOverviewDate(currentLocalDate());
@@ -3413,6 +3431,7 @@ function ForecastDetailPage({ onHoroscope, reset }) {
         ) : null}
         {activeView === "unified" ? (
           <UnifiedForecastView
+            origin={resume}
             data={data}
             stats={stats}
             forecast={forecast}

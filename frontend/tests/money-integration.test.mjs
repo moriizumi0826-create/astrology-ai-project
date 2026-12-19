@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
+import { dailyForecastRange, openTopic, startMoney, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
 import { VERSION, checkForecast, profileContract } from "../v3/money-outlook.mjs";
 import { publicPeriod, strongest, graphPath, range } from "../v3/money-period.mjs";
 const read = file => readFileSync(new URL("../v3/"+file,import.meta.url),"utf8");
@@ -115,4 +115,63 @@ test("money session loads only entitled profiles and drops stale generations and
   await load();
   assert.equal(getStoredReadingForm(),null);
   assert.equal(profileRevision(),null);
+});
+
+function simulatedHistory(t, initialState) {
+  const states = [initialState];
+  const events = [];
+  const old = {history:globalThis.history, window:globalThis.window};
+  t.after(() => {
+    for (const [key,value] of Object.entries(old)) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  });
+  globalThis.window = {dispatchEvent: event => events.push(event.type)};
+  globalThis.history = {
+    get state() { return states.at(-1); },
+    replaceState(value) { states[states.length-1] = value; },
+    pushState(value) { states.push(value); },
+    back() { states.pop(); },
+  };
+  return {states,events};
+}
+
+test("daily topic changes preserve the selected day or stay on money outside the six-day window", t=>{
+  const today = "2027-01-03";
+  const {min,max} = dailyForecastRange(today);
+  assert.deepEqual([min,max],["2026-12-28","2027-01-09"]);
+  assert.equal(dailyForecastRange("2024-03-06").min,"2024-02-29");
+  const selected = {moneySelection:{view:"daily",date:"2027-01-10",axis:2}};
+  const {states,events} = simulatedHistory(t, selected);
+  for (const day of ["2026-12-27","2027-01-10"]) {
+    const message = openTopic("daily",day,"work",today);
+    for (const item of [day,min,max,"対象期間外"]) assert.ok(message.includes(item));
+    assert.deepEqual(states,[selected]);
+    assert.deepEqual(events,[]);
+  }
+  for (const day of [min,today,max]) {
+    assert.equal(openTopic("daily",day,"work",today),"");
+    assert.deepEqual(forecastSelection(),{view:"daily",date:day,topic:"work"});
+    history.back();
+  }
+  assert.equal(openTopic("monthly","2027-01-10","work",today),"");
+  assert.equal(forecastSelection().date,"2027-01-10");
+  assert.equal(events.length,4);
+});
+
+test("returning from money restores the prior period and topic after changing the money view", t=>{
+  const {states,events} = simulatedHistory(t,{});
+  for (const view of ["monthly","annual"]) {
+    for (const topic of ["work","love","general"]) {
+      const date = "2027-01-23";
+      startMoney(view,date,topic);
+      assert.equal(states.length,2);
+      assert.deepEqual(history.state.origin,{view,date,topic});
+      history.replaceState({...history.state,moneySelection:{view:"daily",date:"2027-01-09",axis:3}});
+      history.back();
+      assert.deepEqual(forecastSelection(),{view,date,topic});
+    }
+  }
+  assert.equal(events.length,6);
 });

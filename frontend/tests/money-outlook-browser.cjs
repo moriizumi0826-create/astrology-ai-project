@@ -119,23 +119,67 @@ test("direct link, entitlement, unknown, placeholder, real noon and expiry",asyn
   assert.deepEqual(failures,[]);
 });
 
-for(const width of [1280,390,320]) test("ordinary forecast to money and back "+width,async t=>{
-  const {p,failures}=await setup(t,width);
-  p.setDefaultTimeout(90000);
-  const summary=p.waitForRequest(r=>r.url().includes("yearly-forecast?year="));
-  await p.goto(origin+"/index.html?refresh=1#forecast");
-  const body=(await summary).postDataJSON();
-  assert.equal(body.money_profile_mode,"saved-v1");
-  assert(!("time_confirmed" in body));
-  await p.getByRole("button",{name:"月間",exact:true}).first().click();
-  await p.getByRole("button",{name:"お金 · 4つの力を見る →"}).click();
-  await p.locator(".mo-aux").waitFor();
-  assert.equal(await p.locator(".mo-tabs [aria-pressed=true]").innerText(),"月間");
-  await p.locator(".mo-panel button:visible").filter({hasText:"全分野に戻る"}).first().click();
-  await p.getByRole("button",{name:"お金 · 4つの力を見る →"}).waitFor();
-  assert.equal(await p.getByRole("button",{name:"月間",exact:true}).first().getAttribute("aria-pressed"),"true");
-  assert.deepEqual(failures,[]);
-});
+for (const width of [1280,390,320]) {
+  test("daily money retains an out-of-range date and accepts the sixth day "+width,async t=>{
+    const {p,failures,calls,shot}=await setup(t,width);
+    // Los Angeles is still on Jan 16 when Japan has reached Jan 17.
+    await p.clock.setFixedTime(new Date("2027-01-17T04:00:00Z"));
+    await p.goto(direct+"?date=2027-01-23");
+    await p.locator(".mo-aux").waitFor();
+    await p.getByRole("button",{name:"日別",exact:true}).click();
+    await p.locator(".mo-bar").first().waitFor();
+    const work=p.getByRole("navigation",{name:"星の見通しの分野"}).getByRole("button",{name:"仕事"});
+    const before=await p.evaluate(()=>[location.href,history.length,history.state]);
+    const previous=await p.innerText(".mo-focus");
+    await work.click();
+    await p.locator(".mo-panel [role=status]").filter({hasText:"対象期間外"}).waitFor();
+    assert.match(await p.innerText(".mo-panel [role=status]"),/2027-01-10〜2027-01-22.*2027-01-23/);
+    assert.deepEqual(await p.evaluate(()=>[location.href,history.length,history.state]),before);
+    assert.equal(await p.innerText(".mo-focus"),previous);
+    assert(!calls.some(c=>c.includes("yearly")||c.includes("paid-reading")));
+    await shot("outside-daily-window",".mo-panel");
+    await p.getByRole("button",{name:"前の期間"}).click();
+    await p.locator(".mo-focus").filter({hasText:"1月22日"}).waitFor();
+    assert.equal(await p.getByText(/対象期間外/).count(),0);
+    await work.click();
+    await p.waitForURL("**/index.html#forecast");
+    assert.deepEqual(await p.evaluate(()=>history.state.forecastSelection),
+      {date:"2027-01-22",view:"daily",topic:"work"});
+    assert.deepEqual(failures,[]);
+  });
+
+  for (const [period,view] of [["月間","monthly"],["年間","annual"]]) {
+    test(period+" 仕事 via top money button and back "+width,async t=>{
+      const {p,failures}=await setup(t,width);
+      p.setDefaultTimeout(90000);
+      const summary=p.waitForRequest(r=>r.url().includes("yearly-forecast?year="));
+      await p.goto(origin+"/index.html?refresh=1#forecast");
+      const body=(await summary).postDataJSON();
+      assert.equal(body.money_profile_mode,"saved-v1");
+      assert(!("time_confirmed" in body));
+      const tab=p.getByRole("button",{name:period,exact:true}).first();
+      await tab.click();
+      const group=p.getByRole("group",{name:period+"の分野"});
+      await group.getByRole("button",{name:"仕事",exact:true}).click();
+      const work=group.getByRole("button",{name:"仕事",pressed:true,exact:true});
+      await work.waitFor();
+      const shortcut=p.getByRole("button",{name:"お金 · 4つの力を見る →"});
+      await shortcut.click();
+      await p.locator(".mo-aux").waitFor();
+      const selection=await p.evaluate(()=>history.state.origin);
+      assert.equal(selection.topic,"work");
+      assert.equal(selection.view,view);
+      assert.equal(await p.locator(".mo-tabs [aria-pressed=true]").innerText(),period);
+      await p.locator(".mo-plot").press("End");
+      await p.locator(".mo-panel button:visible").filter({hasText:"全分野に戻る"}).first().click();
+      await shortcut.waitFor();
+      await work.waitFor();
+      assert.equal(await tab.getAttribute("aria-pressed"),"true");
+      assert.deepEqual(await p.evaluate(()=>history.state.forecastSelection),selection);
+      assert.deepEqual(failures,[]);
+    });
+  }
+}
 
 test("late personal reply cannot survive a change in access",async t=>{
   const {p}=await setup(t,390);

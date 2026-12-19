@@ -1,3 +1,5 @@
+import { localDate } from "../src/device-time.mjs";
+
 const key = "v3-return-money";
 const lifetime = 30 * 60 * 1000;
 const base = "/index.html#money-forecast";
@@ -49,10 +51,28 @@ export function startMoney(view, date, topic) {
   history.pushState({ origin, moneySelection: { view, date } }, "", moneyLink(date));
   window.dispatchEvent(new Event("hashchange"));
 }
-export function openTopic(view, date, topic) {
+// Other daily forecasts use the device calendar. Compare the literal date selected in Japan.
+export function dailyForecastRange(today = localDate()) {
+  const offset = days => {
+    const d = new Date(today + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0,10);
+  };
+  const min = offset(-6), max = offset(6);
+  const notice = date => date >= min && date <= max ? "" :
+    "他分野の日別予報の対象期間は" + min + "〜" + max + "です。" + date + "は対象期間外です。";
+  return { min, max, notice };
+}
+
+export function openTopic(view, date, topic, today) {
+  if (view === "daily") {
+    const message = dailyForecastRange(today).notice(date);
+    if (message) return message + "選択日は変えていません。月間に切り替えるか、期間内の日を選んでください。";
+  }
   const selection = { view, date, topic };
   history.pushState({ forecastSelection: selection }, "", "/index.html#forecast");
   window.dispatchEvent(new Event("hashchange"));
+  return "";
 }
 export function forecastSelection() {
   const s = history.state?.forecastSelection;

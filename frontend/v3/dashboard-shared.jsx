@@ -1,3 +1,4 @@
+import { dailyForecastRange } from "./money-navigation.mjs";
 import { postJson } from "./api.mjs";
 import { CalendarNotesDay, useCalendarNotes } from "./calendar-workspace.jsx";
 import { GoogleCalendarButton } from "./google-calendar-button.jsx";
@@ -2326,6 +2327,14 @@ export function DashboardV2HoroscopePage({ data, belowMetaContent = null }) {
 }
 
 export function DashboardDailyDetailContentLayer({ initialDay, data = dashboardData, className = "", onDisplayDateChange = null, onOpenEventMap = null }) {
+  // A previously valid history entry can expire at local midnight.
+  const [useToday, setUseToday] = useState(false);
+  const range = dailyForecastRange();
+  const notice = initialDay && !useToday && range.notice(initialDay);
+  if (notice) return <div className="rounded-xl border border-gold/40 p-4 text-sm">
+    <p role="status">{notice}</p>
+    <button className="mt-3 text-gold underline" onClick={() => setUseToday(true)}>今日の予報を見る</button>
+  </div>;
   if (data?.is_loading) {
     return (
       <DashboardV2Card className={className} bodyClassName="flex min-h-[220px] items-center justify-center p-8">
@@ -2335,7 +2344,9 @@ export function DashboardDailyDetailContentLayer({ initialDay, data = dashboardD
   }
   return (
     <DashboardDailyDetailLayerBase
-      initialDay={initialDay}
+      initialDay={useToday ? null : initialDay}
+      dailyDateMin={range.min}
+      dailyDateMax={range.max}
       data={data}
       className={className}
       onDisplayDateChange={onDisplayDateChange}
@@ -2346,25 +2357,21 @@ export function DashboardDailyDetailContentLayer({ initialDay, data = dashboardD
 
 function DashboardDailyDetailLayerBase({
   initialDay,
+  dailyDateMin,
+  dailyDateMax,
   data = dashboardData,
   className = "",
   onDisplayDateChange = null,
   onOpenEventMap = null,
 }) {
   const [activeDailyData, setActiveDailyData] = useState(data);
-  const [selectedDailyDate, setSelectedDailyDate] = useState(() => {
-    const now = currentLocalDate();
-    return initialDay >= addDaysToIsoDate(now,-6) && initialDay <= addDaysToIsoDate(now,6) ? initialDay : now;
-  });
+  const [selectedDailyDate, setSelectedDailyDate] = useState(() => initialDay || currentLocalDate());
   const [isDailyDateLoading, setIsDailyDateLoading] = useState(false);
   const [dailyDateError, setDailyDateError] = useState("");
   const [focusedAspect, setFocusedAspect] = useState(null);
   const dailyDataCacheRef = React.useRef(new Map());
   const dailyDateRequestIdRef = React.useRef(0);
   const displayDate = selectedDailyDate || dashboardDisplayDate(activeDailyData);
-  const dailyDateBase = currentLocalDate();
-  const dailyDateMin = addDaysToIsoDate(dailyDateBase, -6);
-  const dailyDateMax = addDaysToIsoDate(dailyDateBase, 6);
 
   useEffect(() => {
     if (displayDate && onDisplayDateChange) {
@@ -2375,8 +2382,7 @@ function DashboardDailyDetailLayerBase({
   useEffect(() => {
     const today = currentLocalDate();
     const sourceDate = dashboardDataDate(data);
-    const nextDate = initialDay && selectedDailyDate >= dailyDateMin && selectedDailyDate <= dailyDateMax
-      ? selectedDailyDate : today;
+    const nextDate = initialDay ? selectedDailyDate : today;
     setActiveDailyData(data);
     setSelectedDailyDate(nextDate);
     setFocusedAspect(null);

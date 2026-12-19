@@ -230,7 +230,7 @@ export function MoneyPanel({ session, route, refresh }) {
       location.pathname + location.search + moneyLink(date).slice("/index.html".length));
   };
   function go(next,day,axis=selected,exact=true) {
-    if (Number(day.slice(0,4))<=2027 && warning.startsWith("他分野")) warn("");
+    if (warning.startsWith("他分野")) warn("");
     setView(next); setDate(day); pick(exact?day:null); setSelected(axis);
     remember(next,day,axis);
   }
@@ -305,7 +305,8 @@ export function MoneyPanel({ session, route, refresh }) {
   function switchTopic(topic) {
     if (!eligible) { location.hash="forecast"; return; }
     if (year>2027) { warn("他分野は2027年までです。表示年を変更してください。"); return; }
-    openTopic(view,chosen||date,topic);
+    const message = openTopic(view,chosen||date,topic);
+    if (message) warn(message);
   }
   const topics = [["general","全般"],["love","恋愛・対人"],["work","仕事"]];
   if (view==="monthly") topics.unshift(["overview","総評"],["theme","テーマ"],["lesson","アクション"]);
