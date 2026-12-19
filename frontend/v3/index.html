@@ -12,7 +12,14 @@
     />
   </head>
   <body class="horoscope-page">
-    <div id="forecast-detail-root"></div>
+    <div id="forecast-detail-root">
+      <nav aria-label="サイト案内" style="padding: 1.5rem; line-height: 2">
+        <p>ホロスコープが開かない場合は、こちらからお進みください。</p>
+        <a href="/entry.html" style="color: inherit; text-decoration: underline">ホロスコープ作成</a>
+        ・
+        <a href="/money.html" style="color: inherit; text-decoration: underline">金運診断（β版）</a>
+      </nav>
+    </div>
     <script type="module" src="/app.jsx"></script>
   </body>
 </html>
