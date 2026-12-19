@@ -183,3 +183,12 @@ dd{margin:0;white-space:nowrap;color:#1b578c;font-weight:bold}
 }
 .measure{display:block;margin-top:8px;border-top:1px solid #d2e2db;padding-top:6px}
 .measure b{display:inline-block;margin-right:.65em}
+
+.free-outlook{grid-column:1/-1;min-width:0;background:white;border:1px solid #d7e3df;border-radius:16px;padding:clamp(14px,4vw,32px)}
+.free-outlook h2{margin-top:0}
+.free-outlook .outlook-span{font-size:.9em}
+.free-plot{display:flex;text-align:right;font-size:12px;line-height:56px;align-items:center;color:#1d6764}
+.free-plot svg{height:182px;flex:1;min-width:0;cursor:crosshair}
+.free-outlook input{width:calc(100% - 36px);margin-left:28px;padding:0;accent-color:#1d6764}
+.free-outlook output,.free-outlook a{display:block;text-align:center;font-weight:bold;margin:10px auto}
+.free-outlook a{background:#275955;color:#fff;max-width:380px;border-radius:10px;padding:12px}

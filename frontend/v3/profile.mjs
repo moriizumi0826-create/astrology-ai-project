@@ -4,6 +4,8 @@ import { configureStorage, storageOwner, getStoredReadingForm, storeReadingForm,
 
 let owner;
 let revision = null;
+let profileGeneration = 0;
+export function profileEpoch() { return profileGeneration; }
 let hydrated = false;
 
 export function birthProfile(form) {
@@ -11,18 +13,22 @@ export function birthProfile(form) {
   const fields = ["full_name", "birth_date", "birth_time", "birth_time_unknown", "birthplace", "latitude", "longitude", "timezone_offset", "timezone_name", "birth_time_fold", "birth_country", "birth_prefecture"];
   return Object.fromEntries(fields.filter(key => normalized[key] !== undefined).map(key => [key, normalized[key]]));
 }
-export async function prepareSession() {
+export function profileRevision() { return revision; }
+export async function prepareSession({ refreshForecast = false } = {}) {
   await initializeAuth();
   const session = await getJson("/api/v3/session");
   if (storageOwner() !== encodeURIComponent(session.user_id || "anonymous")) hydrated = false;
   configureStorage(session);
   if (owner !== session.user_id) { owner = session.user_id; hydrated = false; revision = null; }
-  if (String(owner || "").startsWith("supabase:") && !hydrated) {
+  if (String(owner || "").startsWith("supabase:") && (!hydrated || refreshForecast && session.money_version && session.capabilities?.stellar_forecast)) {
     const expectedOwner = owner;
     const { saved } = await getJson("/api/v3/profile");
     if (owner !== expectedOwner) throw new Error("会員が切り替わりました。再読み込みしてください。");
-    storeReadingForm(saved?.profile || null);
-    clearReadingResult();
+    if (!hydrated || revision !== (saved?.revision ?? null) || JSON.stringify(getStoredReadingForm()) !== JSON.stringify(saved?.profile || null)) {
+      profileGeneration++;
+      storeReadingForm(saved?.profile || null);
+      clearReadingResult();
+    }
     revision = saved?.revision ?? null;
     hydrated = true;
   }

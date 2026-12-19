@@ -1120,7 +1120,7 @@ export function DashboardV2CountdownCard({ data, onSelectAspect = () => {}, cale
             </div>
             {calendarFilter === "personal" ? (
               <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-3">
-                <span className="mr-1 font-mono text-[8px] font-black uppercase tracking-[0.18em] text-[#6f7075]">Genre</span>
+                <span className="mr-1 font-mono text-[8px] font-black uppercase tracking-[0.18em] text-[#6f7075]">天体イベントの分類（金運の点数や根拠とは別です）</span>
                 {[
                   ["all", "すべて"],
                   ["love", "恋愛・対人"],

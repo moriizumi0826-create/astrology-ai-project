@@ -1,6 +1,7 @@
 import { apiUrl } from "./api-origin.mjs";
 import { PREFECTURES, prefectureLocation } from "./alignment-prefectures.mjs";
 import { EMPTY_BIRTH } from "./alignment-session.mjs";
+import { appendOutlook } from "./money-outlook.mjs";
 import { results } from "./money-result.mjs";
 import meanings from "./money-meanings.json";
 
@@ -52,6 +53,7 @@ function showResults(data, guideOnly = false) {
   readingOnly = guideOnly;
   $("back").textContent = readingOnly ? "← 個別診断に戻る" : "← 入力を直す";
   results($("result"), data);
+  if (!data.reason) appendOutlook($("result"), data.outlook);
   $("intro").hidden = true;
   $("view").hidden = false;
   $("result").focus({preventScroll:true});

@@ -363,8 +363,10 @@ def aggregate_daily_peak_categories(
     *,
     rules: Iterable[dict[str, Any]] | None = None,
     scoring_rules: Iterable[dict[str, Any]] | None = None,
+    exclude_money: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Match normalized events and independently sum activation and caution."""
+    categories = CATEGORY_KEYS[:3] if exclude_money else CATEGORY_KEYS
     if rules is None and scoring_rules is None:
         context = _default_peak_aggregation_context(
             _file_signature(DATABASE_DIR / RULES_FILENAME),
@@ -385,7 +387,7 @@ def aggregate_daily_peak_categories(
             "daily_cap": _as_float(calibrations[category].get("Daily_Cap") if calibrations[category] else 100, 100),
             "matched_rules": [],
         }
-        for category in CATEGORY_KEYS
+        for category in categories
     }
     matched_keys: set[tuple[str, str]] = set()
 
@@ -501,7 +503,7 @@ def aggregate_daily_peak_categories(
             if _normalise(event.get("transit_state")) != "STAY":
                 result[category]["matched_rules"].append(match)
 
-    for category in CATEGORY_KEYS:
+    for category in categories:
         data = result[category]
         data["activation"] = round(data["activation"], 2)
         data["caution"] = round(data["caution"], 2)
@@ -882,6 +884,7 @@ def _build_period(
 def build_monthly_peak_periods(
     yearly_data: Iterable[dict[str, Any]],
     *,
+    exclude_money: bool = False,
     period_rules: Iterable[dict[str, Any]] | None = None,
     narrative_templates: Iterable[dict[str, Any]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
@@ -894,10 +897,11 @@ def build_monthly_peak_periods(
             _file_signature(DATABASE_DIR / NARRATIVE_TEMPLATES_FILENAME)
         )
     )
-    result = {category: [] for category in CATEGORY_KEYS}
+    categories = CATEGORY_KEYS[:3] if exclude_money else CATEGORY_KEYS
+    result = {category: [] for category in categories}
     ordered_days = sorted(yearly_data, key=lambda item: str(item.get("date") or ""))
 
-    for category in CATEGORY_KEYS:
+    for category in categories:
         period_rule = _period_rule_for_category(category, rules)
         if period_rule is None:
             continue

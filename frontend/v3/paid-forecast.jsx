@@ -1,4 +1,7 @@
 // Main paid views, loaded only after the V3 session gate.
+import { TimeGate, MoneyReasons } from "./money-detail.jsx";
+import { VERSION, link, reloadMessage, measure } from "./money-outlook.mjs";
+import { profileRevision } from "./profile.mjs";
 import { memberCopy } from "./member-copy.mjs";
 import { TransitNatalSunMap, Horoscope3DMap } from "./horoscope-map.jsx";
 import { calendarMapNavigation } from './calendar-map-navigation.mjs';
@@ -61,6 +64,7 @@ const SCORE_KEYS = [
   { key: "money", label: "お金", color: "#f2c14e" },
 ];
 
+const MATRIX_KEYS = [...SCORE_KEYS, { key:"total", label:"総合運" }];
 const ANNUAL_GENRE_ASPECT_MIN_COMPONENT_SCORE = 55;
 
 const ANNUAL_GENERAL_ASPECT_MIN_COMPONENT_SCORE = 65;
@@ -90,6 +94,14 @@ function cx(...values) {
 
 function requestYearlyForecast(payload, year, { retryTransient = false } = {}) {
   const normalizedPayload = payload?.birth_date ? normalizeReadingRequest(payload) : payload;
+  // Never share confirmed data across sessions, profile revisions or master changes.
+  if (normalizedPayload?.money_version) {
+    return postJson(`/api/yearly-forecast?year=${year}`, normalizedPayload).then(data => {
+      if (data.money_version !== VERSION || !data.money_master || forecastYear(data) !== year)
+        throw new Error(reloadMessage);
+      return data;
+    });
+  }
   const requestKey = `${Number(year)}:${JSON.stringify(normalizedPayload || {})}`;
   const request = () => runYearlyForecastSingleFlight(
     requestKey,
@@ -519,6 +531,7 @@ function mergeUniqueForecastItems(existing, incoming, keyBuilder) {
 
 function mergeYearlyForecastDetail(forecast, detail) {
   const current = forecast || {};
+  if ((current.money_version || detail?.money_version) && !matchingForecast(current,detail)) return current;
   const scope = detail?.detail_scope || detail?.detailScope;
   const detailLoaded = current.detail_loaded || current.detailLoaded || { annual: false, months: [], days: [] };
   if (scope === "day") {
@@ -599,11 +612,13 @@ function yearlyAnnualDetailLoaded(forecast) {
 }
 
 function scoreFor(day, key) {
-  return Number(day?.scores?.[key] ?? 0);
+  const score = day?.scores?.[key];
+  return Number.isFinite(score) ? score : null;
 }
 
 function formatScore(value) {
-  const score = Math.round(Number(value) || 0);
+  if (!Number.isFinite(value)) return "—";
+  const score = value;
   if (score > 0) return `+${score}`;
   if (score === 0) return "±0";
   return String(score);
@@ -987,7 +1002,7 @@ function yearlyMonthlyPercentile(values, percentile) {
 }
 
 function monthlyScoreSummary(values) {
-  if (!values.length) return { score: 0, low: 0, high: 0 };
+  if (!values.length) return { score:null, low:null, high:null };
   const average = values.reduce((sum, value) => sum + value, 0) / values.length;
   const scale = (value) => clamp(Math.round(value * YEARLY_MONTHLY_SCORE_SCALE), -100, 100);
   const score = scale(average);
@@ -1008,8 +1023,8 @@ function monthlyData(forecast) {
     if (!items.length) {
       return {
         date: `2026-${String(index + 1).padStart(2, "0")}-01`,
-        scores: { total: 0, general: 0, work: 0, love: 0, money: 0 },
-        scoreRanges: Object.fromEntries(["total", ...SCORE_KEYS.map((item) => item.key)].map((key) => [key, { low: 0, high: 0 }])),
+        scores: { total:null, general:null, work:null, love:null, money:null },
+        scoreRanges: Object.fromEntries(["total", ...SCORE_KEYS.map((item) => item.key)].map((key) => [key, { low:null, high:null }])),
         text_description: "",
       };
     }
@@ -1018,11 +1033,22 @@ function monthlyData(forecast) {
     ["total", ...SCORE_KEYS.map((item) => item.key)].forEach((key) => {
       const values = items.map((day) => scoreFor(day, key)).filter((value) => Number.isFinite(value));
       const summary = monthlyScoreSummary(values);
+      const server = forecast.money_months?.[index];
+      if (server && (key === "money" || key === "total")) {
+        summary.score = server.scores[key];
+        const percentile = p => {
+          const scale = key === "money" ? 10 : 1;
+          return Math.round(yearlyMonthlyPercentile(values,p)*scale)/scale;
+        };
+        summary.low = summary.score == null ? null : Math.min(summary.score,percentile(.1));
+        summary.high = summary.score == null ? null : Math.max(summary.score,percentile(.9));
+      }
       scores[key] = summary.score;
       scoreRanges[key] = { low: summary.low, high: summary.high };
     });
     return {
       ...items[Math.floor(items.length / 2)],
+      coverage:forecast.money_months?.[index],
       scores,
       scoreRanges,
     };
@@ -1036,7 +1062,7 @@ function dailyDataForMonth(forecast, year, index) {
   const daysInMonth = new Date(year, index + 1, 0).getDate();
   return Array.from({ length: daysInMonth }, (_, dayIndex) => ({
     date: `${year}-${String(index + 1).padStart(2, "0")}-${String(dayIndex + 1).padStart(2, "0")}`,
-    scores: { total: 0, general: 0, work: 0, love: 0, money: 0 },
+    scores: { total:null, general:null, work:null, love:null, money:null },
     text_description: "",
   }));
 }
@@ -1051,7 +1077,7 @@ function dailyDataForYear(forecast, year) {
     const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
     items.push(byDate.get(key) || {
       date: key,
-      scores: { total: 0, general: 0, work: 0, love: 0, money: 0 },
+      scores: { total:null, general:null, work:null, love:null, money:null },
       text_description: "",
     });
   }
@@ -1064,6 +1090,7 @@ function chartX(index, count) {
 }
 
 function chartY(value) {
+  if (!Number.isFinite(value)) return null;
   const clamped = clamp(Number(value) || 0, -100, 100);
   return CHART.top + ((100 - clamped) / 200) * (CHART.height - CHART.top - CHART.bottom);
 }
@@ -1077,7 +1104,23 @@ function nearestMonthIndexFromPointer(event, count) {
   return clamp(Math.round(ratio * (count - 1)), 0, count - 1);
 }
 
+function segments(points) {
+  const parts = [];
+  points.forEach((pt,i) => {
+    if (pt.y == null) return;
+    if (points[i-1]?.y == null) parts.push([]);
+    parts.at(-1).push(pt);
+  });
+  return parts;
+}
+
+function areaPath(points) {
+  const base = CHART.height - CHART.bottom;
+  return segments(points).map(part => `${smoothPath(part)} L ${part.at(-1).x} ${base} L ${part[0].x} ${base} Z`).join(" ");
+}
+
 function smoothPath(points, startCommand = "M") {
+  if (points.some(p=>p.y==null)) return segments(points).map(part=>smoothPath(part)).join(" ");
   if (!points.length) return "";
   if (points.length === 1) return `${startCommand} ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
   const commands = [`${startCommand} ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`];
@@ -1093,19 +1136,19 @@ function smoothPath(points, startCommand = "M") {
 }
 
 function aggregateStats(data) {
-  if (!data.length) {
+  if (!data.length || data.some(d=>scoreFor(d,"total")==null)) {
     return {
       peak: null,
       low: null,
-      strongest: SCORE_KEYS[0],
-      stability: 0,
+      strongest: null,
+      stability: null,
     };
   }
   const totals = data.map((day) => scoreFor(day, "total"));
   const peakIndex = totals.reduce((best, score, index) => (score > totals[best] ? index : best), 0);
   const lowIndex = totals.reduce((best, score, index) => (score < totals[best] ? index : best), 0);
   const categoryAverages = SCORE_KEYS.map((item) => {
-    const average = Math.round(data.reduce((sum, day) => sum + scoreFor(day, item.key), 0) / data.length);
+    const average = data.reduce((sum, day) => sum + scoreFor(day, item.key), 0) / data.length;
     return { ...item, average };
   });
   const strongest = categoryAverages.reduce((best, item) => (item.average > best.average ? item : best), categoryAverages[0]);
@@ -1439,8 +1482,8 @@ function UnifiedForecastView({
             activeYear={activeYear}
             onOpenYearDialog={onOpenYearDialog}
           />
-          <AnnualScoreMatrix data={data} selectedSeriesKey={selectedSeriesKey} selectedMonthIndex={selectedMonthIndex} />
-          <FooterStats stats={stats} />
+          <AnnualScoreMatrix v2={!!forecast?.money_version} data={data} selectedSeriesKey={selectedSeriesKey} selectedMonthIndex={selectedMonthIndex} />
+          {stats.peak && <FooterStats stats={stats} />}
         </div>
       ) : null}
     </ForecastGalaxyBackground>
@@ -1850,7 +1893,7 @@ function OraclePanel({ stats, forecast }) {
             準備中
           </div>
         ) : null}
-        {["general", "love", "work", "money"].includes(analysisMode) ? (
+        {forecast?.money_version && analysisMode==="money" ? <MoneyPeak forecast={forecast}/> : ["general", "love", "work", "money"].includes(analysisMode) ? (
           <div className="mt-6 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-2 [scrollbar-color:#e9c349_rgba(255,255,255,0.08)] [scrollbar-width:thin] sm:mt-8">
             {activeCategoryAspectItems.length ? (
               activeCategoryAspectItems.map((item) => {
@@ -1912,10 +1955,10 @@ function AnnualChart({
   const selectedDay = data[selectedMonth] || data[0];
   const selectedScore = scoreFor(selectedDay, selectedSeries.key);
   const selectedScoreRange = selectedDay?.scoreRanges?.[selectedSeries.key] || {};
-  const selectedHighScore = Number.isFinite(Number(selectedScoreRange.high))
+  const selectedHighScore = Number.isFinite(selectedScoreRange.high)
     ? Number(selectedScoreRange.high)
     : selectedScore;
-  const selectedLowScore = Number.isFinite(Number(selectedScoreRange.low))
+  const selectedLowScore = Number.isFinite(selectedScoreRange.low)
     ? Number(selectedScoreRange.low)
     : selectedScore;
   const tooltipX = chartX(selectedMonth, data.length);
@@ -1929,7 +1972,10 @@ function AnnualChart({
     x: chartX(index, data.length),
     y: chartY(day?.scoreRanges?.[selectedSeries.key]?.low ?? scoreFor(day, selectedSeries.key)),
   })).reverse();
-  const selectedRangePath = `${smoothPath(selectedRangeUpper)} ${smoothPath(selectedRangeLower, "L")} Z`;
+  const selectedRangePath = segments(selectedRangeUpper).map(part => {
+    const lower = selectedRangeLower.filter(p=>p.x>=part[0].x && p.x<=part.at(-1).x);
+    return `${smoothPath(part)} ${smoothPath(lower, "L")} Z`;
+  }).join(" ");
   const orderedSeries = [
     ...SCORE_KEYS.filter((item) => item.key !== selectedSeries.key),
     selectedSeries,
@@ -1981,7 +2027,7 @@ function AnnualChart({
         ))}
         <path d={selectedRangePath} fill={selectedSeries.color} opacity="0.14" />
         <path
-          d={`${smoothPath(selectedPoints)} L ${CHART.width - CHART.right} ${CHART.height - CHART.bottom} L ${CHART.left} ${CHART.height - CHART.bottom} Z`}
+          d={areaPath(selectedPoints)}
           fill="url(#forecastGoldArea)"
         />
         {orderedSeries.map((item) => (
@@ -2013,7 +2059,7 @@ function AnnualChart({
           />
         ))}
         <line x1={tooltipX} x2={tooltipX} y1={CHART.top} y2={CHART.height - CHART.bottom} stroke={selectedSeries.color} strokeDasharray="4 5" opacity="0.55" />
-        <circle cx={tooltipX} cy={tooltipY} r="6" fill={selectedSeries.color} />
+        {tooltipY != null && <><circle cx={tooltipX} cy={tooltipY} r="6" fill={selectedSeries.color} />
         <foreignObject x={clamp(tooltipX + 12, CHART.left, CHART.width - 190)} y={clamp(tooltipY - 78, 20, CHART.height - 154)} width="170" height="132">
           <div
             className="rounded-lg bg-[#1a1c1c]/80 p-3 backdrop-blur"
@@ -2030,7 +2076,7 @@ function AnnualChart({
               <span>下振れ <strong className="text-starlight">{formatScore(selectedLowScore)}</strong></span>
             </div>
           </div>
-        </foreignObject>
+        </foreignObject></>}
         {MONTH_LABELS.map((month, index) => (
           <text key={month} x={chartX(index, data.length)} y={CHART.height - 8} textAnchor="middle" fill="#c7c6cc" fontSize="13" fontFamily="JetBrains Mono">
             {month}
@@ -2098,7 +2144,7 @@ function MonthlyChart({
           <line key={tick} x1={CHART.left} x2={CHART.width - CHART.right} y1={chartY(tick)} y2={chartY(tick)} stroke="rgba(255,255,255,0.07)" />
         ))}
         <path
-          d={`${smoothPath(selectedPoints)} L ${CHART.width - CHART.right} ${CHART.height - CHART.bottom} L ${CHART.left} ${CHART.height - CHART.bottom} Z`}
+          d={areaPath(selectedPoints)}
           fill="url(#monthlyForecastArea)"
         />
         {orderedSeries.map((item) => (
@@ -2130,7 +2176,7 @@ function MonthlyChart({
           />
         ))}
         <line x1={tooltipX} x2={tooltipX} y1={CHART.top} y2={CHART.height - CHART.bottom} stroke={selectedSeries.color} strokeDasharray="4 5" opacity="0.55" />
-        <circle cx={tooltipX} cy={tooltipY} r="6" fill={selectedSeries.color} />
+        {tooltipY != null && <><circle cx={tooltipX} cy={tooltipY} r="6" fill={selectedSeries.color} />
         <foreignObject x={clamp(tooltipX + 12, CHART.left, CHART.width - 170)} y={clamp(tooltipY - 62, 20, CHART.height - 130)} width="150" height="96">
           <div
             className="rounded-lg bg-[#1a1c1c]/80 p-3 backdrop-blur"
@@ -2143,7 +2189,7 @@ function MonthlyChart({
             <p className="mt-1 font-serif text-xl font-semibold text-starlight">{selectedSeries.label}</p>
             <p className="font-serif text-2xl text-starlight">{formatScore(scoreFor(selectedDay, selectedSeries.key))}</p>
           </div>
-        </foreignObject>
+        </foreignObject></>}
         {dailyData.map((day, index) => {
           const dayNumber = Number(String(day.date || "").slice(8, 10));
           const shouldShow = index === 0 || dayNumber % 5 === 0;
@@ -2191,6 +2237,21 @@ function PeakMeter({ label, value, color }) {
   );
 }
 
+function MoneyPeak({forecast, month}) {
+  const year = forecastYear(forecast);
+  const key = month == null ? year : `${year}-${String(month+1).padStart(2,"0")}`;
+  const valid = forecast.money_months?.some(m=>m.date.startsWith(String(key)) && m.valid>0);
+  const peak = valid ? forecast.money_peaks?.[key]?.[4] : null;
+  return <section className="my-4 space-y-2 text-sm leading-7 text-starlight">
+    <h3 className="font-bold text-gold">総合金運のピーク（0〜100）</h3>
+    {!peak ? "—" : !peak.dates.length ? "突出したピークなし" : <>
+      <p>{peak.dates.map(d=>d.slice(0,month==null?7:10)).join("、")}　{measure(peak.value)}</p>
+      <p>代表日 {peak.representative}</p><MoneyReasons reasons={peak.reasons}/>
+    </>}
+    <a className="underline" href={link}>お金の詳細・4つの力へ →</a>
+  </section>;
+}
+
 function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth }) {
   const periodByCategory = useMemo(
     () => monthlyPeakPeriodsForMonth(forecast, activeYear, selectedMonth),
@@ -2204,7 +2265,8 @@ function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth }) {
         <span className="font-mono text-[10px] font-bold text-mist sm:text-xs">{MONTH_LABELS[selectedMonth]}</span>
       </div>
       <div className="divide-y divide-white/10">
-        {MONTHLY_PEAK_CATEGORIES.map(({ key, label, Icon, color }) => {
+        {forecast?.money_version && <MoneyPeak forecast={forecast} month={selectedMonth}/>}
+        {MONTHLY_PEAK_CATEGORIES.filter(c => !forecast?.money_version || c.key!=="money").map(({ key, label, Icon, color }) => {
           const period = periodByCategory[key]?.[0] || null;
           const factors = Array.isArray(period?.factors) ? period.factors.slice(0, 4) : [];
           const startDate = peakPeriodDate(period?.start_date || period?.startDate);
@@ -2260,12 +2322,12 @@ function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth }) {
   );
 }
 
-function MonthlyScoreMatrix({ dailyData, selectedSeriesKey, selectedDayIndex }) {
+function MonthlyScoreMatrix({ v2, dailyData, selectedSeriesKey, selectedDayIndex }) {
   return (
     <GlassPanel className="border-gold/25 p-3 sm:p-8">
       <h2 className="font-serif text-xl font-semibold text-gold sm:text-3xl">Monthly Score Matrix</h2>
       <div className="mt-4 overflow-x-auto sm:mt-6">
-        <table className="w-full min-w-[980px] table-fixed border-collapse font-mono text-[10px] sm:text-sm">
+        <table className="w-full min-w-[1780px] table-fixed border-collapse font-mono text-sm">
           <thead>
             <tr className="border-b border-white/15 text-[10px] uppercase tracking-[0.08em] text-mist sm:text-xs sm:tracking-[0.12em]">
               <th className="w-[130px] py-3 pr-4 text-left">Sector</th>
@@ -2279,7 +2341,7 @@ function MonthlyScoreMatrix({ dailyData, selectedSeriesKey, selectedDayIndex }) 
             </tr>
           </thead>
           <tbody>
-            {SCORE_KEYS.map((item) => (
+            {(v2 ? MATRIX_KEYS : SCORE_KEYS).map((item) => (
               <tr key={item.key} className="border-b border-white/10 last:border-0">
                 <th className="py-4 pr-4 text-left font-sans text-sm text-starlight sm:text-base">{item.label}</th>
                 {dailyData.map((day, index) => {
@@ -2308,24 +2370,24 @@ function MonthlyScoreMatrix({ dailyData, selectedSeriesKey, selectedDayIndex }) 
   );
 }
 
-function AnnualScoreMatrix({ data, selectedSeriesKey, selectedMonthIndex }) {
+function AnnualScoreMatrix({ v2, data, selectedSeriesKey, selectedMonthIndex }) {
   return (
     <GlassPanel className="border-gold/25 p-3 sm:p-8">
       <h2 className="font-serif text-xl font-semibold text-gold sm:text-3xl">Annual Forecast Matrix</h2>
-      <div className="mt-4 overflow-hidden sm:mt-6 sm:overflow-x-auto">
-        <table className="w-full table-fixed border-collapse font-mono text-[7px] sm:min-w-[860px] sm:text-sm">
+      <div className="mt-4 overflow-x-auto sm:mt-6">
+        <table className="w-full min-w-[800px] table-fixed border-collapse font-mono text-sm">
           <thead>
-            <tr className="border-b border-white/15 text-[7px] uppercase tracking-[0.04em] text-mist sm:text-xs sm:tracking-[0.12em]">
-              <th className="w-[58px] py-2 pr-1 text-left sm:w-[150px] sm:py-3 sm:pr-5">Sector</th>
-              {MONTH_LABELS.map((month) => (
-                <th key={month} className="px-0.5 py-2 text-center sm:px-3 sm:py-3 sm:text-right">{month}</th>
+            <tr className="border-b border-white/15 text-xs uppercase tracking-[0.04em] text-mist sm:text-xs sm:tracking-[0.12em]">
+              <th className="w-[96px] py-2 pr-1 text-left sm:w-[114px] sm:py-3 sm:pr-5">Sector</th>
+              {MONTH_LABELS.map((month,i) => (
+                <th key={month} className="px-0.5 py-2 text-center sm:px-3 sm:py-3 sm:text-right">{month}{data[i]?.coverage && <small className="block">{data[i].coverage.valid}/{data[i].coverage.count}日</small>}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {SCORE_KEYS.map((item) => (
+            {(v2 ? MATRIX_KEYS : SCORE_KEYS).map((item) => (
               <tr key={item.key} className="border-b border-white/10 last:border-0">
-                <th className="py-2 pr-1 text-left font-sans text-[8px] leading-3 text-starlight sm:py-5 sm:pr-5 sm:text-base sm:leading-normal">{item.label}</th>
+                <th className="py-2 pr-1 text-left font-sans text-xs leading-4 text-starlight sm:py-5 sm:pr-5 sm:text-base sm:leading-normal">{item.label}</th>
                 {data.map((day, index) => {
                   const score = scoreFor(day, item.key);
                   const isSelectedCell = item.key === selectedSeriesKey && index === selectedMonthIndex;
@@ -2338,7 +2400,7 @@ function AnnualScoreMatrix({ data, selectedSeriesKey, selectedMonthIndex }) {
                         className={cx(
                           "inline-flex h-6 w-full items-center justify-center rounded-md px-0.5 transition sm:h-10 sm:justify-end sm:rounded-lg sm:px-2",
                           score >= 0 ? "text-gold" : "text-outline",
-                          isSelectedCell && "border border-[#8b7cf6]/70 bg-[#4f3d71]/38 text-[8px] font-black text-[#ebdcff] shadow-[0_0_14px_rgba(139,124,246,0.28)] sm:text-base sm:shadow-[0_0_24px_rgba(139,124,246,0.34)]"
+                          isSelectedCell && "border border-[#8b7cf6]/70 bg-[#4f3d71]/38 text-sm font-black text-[#ebdcff] shadow-[0_0_14px_rgba(139,124,246,0.28)] sm:text-base sm:shadow-[0_0_24px_rgba(139,124,246,0.34)]"
                         )}
                       >
                         {formatScore(score)}
@@ -2502,7 +2564,7 @@ function Matrix({
         {activeAnalysisMode === "lesson" ? (
           <MonthlyArticleList items={marsThemeItems.length ? marsThemeItems : fallbackItems} />
         ) : null}
-        {["general", "love", "work", "money"].includes(activeAnalysisMode) ? (
+        {forecast?.money_version && activeAnalysisMode==="money" ? <MoneyPeak forecast={forecast} month={selectedMonth}/> : ["general", "love", "work", "money"].includes(activeAnalysisMode) ? (
           <TransitAspectList
             items={monthlyCategoryAspectItems[activeAnalysisMode] || []}
             openKeys={openMonthlyAspectKeys}
@@ -2533,7 +2595,7 @@ function Matrix({
         activeYear={activeYear}
         selectedMonth={selectedMonth}
       />
-      <MonthlyScoreMatrix dailyData={dailyData} selectedSeriesKey={selectedSeriesKey} selectedDayIndex={safeSelectedDayIndex} />
+      <MonthlyScoreMatrix v2={!!forecast?.money_version} dailyData={dailyData} selectedSeriesKey={selectedSeriesKey} selectedDayIndex={safeSelectedDayIndex} />
       <MonthlyPeakDetailTable
         forecast={forecast}
         activeYear={activeYear}
@@ -2646,7 +2708,7 @@ function FooterStats({ stats }) {
     {
       label: "Annual Peak",
       value: MONTH_LABELS[monthIndex(stats.peak?.date)],
-      description: "年間スコアが最も高く出る月。行動量を増やしやすいピーク時期です。",
+      description: "総合運が最も高い月。行動量を増やしやすいピーク時期です。",
       icon: <Sparkles size={30} />,
     },
     {
@@ -2773,11 +2835,27 @@ function PremiumAccessDialog({ open, onClose }) {
   );
 }
 
-function ForecastDetailPage({ onHoroscope }) {
+function matchingForecast(a,b) {
+  return a?.money_version === VERSION && b?.money_version === VERSION &&
+    a.money_master === b.money_master && a.master_version === b.master_version &&
+    a.money_status === b.money_status && a.money_months?.[0]?.date === b.money_months?.[0]?.date;
+}
+
+function ForecastDetailPage({ onHoroscope, answer, choose, reset }) {
   const { session } = useAccess();
   const CAN_ACCESS_PREMIUM = featurePolicy(session).stellarForecast;
+  const v2 = Boolean(session.money_version);
+  const withConfirmation = form => v2 ? { ...form, money_version: VERSION, time_confirmed:answer===true, profile_revision:profileRevision() } : form;
+  async function loadYear(form, year, options) {
+    try {
+      return await requestYearlyForecast(withConfirmation(form),year,options);
+    } catch (error) {
+      if ([401,403,409,503].includes(error.status) || error.message===reloadMessage) reset(error);
+      throw error;
+    }
+  }
   const forceRefresh = shouldForceRefresh();
-  const [forecast, setForecast] = useState(() => (CAN_ACCESS_PREMIUM ? getForecast() : null));
+  const [forecast, setForecast] = useState(() => (CAN_ACCESS_PREMIUM && !v2 ? getForecast() : null));
   const [readingPayload, setReadingPayload] = useState(() => getStoredReadingResult({ allowStale: true }) || {});
   const [readingStorageHydrated, setReadingStorageHydrated] = useState(forceRefresh);
   const activeYear = forecastYear(forecast);
@@ -2811,7 +2889,7 @@ function ForecastDetailPage({ onHoroscope }) {
         const indexedForecast = payload?.yearly_forecast || payload?.yearlyForecast || null;
         if (active && payload) {
           setReadingPayload(payload);
-          if (indexedForecast && CAN_ACCESS_PREMIUM) {
+          if (!v2 && indexedForecast && CAN_ACCESS_PREMIUM) {
             setForecast(indexedForecast);
           }
         }
@@ -2852,7 +2930,7 @@ function ForecastDetailPage({ onHoroscope }) {
       ? postJson("/api/readings/deferred", formPayload)
       : Promise.resolve(null);
     const forecastRequest = needsInitialForecast
-      ? requestYearlyForecast(formPayload, activeYear)
+      ? loadYear(formPayload, activeYear)
       : Promise.resolve(null);
 
     Promise.allSettled([widgetRequest, forecastRequest])
@@ -2935,7 +3013,7 @@ function ForecastDetailPage({ onHoroscope }) {
     setCalculatingYear(true);
     setYearCalculationError("");
     reloadCsvMasters()
-      .then(() => requestYearlyForecast(formPayload, activeYear, { retryTransient: true }))
+      .then(() => loadYear(formPayload, activeYear, { retryTransient: true }))
       .then(async (nextForecast) => {
         if (!active) return;
         const selectedYearForecast = forecastWithSelectedYear(nextForecast, activeYear);
@@ -2980,7 +3058,13 @@ function ForecastDetailPage({ onHoroscope }) {
     }
     setActiveUnifiedView(view);
   }, []);
+  const forecastRef = React.useRef(null);
+  const identity = [activeYear,forecast?.master_version,forecast?.money_master,forecast?.money_status].join(":");
+  forecastRef.current = identity;
   const requestForecastDetail = React.useCallback(async (scope, options = {}) => {
+    const requestIdentity = forecastRef.current;
+    const source = forecast;
+    if (v2 && !source) return;
     if (!CAN_ACCESS_PREMIUM) {
       setPremiumPromptOpen(true);
       return;
@@ -3003,9 +3087,13 @@ function ForecastDetailPage({ onHoroscope }) {
     setForecastDetailLoadingKeys((current) => new Set([...current, detailKey]));
     setForecastDetailError("");
     try {
-      const detail = await postJson(`/api/yearly-forecast/detail?${params.toString()}`, formPayload);
+      const detail = await postJson(`/api/yearly-forecast/detail?${params.toString()}`, withConfirmation(formPayload));
+      if (forecastRef.current !== requestIdentity) return;
+      if (v2 && !matchingForecast(source,detail)) { reset(); return; }
       setForecast((current) => mergeYearlyForecastDetail(current, detail));
     } catch (error) {
+      if (forecastRef.current !== requestIdentity) return;
+      if ([401,403,409,503].includes(error.status)) { reset(error); return; }
       setForecastDetailError(readableErrorMessage(error, "年間予測の詳細取得に失敗しました。"));
     } finally {
       forecastDetailRequestsRef.current.delete(detailKey);
@@ -3015,7 +3103,7 @@ function ForecastDetailPage({ onHoroscope }) {
         return next;
       });
     }
-  }, [activeYear]);
+  }, [activeYear, identity]);
   const requestForecastDayDetail = React.useCallback((value) => {
     requestForecastDetail("day", { date: value });
   }, [requestForecastDetail]);
@@ -3107,7 +3195,7 @@ function ForecastDetailPage({ onHoroscope }) {
       meta: storedPayload.meta || sourceDashboard.meta || {},
       chart_data: storedPayload.chart_data || storedPayload.chartData || sourceDashboard.chart_data || {},
       yearly_forecast: CAN_ACCESS_PREMIUM
-        ? (forecast || storedPayload.yearly_forecast || storedPayload.yearlyForecast || sourceDashboard.yearly_forecast || null)
+        ? (forecast || (!v2 && (storedPayload.yearly_forecast || storedPayload.yearlyForecast || sourceDashboard.yearly_forecast)) || null)
         : null,
       monthly_overview_loading: !readingStorageHydrated || (
         (needsInitialForecast || dailyMonthlyOverviewPending)
@@ -3161,7 +3249,7 @@ function ForecastDetailPage({ onHoroscope }) {
       const nextReading = await postJsonWithTransientRetry("/api/paid-reading?defer_widgets=true", formPayload).catch((error) => {
         throw new Error(`ホロスコープの再計算に失敗しました: ${readableErrorMessage(error, "API通信に失敗しました")}`);
       });
-      const nextForecastPayload = await requestYearlyForecast(formPayload, activeYear, { retryTransient: true }).catch((error) => {
+      const nextForecastPayload = await loadYear(formPayload, activeYear, { retryTransient: true }).catch((error) => {
         throw new Error(`年次予測の再計算に失敗しました: ${readableErrorMessage(error, "API通信に失敗しました")}`);
       });
       const selectedYearForecast = forecastWithSelectedYear(nextForecastPayload, activeYear);
@@ -3225,7 +3313,7 @@ function ForecastDetailPage({ onHoroscope }) {
     setTargetYear(String(normalizedYear));
     setYearCalculationError("");
     try {
-      const nextForecast = await requestYearlyForecast(formPayload, normalizedYear, { retryTransient: true });
+      const nextForecast = await loadYear(formPayload, normalizedYear, { retryTransient: true });
       const selectedYearForecast = forecastWithSelectedYear(nextForecast, normalizedYear);
       setForecast(selectedYearForecast);
       setSelectedMonthIndex(realtimeMonthIndex(monthlyData(selectedYearForecast)));
@@ -3261,6 +3349,8 @@ function ForecastDetailPage({ onHoroscope }) {
         onPremiumRequired={() => setPremiumPromptOpen(true)}
       />
       <main className="mx-auto grid max-w-none gap-3 px-0.5 pb-4 pt-[56px] sm:gap-6 sm:px-4 sm:pb-10 sm:pt-36 lg:px-6 lg:pb-20 lg:pt-[136px]">
+        {v2 && <TimeGate normal answer={answer} choose={choose}/>}
+        {v2 && forecast?.money_status==="profile_mismatch" && <p>{reloadMessage}</p>}
         {yearCalculationError ? (
           <div className="rounded-2xl border border-[#ffb4ab]/30 bg-[#3a1d1d]/45 px-4 py-3 text-xs leading-6 text-[#ffb4ab] sm:text-sm">
             {yearCalculationError}
@@ -3348,4 +3438,18 @@ function ForecastDetailPage({ onHoroscope }) {
   );
 }
 
-export default ForecastDetailPage;
+export default function PaidForecast(props) {
+  const [answer,choose] = useState(null);
+  const [generation,bump] = useState(0);
+  const [message,stop] = useState("");
+  const scope = String(answer)+generation;
+  const mounted = React.useRef(scope);
+  mounted.current = scope;
+  function reset(error) {
+    if (mounted.current !== scope) return;
+    if (error || generation) stop(error?.message || reloadMessage);
+    else bump(1);
+  }
+  if (message) return <p role="alert" className="p-8">{message}</p>;
+  return <ForecastDetailPage {...props} answer={answer} choose={choose} reset={reset} key={scope}/>;
+}

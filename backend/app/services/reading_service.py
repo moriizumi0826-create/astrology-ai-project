@@ -1718,9 +1718,8 @@ def _build_aspect_genre_score_impact_lookup(
     }
 
 
-def _build_aspect_genre_dual_score_lookup(
-    rows: list[dict[str, Any]],
-) -> dict[tuple[str, str, int, int], dict[str, dict[str, float | None]]]:
+def aspect_score_rows(rows):
+    """Keep raw cells available to distinguish '-' from a missing value."""
     representative_rows: dict[tuple[str, str, int, int], dict[str, Any]] = {}
     representative_ranks: dict[tuple[str, str, int, int], tuple[int, int, int, int]] = {}
     for row in rows:
@@ -1739,6 +1738,13 @@ def _build_aspect_genre_dual_score_lookup(
             representative_rows[key] = row
             representative_ranks[key] = rank
 
+    return representative_rows
+
+
+def _build_aspect_genre_dual_score_lookup(
+    rows: list[dict[str, Any]],
+) -> dict[tuple[str, str, int, int], dict[str, dict[str, float | None]]]:
+    representative_rows = aspect_score_rows(rows)
     return {
         key: {
             genre: {

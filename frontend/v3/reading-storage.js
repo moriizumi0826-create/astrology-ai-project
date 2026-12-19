@@ -12,7 +12,7 @@ export function storageOwner() { return accountOwner; }
 
 export function configureStorage(session) {
   const owner = encodeURIComponent(session?.user_id || "anonymous");
-  const next = `${owner}:${session?.state || "anonymous"}`;
+  const next = `${owner}:${session?.state || "anonymous"}:${session?.money_version || ""}`;
   if (accountOwner !== owner) memoryForm = null;
   accountOwner = owner;
   privateMember = String(session?.user_id || "").startsWith("supabase:");
@@ -44,6 +44,8 @@ export function getStoredReadingResult({ allowStale = false } = {}) {
 }
 export async function getStoredReadingResultAsync(options) { return getStoredReadingResult(options); }
 export async function storeReadingResult(payload) {
+  // Confirmed yearly data belongs only to the mounted forecast, never to a later visit.
+  if (payload?.yearly_forecast?.money_version) payload = { ...payload, yearly_forecast:null, yearlyForecast:null };
   memoryResult = payload;
   if (privateMember) return;
   // Paid results stay in memory only; durable cache contains the free allow-list.

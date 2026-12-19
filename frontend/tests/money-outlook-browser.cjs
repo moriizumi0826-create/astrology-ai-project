@@ -1,0 +1,175 @@
+// Run only against the loopback Vite + backend.tests.outlook_fixture pair.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { mkdirSync } = require("node:fs");
+const path = require("node:path");
+const origin = "http://127.0.0.1:15193";
+const direct = origin + "/index.html#money-forecast";
+const screens = path.resolve(__dirname,"../../docs/money-outlook");
+async function setup(t,width,role="invite") {
+  const b = await chromium.launch({channel:"chrome",args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]});
+  t.after(()=>b.close());
+  const p=await b.newPage({viewport:{width,height:844},isMobile:width<600,hasTouch:width<600,timezoneId:"America/Los_Angeles"});
+  p.setDefaultTimeout(20000);
+  const failures=[],calls=[];
+  p.on("pageerror",err=>failures.push(err.message));
+  p.on("request",r=>{ if(r.url().includes("/api/")) calls.push(new URL(r.url()).pathname); });
+  await p.setExtraHTTPHeaders({"x-fixture":role});
+  await p.route("**/*",r=>r.request().url().startsWith(origin+"/")?r.continue():r.abort());
+  const shot=async (name,selector)=>{
+    assert.deepEqual(failures,[]);
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"viewport overflow");
+    if(process.env.OUTLOOK_SCREENS==="1") {
+      mkdirSync(screens,{recursive:true});
+      await p.locator(selector).screenshot({path:path.join(screens,`${name}-${width}.jpg`),quality:85,animations:"disabled"});
+    }
+  };
+  return {p,shot,calls,failures};
+}
+
+for(const width of [1280,390,320]) test("outlook navigation "+width,async t=>{
+  const {p,shot,calls,failures}=await setup(t,width);
+  await p.goto(origin+"/money.html");
+  await p.click("#unknown");
+  assert.equal(await p.locator(".free-outlook").count(),0);
+  assert.equal(calls.length,0);
+  await p.click("#back");
+  await p.fill("#day","1990-06-15"); await p.fill("#clock","12:00");
+  const scored=p.waitForResponse(r=>r.url().endsWith("/money/score"));
+  await p.click("#submit");
+  const free=(await (await scored).json()).outlook;
+  await p.locator(".free-outlook output").waitFor();
+  assert.equal(calls.length,1);
+  await p.locator(".free-outlook input").press("ArrowRight");
+  assert((await p.locator(".free-outlook output").textContent()).includes(free.daily[1].date));
+  await shot("free",".free-outlook");
+  assert.equal(await p.evaluate(()=>Object.keys(localStorage).length+Object.keys(sessionStorage).length),0);
+  await p.click(".free-outlook a");
+  await p.waitForURL(direct);
+  const btn=name=>p.getByRole("button",{name,exact:true});
+  await btn("不明・仮入力").click();
+  assert.equal(await p.locator(".mo-sample").count(),1);
+  assert(!calls.some(c=>c.includes("yearly")||c.includes("paid-reading")||c.endsWith("/forecast")));
+  const monthly=p.waitForResponse(r=>r.url().endsWith("/money/forecast"));
+  await btn("はい").press("Enter");
+  const reply=await monthly;
+  assert.equal(reply.status(),200);
+  const month=await reply.json();
+  assert.equal(month.rows.find(row=>row.date===free.start)?.overall,free.daily[0].overall);
+  assert.deepEqual(Object.keys(reply.request().postDataJSON()).sort(),["date","money_version","profile_revision","time_confirmed","view"]);
+  await p.locator(".mo-table").waitFor();
+  await shot("month",".mo-page");
+  await btn("稼ぎ力").press("Space"); await btn("運用力").click(); await btn("キープ力").click();
+  assert(await btn("恵まれ度").isDisabled());
+  await btn("稼ぎ力").click();
+  await btn("年間").click(); await p.locator(".mo-table").waitFor();
+  assert.equal(await p.locator(".mo-table tbody tr").count(),12);
+  await shot("annual",".mo-page");
+  await p.locator(".mo-table tbody tr").nth(5).getByRole("button").last().press("Enter");
+  await p.getByRole("button",{name:/の月間を見る/}).click();
+  await p.locator(".mo-table").waitFor();
+  assert((await p.locator(".mo-nav strong").textContent()).endsWith("-06"));
+  assert((await p.locator(".mo-table button[aria-pressed=true]").getAttribute("aria-label")).includes("恵まれ度"));
+  await p.getByRole("button",{name:/の日別を見る/}).click();
+  await p.locator(".mo-bar").first().waitFor();
+  assert((await p.locator(".mo-bar[aria-pressed=true]").innerText()).includes("恵まれ度"));
+  await p.locator(".mo-bar").first().click();
+  assert((await p.locator(".mo-bar[aria-pressed=true]").innerText()).includes("稼ぎ力"));
+  await shot("day",".mo-page");
+  await p.goBack(); await p.locator("#intro").waitFor();
+  assert.equal(await p.inputValue("#day"),"");
+  assert.equal(await p.locator(".free-outlook").count(),0);
+  await p.goForward(); await p.locator(".mo-sample").waitFor();
+  assert.deepEqual(failures,[]);
+});
+
+test("direct link, entitlement, provisional time and expiry",async t=>{
+  const {p,calls,failures}=await setup(t,390,"anonymous");
+  for(const [role,profile,selector] of [
+    ["anonymous","",'.mo-card a[href="/login.html#signup"]'],["none","",'.mo-card a[href="/billing.html"]'],
+    ["unavailable","",".mo-page [role=status]"],["owner","missing",".mo-sample"],["owner","unknown",".mo-sample"]
+  ]){
+    await p.setExtraHTTPHeaders({"x-fixture":role,"x-profile":profile});
+    await p.goto(direct); await p.reload(); await p.locator(selector).waitFor();
+    assert.equal(await p.locator(".mo-gate button").count(),0);
+  }
+  assert(!calls.some(c=>c.includes("yearly")||c.endsWith("/forecast")));
+  await p.setExtraHTTPHeaders({"x-fixture":"owner"});
+  await p.reload(); await p.getByText("はい",{exact:true}).click();
+  await p.locator(".mo-table").waitFor();
+  await p.setExtraHTTPHeaders({"x-fixture":"owner","x-profile":"updated"});
+  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await p.locator(".mo-sample").waitFor();
+  assert.equal(await p.locator(".mo-table").count(),0);
+  await p.getByText("はい",{exact:true}).click();
+  await p.locator(".mo-table").waitFor();
+  await p.setExtraHTTPHeaders({"x-fixture":"expired"});
+  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await p.locator('.mo-card a[href="/billing.html"]').waitFor();
+  assert.equal(await p.locator(".mo-table").count(),0);
+  assert.deepEqual(failures,[]);
+});
+
+test("regular graph blank to confirmed, day and annual, hash route, 409",async t=>{
+  const {p,failures,calls}=await setup(t,1280);
+  p.setDefaultTimeout(60000);
+  const yearly=()=>p.waitForResponse(r=>r.url().includes("yearly-forecast?year="));
+  const first=yearly();
+  await p.goto(origin+"/index.html#forecast");
+  const blank=await (await first).json();
+  assert.equal(blank.money_status,"confirmation_required");
+  assert(blank.yearly_data.every(d=>d.scores.money===null && d.scores.total===null));
+  await p.getByRole("button",{name:"年間",exact:true}).first().click();
+  await p.getByText("Annual Forecast Matrix",{exact:true}).waitFor();
+  const blanks=p.locator("table tr").filter({hasText:"お金"}).last().locator("td");
+  assert.deepEqual(await blanks.allTextContents(),Array(12).fill("—"));
+  const summary=yearly();
+  await p.getByText("はい",{exact:true}).click();
+  const data=await (await summary).json();
+  assert.equal(data.money_status,"ok");
+  await p.getByRole("button",{name:"年間",exact:true}).first().click();
+  await p.getByText("Annual Forecast Matrix",{exact:true}).waitFor();
+  const money=p.locator("table tr").filter({hasText:"お金"}).last();
+  const format=n=>n===0?"±0":n>0?"+"+n:String(n);
+  await p.waitForFunction(()=>document.body.innerText.includes("総合運が最も高い月"));
+  assert.deepEqual(await money.locator("td").allTextContents(),data.money_months.map(r=>format(r.scores.money)));
+  await p.locator('.mo-gate a[href$="#money-forecast"]').click();
+  await p.locator(".mo-sample").waitFor();
+  const before=calls.filter(c=>c.endsWith("/forecast")).length;
+  await p.route("**/api/v3/money/forecast",r=>r.fulfill({status:409,json:{detail:"予報が更新されました。ページを再読み込みしてください。"}}));
+  await p.getByText("はい",{exact:true}).click();
+  await p.getByText(/予報が更新されました/).waitFor();
+  assert.equal(calls.filter(c=>c.endsWith("/forecast")).length,before+1);
+  assert.equal(await p.locator(".mo-table").count(),0);
+  assert.deepEqual(failures,[]);
+});
+
+test("yearly 409 never renders zeros or retries silently",async t=>{
+  const {p,calls,failures}=await setup(t,390);
+  await p.route("**/api/v3/yearly-forecast?*",r=>r.fulfill({status:409,json:{detail:"予報が更新されました。ページを再読み込みしてください。"}}));
+  await p.goto(origin+"/index.html#forecast");
+  await p.getByText(/予報が更新されました/).waitFor();
+  assert.equal(calls.filter(c=>c.endsWith("/yearly-forecast")).length,1);
+  assert.equal(await p.locator("table,.mo-peak").count(),0);
+  assert.deepEqual(failures,[]);
+});
+
+test("all missing shows gaps and no neutral or peak claim",async t=>{
+  const {p,failures}=await setup(t,320);
+  await p.route("**/api/v3/money/forecast",async r=>{
+    const response=await r.fetch();
+    const data=await response.json();
+    for (const row of data.rows) Object.assign(row,{axes:Array(4).fill(null),overall:null,money:null,reasons:Array(5).fill([])});
+    data.money_peaks=Array(5).fill({dates:[],value:null});
+    await r.fulfill({response,json:data});
+  });
+  await p.goto(direct);
+  await p.getByText("はい",{exact:true}).click();
+  await p.locator(".mo-table").waitFor();
+  assert((await p.locator(".mo-card h2").first().textContent()).includes("総合金運 —"));
+  assert.equal(await p.locator(".mo-plot circle").count(),0);
+  assert.equal(await p.locator(".mo-peak").count(),2);
+  assert((await p.locator(".mo-peak").allTextContents()).every(t=>t.endsWith("—")));
+  assert.deepEqual(failures,[]);
+});

@@ -862,6 +862,7 @@ def _build_day_forecast(
     natal_points: list[dict[str, Any]],
     house_cusps: list[float],
     natal_sun_sign: str,
+    exclude_money: bool = False,
 ) -> dict[str, Any]:
     events: list[dict[str, Any]] = []
     peak_events: list[dict[str, Any]] = []
@@ -1060,8 +1061,10 @@ def _build_day_forecast(
                 orb=orb,
             ))
 
-    monthly_peak = monthly_peak_service.aggregate_daily_peak_categories(peak_events)
+    monthly_peak = monthly_peak_service.aggregate_daily_peak_categories(peak_events, exclude_money=exclude_money)
     scores = monthly_peak_service.calculate_daily_graph_scores(monthly_peak)
+    if exclude_money:
+        scores.update(money=None, total=None)
 
     def transit_aspects_for(planet: str) -> list[dict[str, Any]]:
         return [
@@ -1144,14 +1147,18 @@ def build_yearly_summary(yearly_data: list[dict[str, Any]]) -> str:
     averages: dict[str, dict[str, float]] = {}
     for label, days in halves.items():
         averages[label] = {
-            key: sum(day["scores"][key] for day in days) / len(days)
+            key: sum(valid) / len(valid)
             for key in ("total", "work", "love", "money")
+            if (valid := [d["scores"][key] for d in days if d["scores"].get(key) is not None])
         }
 
-    trend_key = max(("work", "love", "money", "total"), key=lambda key: averages["second"][key] - averages["first"][key])
+    keys = [k for k in ("work", "love", "money", "total") if all(k in a for a in averages.values())]
+    if not keys:
+        return YEARLY_TEXT_PLACEHOLDER
+    trend_key = max(keys, key=lambda key: averages["second"][key] - averages["first"][key])
     trend_labels = {"work": "仕事運", "love": "恋愛運", "money": "金運", "total": "総合運"}
     direction = "上昇します" if averages["second"][trend_key] >= averages["first"][trend_key] else "調整期に入ります"
-    return f"2026年は後半に向けて{trend_labels[trend_key]}が{direction}"
+    return f"{yearly_data[0]['date'][:4]}年は後半に向けて{trend_labels[trend_key]}が{direction}"
 
 
 def build_annual_transit_house_transitions(
@@ -1928,6 +1935,7 @@ def build_monthly_overviews(
 def _generate_yearly_forecast_uncached(
     birth_input: BirthInput,
     year: int = FORECAST_YEAR,
+    exclude_money: bool = False,
 ) -> dict[str, Any]:
     start = date(year, 1, 1)
     end = date(year, 12, 31)
@@ -1939,14 +1947,14 @@ def _generate_yearly_forecast_uncached(
     annual_mars_aspects: list[dict[str, Any]] = []
     current = start
     while current <= end:
-        day_forecast = _build_day_forecast(current, birth_input, natal_points, house_cusps, natal_sun_sign)
+        day_forecast = _build_day_forecast(current, birth_input, natal_points, house_cusps, natal_sun_sign, exclude_money)
         annual_jupiter_aspects.extend(day_forecast.get("jupiter_aspects", []))
         annual_saturn_aspects.extend(day_forecast.get("saturn_aspects", []))
         annual_sun_aspects.extend(day_forecast.get("sun_aspects", []))
         annual_mars_aspects.extend(day_forecast.get("mars_aspects", []))
         yearly_data.append(day_forecast)
         current += timedelta(days=1)
-    monthly_peak_periods = monthly_peak_service.build_monthly_peak_periods(yearly_data)
+    monthly_peak_periods = monthly_peak_service.build_monthly_peak_periods(yearly_data, exclude_money=exclude_money)
     annual_themes = build_annual_themes(
         year=year,
         birth_input=birth_input,
@@ -2014,7 +2022,7 @@ def _generate_yearly_forecast_uncached(
         natal_sun_sign=natal_sun_sign,
     )
 
-    yearly_summary = build_yearly_summary(yearly_data)
+    yearly_summary = "" if exclude_money else build_yearly_summary(yearly_data)
     # These fields are required while assembling scores and period summaries,
     # but the frontend uses their compact top-level replacements.  Keeping
     # them on all 365 days makes the response tens of megabytes larger.
@@ -2073,6 +2081,7 @@ def _cached_yearly_forecast(
     _reading_master_signature: tuple[tuple[str, int | None, int | None], ...],
     _yearly_master_signature: tuple[tuple[str, int | None, int | None], ...],
     display_timezone_name: str | None = None,
+    exclude_money: bool = False,
 ) -> dict[str, Any]:
     return _generate_yearly_forecast_uncached(
         BirthInput(
@@ -2086,24 +2095,26 @@ def _cached_yearly_forecast(
             timezone_offset=timezone_offset,
             display_timezone_name=display_timezone_name,
         ),
-        year,
+        year, exclude_money,
     )
 
 
 def generate_yearly_forecast(
     birth_input: BirthInput,
     year: int = FORECAST_YEAR,
+    *, exclude_money: bool = False,
 ) -> dict[str, Any]:
     # lru_cache does not coalesce concurrent misses. Keep the lock outside
     # the cache lookup so waiting requests reuse the completed result.
     from backend.app.services.display_time import display_scope
     with display_scope(birth_input.display_timezone_name), _YEARLY_CALCULATION_LOCK:
-        return _generate_yearly_forecast_serialized(birth_input, year)
+        return _generate_yearly_forecast_serialized(birth_input, year, exclude_money)
 
 
 def _generate_yearly_forecast_serialized(
     birth_input: BirthInput,
     year: int,
+    exclude_money: bool = False,
 ) -> dict[str, Any]:
     reading_reloaded = reading_service.reload_master_dataframes_if_changed()
     yearly_reloaded = reload_yearly_master_caches_if_changed()
@@ -2125,10 +2136,12 @@ def _generate_yearly_forecast_serialized(
         reading_service._MASTER_CSV_SIGNATURE,
         _YEARLY_CSV_SIGNATURE,
         birth_input.display_timezone_name,
+        exclude_money,
     )
 
 
 YEARLY_FORECAST_SUMMARY_KEYS = (
+    "money_version", "money_master", "money_status", "money_months", "money_peaks",
     "summary",
     "monthly_overview_schema",
     "yearly_overview_schema",

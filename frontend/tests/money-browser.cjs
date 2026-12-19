@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 
 for (const width of [1280, 390, 320]) {
   test(`money diagnosis · ${width}px`, async t => {
-    const browser = await chromium.launch({channel:"chrome",headless:true});
+    const browser = await chromium.launch({channel:"chrome",headless:true,args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]});
     t.after(()=>browser.close());
     const p = await browser.newPage({viewport:{width,height:844},isMobile:width<600,hasTouch:width<600});
     p.setDefaultTimeout(6000);
@@ -19,13 +19,13 @@ for (const width of [1280, 390, 320]) {
       if (u.pathname.startsWith("/api/") && u.search) errors.push("Query");
     });
     await p.route("**/*",r=>new URL(r.request().url()).hostname==="127.0.0.1"?r.continue():r.abort());
-    await p.goto("http://127.0.0.1:5176/money.html");
+    await p.goto(`http://127.0.0.1:${process.env.MONEY_TEST_PORT||5176}/money.html`);
     const click = s=>p.click(s);
     const focus = ()=>p.evaluate(()=>document.activeElement.id);
     const fit = async()=>{
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.match(await p.innerText(".reading-tip"),/カメラの買い替え.*貯蓄力.*突然の故障.*備蓄力/);
-      assert.equal(await p.locator("#series, .examples, #result a").count(),0);
+      assert.equal(await p.locator("#series, .examples, #result a:not([href='/index.html#money-forecast'])").count(),0);
       assert.equal((await p.textContent("#result")).match(/連載|第[1-5]回|架空|比較例|undefined|NaN/)?.[0],undefined);
     };
     const dates = async(day,clock)=>{
@@ -359,7 +359,7 @@ for (const width of [1280, 390, 320]) {
 test("All 47 prefectures use the same representative coordinates as the career form", async t => {
   const {PREFECTURES,prefectureLocation} = await import("../v3/alignment-prefectures.mjs");
   const {EMPTY_BIRTH} = await import("../v3/alignment-session.mjs");
-  const browser = await chromium.launch({channel:"chrome",headless:true});
+  const browser = await chromium.launch({channel:"chrome",headless:true,args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]});
   t.after(()=>browser.close());
   const p = await browser.newPage({viewport:{width:390,height:844},isMobile:true});
   p.setDefaultTimeout(4000);
@@ -373,7 +373,7 @@ test("All 47 prefectures use the same representative coordinates as the career f
     }
     return route.continue();
   });
-  await p.goto("http://127.0.0.1:5176/money.html");
+  await p.goto(`http://127.0.0.1:${process.env.MONEY_TEST_PORT||5176}/money.html`);
   assert.equal(await p.inputValue("#prefecture"),EMPTY_BIRTH.prefecture);
   assert.deepEqual(await p.locator("#prefecture option").allTextContents(),PREFECTURES.map(x=>x.name));
   await p.fill("#day","1991-02-04");

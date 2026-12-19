@@ -13,7 +13,10 @@ from backend.v3.location_search import search_locations
 from backend.v3.rate_limit import check_request_limit
 from backend.v3.deployment import require_allowed_origin
 
+from .money_routes import router as forecast_router
+
 router = APIRouter(prefix="/api/v3")
+router.include_router(forecast_router)
 
 
 @router.get("/retrograde-calendar")
@@ -140,7 +143,5 @@ def playback_charts(payload: TransitChartsRequest, request: Request, access: Acc
 for path, endpoint in [
     ("/paid-reading", legacy.create_reading),
     ("/readings/deferred", legacy.create_deferred_reading_widgets),
-    ("/yearly-forecast", legacy.create_yearly_forecast),
-    ("/yearly-forecast/detail", legacy.create_yearly_forecast_detail),
 ]:
     router.add_api_route(path, endpoint, methods=["POST"], dependencies=[Depends(require_paid_access)])

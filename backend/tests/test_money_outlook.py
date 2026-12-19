@@ -1,0 +1,245 @@
+"""Offline acceptance tests for the V3 money cutover."""
+from datetime import date, timedelta
+from fractions import Fraction as F
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.v3 import money_forecast as m, money_routes as api
+from backend.tests.outlook_fixture import PROFILE, fixture
+
+DAY = date(2026, 12, 19)
+DETAIL = "/api/v3/money/forecast"
+SCORE = "/api/v3/money/score"
+YEAR = "/api/v3/yearly-forecast"
+YES = dict(money_version=m.VERSION, time_confirmed=True, profile_revision=1)
+INPUT = dict(day=PROFILE["birth_date"], clock="12:00", latitude=PROFILE["latitude"],
+             longitude=PROFILE["longitude"], zone="Asia/Tokyo")
+QUERY = dict(YES, date=DAY.isoformat(), view="daily")
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("V3_MONEY_OUTLOOK", m.VERSION)
+    monkeypatch.setattr(m, "today", lambda: DAY)
+    c = TestClient(fixture(monkeypatch))
+    c.headers["x-fixture"] = "invite"
+    return c
+
+
+def test_reference_example_and_master():
+    tag, table = m.master()
+    assert len(table) == 3600 and None not in table.values()
+    numeric = 0
+    for (t,n,a,h), value in table.items():
+        pair = m.reading.get_aspect_genre_score_components(m.CODES[t], m.CODES[n], a, h)["money"]
+        numeric += pair["positive"] is not None
+        assert value == (pair["positive"] or 0) - (pair["negative"] or 0)
+    assert numeric == 2400
+    chart = m.prepare_chart([16,16,45,16,16,16,156,16,16,16], 0)
+    sparse = dict.fromkeys(table,0)
+    for key in [(5,2,60,2),(6,6,90,6)]:
+        sparse[key] = table[key]
+    assert sparse[5,2,60,2] == 60 and sparse[6,6,90,6] == -45
+    pos = [5,7,52,9,106,246]
+    parts = m.components(chart,pos,sparse)
+    assert parts[1,3,2,0] == (F(2,3),)*4 and parts[1,5,4,0] == (0,0,0,F(2,3))
+    row = m.daily(chart, DAY, sparse, positions=pos)
+    assert row["axes"] == [50.7,46.4,51.7,46.8]
+    assert (row["overall"],row["money"]) == (48.9,-2.2)
+    assert m.graph_scores(dict(general=20,work=-10,love=6),-2.2)["total"] == 3
+    assert "発想力" in row["reasons"][0][0]["label"]
+    assert not row["reasons"][0][1]["positive"]
+    # The same geometry is evaluated once with no direct/retrograde condition.
+    assert m.daily(chart, DAY, sparse, positions=pos) == row
+    del sparse[5,2,60,2]
+    assert m.daily(chart, DAY, sparse, positions=pos) == m.missing(DAY)
+
+
+@pytest.mark.parametrize("asc", range(12))
+def test_all_rulers_and_weights(asc):
+    chart = m.prepare_chart([30*i for i in range(10)], 30*asc)
+    assert chart.rising == asc and len(set(chart.weights)) == 4
+    for i,weights in enumerate(chart.weights):
+        assert sum(weights) == 1
+        rulers = {m.RULERS[(asc+h-1)%12] for h in m.HOUSES[i]}
+        for n in range(10):
+            p = sum((6 if n==m.RULES[j][2][0] else 0)+(4 if n==m.RULES[j][2][1] else 0)
+                    for j in m.ITEMS[i])
+            assert weights[n] == F(6*p,100*m.COUNTS[i]) + F(2*int(n in rulers),5*len(rulers))
+    assert m.house(30*asc,asc)==1 and m.house((30*asc-F(1,10))%360,asc)==12
+
+
+def test_boundaries_and_extremes():
+    chart = m.prepare_chart([359]*10, 0)
+    for x,expected in [(359,100),(0,50),(1,0),(1.00001,0)]:
+        parts = m.components(chart,[x,10,10,10,10,10],{(0,i,0,12):100 for i in range(10)})
+        assert sum(v[0] for v in parts.values()) == expected
+    for sign in [-1,1]:
+        table = {(t,n,0,12):sign*100 for t in m.TRANSITS for n in range(10)}
+        result = m.daily(chart, DAY,table,positions=[359]*6)
+        assert result["axes"] == [50+sign*50]*4
+    assert m.daily(chart, DAY,{},positions=[10]*6)["axes"] == [50]*4
+    assert m.daily(chart, DAY,{},positions=[10]*6)["reasons"] == [[]]*5
+    assert m.daily(chart, DAY,{},positions=[])==m.missing(DAY)
+    assert m.q(F(101,20)) == 5.1 and m.clip(101)==100 and m.clip(-101)==-100
+    assert m.cell({"Money_Positive_Impact":"-", "Money_Negative_Impact":"-"})==0
+    assert m.cell({"Money_Positive_Impact":"50", "Money_Negative_Impact":"50"})==0
+    for bad in ("",None,"-",101,-1):
+        assert m.cell({"Money_Positive_Impact":bad, "Money_Negative_Impact":"30"}) is None
+    assert m.graph_scores(dict(general=0,work=0,love=0),2)["total"] == 0
+    assert m.graph_scores(dict(general=0,work=0,love=0),6)["total"] == 2
+    assert m.graph_scores(dict(general=0,work=0),0)["total"] is None
+
+
+def test_months_and_ties():
+    assert m.end_exclusive(date(2023,11,30)) == date(2024,2,29)
+    assert m.end_exclusive(date(2026,11,30)) == date(2027,2,28)
+    assert (m.end_exclusive(DAY)-DAY).days == 90
+    rows = [m.missing(DAY+timedelta(days=i)) for i in range(4)]
+    assert m.month_summary(rows)["valid"]==0 and m.month_summary(rows)["overall"] is None
+    for row in rows[:2]:
+        row.update(m.overview([60]*4))
+    assert not any(m.peaks(rows))
+    rows[2].update(m.overview([50]*4))
+    assert m.peaks(rows)[4] == ["2026-12-19","2026-12-20"]
+    assert m.month_summary(rows)["representatives"] == ["2026-12-19"]*5
+    assert m.month_summary(rows)["axes"] == [56.7]*4
+    rows[0].update(m.overview([49]*4))
+    assert not any(m.peaks([rows[0],rows[2]]))
+    rows[0].update(m.overview([50,50,50,50.1]))
+    rows[1].update(m.overview([50,50,50.1,50]))
+    assert rows[0]["overall"]==rows[1]["overall"]==50
+    assert m.month_summary(rows[:2])["overall"]==50.1
+
+
+@pytest.mark.parametrize("role,code",[("anonymous",401),("none",403),("expired",403),("unavailable",503),
+                                      ("active",409),("owner",409),("invite",409)])
+def test_auth_before_version_even_old_payload(client, role, code):
+    for path in [YEAR,DETAIL,*[YEAR+"/detail?scope="+s for s in ["annual","month","day"]]]:
+        for body in [{},{"money_version":"old"}]:
+            r = client.post(path, json=body, headers={"x-fixture":role})
+            assert r.status_code == code and r.headers["cache-control"]=="no-store"
+            if code==409:
+                assert r.json()=={"detail":api.RELOAD}
+
+
+def test_profile_and_date_bounds(client,monkeypatch):
+    for mode,confirmed,status in [("missing",False,"profile_missing"),("unknown",False,"time_unknown"),
+                                  ("updated",False,"confirmation_required"),("updated",True,"profile_mismatch")]:
+        data=client.post(DETAIL,json=dict(QUERY,time_confirmed=confirmed),headers={"x-profile":mode}).json()
+        assert data["money_status"]==status and set(data)=={"money_version","money_master","money_status"}
+    for key in ["birth_date","user_id"]:
+        assert client.post(DETAIL,json={**QUERY,key:"a"}).status_code==422
+    for key in ["axes","start","date"]:
+        assert client.post(SCORE,json={**INPUT,key:"a"}).status_code==422
+    assert client.post(DETAIL,json=dict(QUERY,date="2028-01-01")).status_code==422
+    monkeypatch.setattr(m,"today",lambda:date(2027,12,31))
+    assert client.post(DETAIL,json=dict(QUERY,date="2028-02-29")).json()["rows"][0]["date"]=="2028-02-29"
+    assert "outlook" not in client.post(SCORE,json=dict(INPUT,clock=None)).json()
+    monkeypatch.setattr(api,"saved_profile",lambda _:dict(profile=dict(PROFILE,birth_time="05:30"),revision=1))
+    assert client.post(DETAIL,json=dict(QUERY,time_confirmed=False)).json()["money_status"]=="confirmation_required"
+
+
+def test_limits_and_legacy_offset(client):
+    for i in range(13):
+        r=client.post(DETAIL,json=dict(QUERY,time_confirmed=False))
+        assert r.status_code==(429 if i==12 else 200)
+    a = api.legacy._yearly_birth_input(api.ReadingRequest.model_validate(dict(PROFILE,birth_date="1949-06-20")))
+    assert a.timezone_offset==10
+    b = api.legacy._yearly_birth_input(api.ReadingRequest.model_validate(dict(PROFILE,birth_date="1949-06-20",timezone_name=None,timezone_offset=10)))
+    assert api.birth_key(a) == api.birth_key(b)
+
+
+def test_free_member_annual_and_rollback(client,monkeypatch):
+    def post(path, body):
+        r=client.post(path,json=body)
+        assert r.status_code==200, r.text[:160]
+        return r.json()
+    free=post(SCORE,INPUT)
+    outlook=free.pop("outlook")
+    assert set(outlook)=={"master","version","start","endExclusive","daily"}
+    assert len(outlook["daily"])==90
+    assert all(set(d)=={"date","overall"} for d in outlook["daily"])
+    annual=post(DETAIL,dict(QUERY,view="annual"))
+    assert len(annual["rows"])==12 and annual["money_master"]==outlook["master"]
+    daily = m.days(m.birth_chart(api.legacy._yearly_birth_input(api.ReadingRequest.model_validate(PROFILE))),
+                   date(2026,1,1),365,m.master()[1],reasons=False)
+    for key in ["2026-12","2027-01","2027-02","2027-03"]:
+        month=post(DETAIL,dict(QUERY,view="monthly",date=key+"-01"))
+        subset={d["date"]:d["overall"] for d in month["rows"]}
+        assert all(subset[d["date"]]==d["overall"] for d in outlook["daily"] if d["date"].startswith(key))
+    summary=post(YEAR,dict(PROFILE,**YES))
+    assert "cache_key" not in summary["cache"] and len(summary["yearly_data"])==365
+    for data,month in zip(summary["money_months"],annual["rows"],strict=True):
+        assert data["scores"]["money"] == month["money"]
+        assert data["scores"]==m.month_scores([r for r in summary["yearly_data"] if r["date"].startswith(data["date"])],month["money"])
+    for scope in ["annual","month","day"]:
+        d=post(YEAR+f"/detail?scope={scope}&date=2026-12-19&month=12",dict(PROFILE,**YES))
+        assert d["money_master"]==summary["money_master"] and d["money_peaks"]==summary["money_peaks"]
+        assert "money" not in d.get("monthly_peak_periods",{})
+        if scope=="month":
+            post_v2_peaks=d["monthly_peak_periods"]
+            post_v2_text=d["monthly_overviews"]
+        if scope=="annual":
+            assert all("money" not in (a.get("genre_descriptions") or {}) for a in d["annual_category_aspects"])
+        if scope=="day":
+            assert d["yearly_data"][0]["scores"] == summary["yearly_data"][-13]["scores"]
+            assert d["yearly_data"][0]["scores"]["money"] == post(DETAIL,QUERY)["rows"][0]["money"]
+    for body,reason in [(dict(PROFILE,**YES)|{"time_confirmed":False},"confirmation_required"),
+                        (dict(PROFILE,**YES)|{"longitude":120},"profile_mismatch")]:
+        blocked=post(YEAR,body)
+        assert blocked["money_status"]==reason and not blocked["money_peaks"]
+        assert all(r["scores"]["money"] is None and r["scores"]["total"] is None for r in blocked["yearly_data"])
+    monkeypatch.delenv("V3_MONEY_OUTLOOK")
+    assert post(SCORE,INPUT)==free
+    assert client.post(DETAIL,json=QUERY).status_code==409
+    old=post(YEAR,PROFILE)
+    assert "money_version" not in old and old["yearly_overview"] == summary["yearly_overview"]
+    legacy=post(YEAR+"/detail?scope=month&month=12",PROFILE)
+    assert legacy["monthly_overviews"]==post_v2_text
+    for field in ("general_health","work","love"):
+        assert legacy["monthly_peak_periods"][field]==post_v2_peaks[field]
+    for before,after,row in zip(old["yearly_data"],summary["yearly_data"],daily,strict=True):
+        assert row["date"]==after["date"] and row["overall"]==pytest.approx((after["scores"]["money"]+100)/2)
+        a,b=before["scores"],after["scores"]
+        assert all(a[k]==b[k] for k in ("general","work","love"))
+        assert b==m.graph_scores(a,b["money"])
+
+
+def test_representative_date_and_master_reload(monkeypatch):
+    tag, table = m.master()
+    # Replacing the master dataframe invalidates the representative index even for identical content.
+    monkeypatch.setitem(m.reading.MASTER_DATAFRAMES,"aspect",m.reading.MASTER_DATAFRAMES["aspect"].copy())
+    second_tag, second_table = m.master()
+    assert second_tag == tag and second_table is not table and second_table == table
+    chart = m.prepare_chart([0]*10,0)
+    parts = {(1,0,2,0):(F(2),)*4, (0,5,2,60):(F(2),)*4,
+             (0,2,2,60):(F(2),)*4, (0,0,6,90):(F(-1),)*4}
+    tips = m.explain(chart,parts,4)
+    assert len(tips)==2 and tips[0]["label"].startswith("水星と出生水星") and tips[1]["positive"] is False
+    assert m.period_peaks([m.missing(DAY)])[0]["reasons"]==[]
+
+
+def test_v2_disabled_and_forecast_failure_preserve_natal(client,monkeypatch):
+    monkeypatch.delenv("V3_MONEY_OUTLOOK")
+    base = client.post(SCORE,json=INPUT).json()
+    assert "outlook" not in base
+    monkeypatch.setenv("V3_MONEY_OUTLOOK",m.VERSION)
+    def broken():
+        raise ValueError("invalid master")
+    monkeypatch.setattr(m,"master",broken)
+    assert client.post(SCORE,json=INPUT).json()==dict(base,outlook=None)
+
+
+def test_dst_duplicate_skipped_date_and_time_mismatch(client,monkeypatch):
+    def with_profile(day,time,fold=None):
+        profile = dict(PROFILE,birth_date=day,birth_time=time,timezone_name="America/New_York",birth_time_fold=fold)
+        monkeypatch.setattr(api,"saved_profile",lambda _:dict(profile=profile,revision=1))
+        return client.post(DETAIL,json=QUERY).json()
+    assert with_profile("2020-03-08","02:30")["money_status"]=="time_unknown"
+    assert with_profile("2020-11-01","01:30")["money_status"]=="time_unknown"
+    assert with_profile("2020-11-01","01:30",0)["rows"]!=with_profile("2020-11-01","01:30",1)["rows"]
+    assert client.post(DETAIL,json=dict(QUERY,time_confirmed="true")).status_code==422
+    assert client.post(DETAIL,json=dict(QUERY,profile_revision=True)).status_code==422
+    assert client.post(YEAR).status_code==409

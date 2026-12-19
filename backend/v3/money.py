@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.services.birth_timezone import resolve_birth_timezone
 from .location_search import search_locations
+from . import money_forecast as outlook
 from .money_rules import PLANETS, RULERS, SIGNS
 from .money_score import evaluate, sign
 from .rate_limit import check_request_limit
@@ -70,6 +71,19 @@ def score(birth: Birth):
     result = evaluate(positions, angles[0], angles[1])
     # Article comparison metadata only; never feed provisional scores into evaluate().
     if not result["reason"]:
+        if outlook.enabled():
+            start = outlook.today()
+            end = outlook.end_exclusive(start)
+            try:
+                tag, table = outlook.master()
+                chart = outlook.prepare_chart(positions, angles[0])
+                rows = outlook.days(chart, start, (end - start).days, table, reasons=False)
+                result["outlook"] = dict(version=outlook.VERSION, master=tag, start=start.isoformat(),
+                                         endExclusive=end.isoformat(),
+                                         daily=[dict(date=r["date"], overall=r["overall"]) for r in rows])
+            except Exception:
+                # The anonymous natal result must survive even a master reload failure.
+                result["outlook"] = None
         result["sun"] = comparison_sign(positions[0])
         # Use the solar centre's true altitude, not the refracted altitude or whole-sign house.
         try:

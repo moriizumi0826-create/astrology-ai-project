@@ -18,8 +18,10 @@ import { getJson, postJson, searchBirthLocations } from "./api.mjs";
 import background from "../src/assets/daily-detail-galaxy-bg.jpg";
 import { featurePolicy } from "./feature-policy.mjs";
 import { calendarMapNavigation } from "./calendar-map-navigation.mjs";
-import { prepareSession } from "./profile.mjs";
+import { prepareSession, profileRevision, profileEpoch } from "./profile.mjs";
 
+const MoneyDetail = lazy(() => import("./money-detail.jsx"));
+const moneyRoute = () => location.hash === "#money-forecast";
 const PaidForecast = lazy(() => import("./paid-forecast.jsx"));
 
 function Horoscope({ onForecast, session }) {
@@ -136,7 +138,7 @@ function Workspace({ session }) {
     <div hidden={view !== "horoscope"}>
       <Horoscope session={session} onForecast={() => navigate("forecast")} />
     </div>
-    {stellarForecast && paidRequested && <div hidden={view !== "forecast"} className="min-h-screen min-h-[100svh]">
+    {stellarForecast && paidRequested && (!session.money_version || view === "forecast") && <div hidden={view !== "forecast"} className="min-h-screen min-h-[100svh]">
       {error
         ? <section className="p-8"><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>再試行</button><button className="ml-5" onClick={() => navigate("horoscope")}>Horoscopeへ戻る</button></section>
         : paidReady
@@ -154,6 +156,17 @@ function Workspace({ session }) {
 }
 
 function App() {
+  const [money, setMoney] = useState(moneyRoute);
+  useEffect(() => {
+    function sync() {
+      setMoney(moneyRoute());
+      if (!moneyRoute() && currentSession.current && !getStoredReadingForm()) location.replace("/entry.html");
+    }
+    function restore(e) { if (e.persisted) location.reload(); }
+    window.addEventListener("hashchange",sync);
+    window.addEventListener("pageshow",restore);
+    return () => { window.removeEventListener("hashchange",sync); window.removeEventListener("pageshow",restore); };
+  }, []);
   const [session, setSession] = useState(null);
   const [error, setError] = useState("");
   const [connectionWarning, setConnectionWarning] = useState(false);
@@ -165,15 +178,15 @@ function App() {
     refreshing.current = true;
     const started = generation.current;
     try {
-      const next = await prepareSession();
+      const next = await prepareSession({refreshForecast:true});
       if (started !== generation.current) return;
       configureStorage(next);
-      if (!getStoredReadingForm()) { location.replace("/entry.html"); return; }
+      if (!moneyRoute() && !getStoredReadingForm()) { location.replace("/entry.html"); return; }
       currentSession.current = next;
       setSession(next); setError(""); setConnectionWarning(false);
     } catch (failure) {
       if (started !== generation.current) return;
-      if (canRetainSession(failure, currentSession.current, storageOwner())) {
+      if (!moneyRoute() && !currentSession.current?.money_version && canRetainSession(failure, currentSession.current, storageOwner())) {
         setConnectionWarning(true);
       } else {
         currentSession.current = null;
@@ -201,9 +214,11 @@ function App() {
   }, [session?.state, session?.valid_until, session?.access_source]);
   if (error) return <section className="p-8"><p role="alert">{error}</p><button onClick={refresh}>再試行</button><a className="ml-5 underline" href="/login.html">ログイン画面へ</a></section>;
   if (!session) return <p className="p-8" role="status">利用状態を確認しています…</p>;
+  const scope = [session.user_id, session.state, session.money_version, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast].join(":");
+  if (money) return <Suspense fallback={<p role="status">読込中…</p>}><MoneyDetail key={scope} session={session} refresh={refresh}/></Suspense>;
   return <AccessContext.Provider value={{ session }}>
     {connectionWarning && <div role="status" className="fixed bottom-3 left-1/2 z-[8000] w-[min(92vw,36rem)] -translate-x-1/2 rounded-xl border border-gold/30 bg-midnight px-4 py-3 text-sm text-starlight shadow-lg">通信が不安定なため、接続を再確認しています。<button type="button" className="ml-3 text-gold underline" onClick={refresh}>再試行</button></div>}
-    <CalendarWorkspace key={session.user_id || 'anonymous'}><DeviceTimeBoundary key={`${session.user_id}:${session.state}`} refreshReading={postJson}><Workspace session={session} /></DeviceTimeBoundary></CalendarWorkspace>
+    <CalendarWorkspace key={session.user_id || 'anonymous'}><DeviceTimeBoundary key={`${session.user_id}:${session.state}`} refreshReading={postJson}><Workspace key={scope} session={session} /></DeviceTimeBoundary></CalendarWorkspace>
   </AccessContext.Provider>;
 }
 

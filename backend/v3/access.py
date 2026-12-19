@@ -35,6 +35,7 @@ class AccessSnapshot(BaseModel):
     valid_until: datetime | None = None
     access_source: Literal["none", "subscription", "invite", "owner"] = "none"
     capabilities: Capabilities
+    money_version: str | None = None
 
 
 def evaluate_access(context: AccessContext, now: datetime) -> AccessSnapshot:
@@ -102,7 +103,11 @@ def get_access_context(request: Request) -> AccessContext:
 
 
 def get_access_snapshot(context: AccessContext = Depends(get_access_context)) -> AccessSnapshot:
-    return evaluate_access(context, datetime.now(timezone.utc))
+    from .money_forecast import enabled, VERSION
+    access = evaluate_access(context, datetime.now(timezone.utc))
+    if enabled():
+        access.money_version = VERSION
+    return access
 
 
 def require_paid_access(access: AccessSnapshot = Depends(get_access_snapshot)) -> AccessSnapshot:
