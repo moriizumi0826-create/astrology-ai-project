@@ -39,3 +39,21 @@ class VisitTests(unittest.TestCase):
         for _ in range(29):
             self.client.post('/api/v3/visits', json={'visitor_id': VISITOR}, headers=self.headers)
         self.assertEqual(self.client.post('/api/v3/visits', json={'visitor_id': VISITOR}, headers=self.headers).status_code, 429)
+
+    def test_flow_allowlist_and_origin(self):
+        body = dict(visitor_id=VISITOR, session_id="00000000-0000-4000-8000-000000000001",
+                    source="note", article="note_05", reached=True)
+        url = "/api/v3/flows"
+        self.assertEqual(self.client.post(url, json=body).status_code, 403)
+        for change in [dict(url="invalid"), dict(source="bad"), dict(article="note_06"),
+                       dict(article="x_05"), dict(reached="1"), dict(session_id="bad")]:
+            self.assertEqual(self.client.post(url, json={**body, **change}, headers=self.headers).status_code, 422)
+        self.app.state.v3_environment = "preview"
+        self.assertFalse(self.client.post(url, json=body, headers=self.headers).json()["recorded"])
+        self.store.request.assert_not_called()
+        self.app.state.v3_environment = "production"
+        for source, article in [("note", "note_05"), ("sns", "x_05"), ("unknown", None)]:
+            event = dict(body, source=source, article=article)
+            self.assertTrue(self.client.post(url, json=event, headers=self.headers).json()["recorded"])
+            self.store.request.assert_called_with("POST", "rpc/v3_record_flow",
+                                                  json={"p_" + k: v for k, v in event.items()})

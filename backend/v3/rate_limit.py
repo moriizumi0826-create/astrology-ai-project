@@ -11,6 +11,7 @@ from fastapi import HTTPException, Request
 
 # Sliding windows. A batch counts as one request, not one request per date.
 LIMITS = {
+    "flow": ((60, 30),),
     "visit": ((60, 30),),
     "alignment_calculation": ((60, 12), (3600, 120)),
     "alignment_ai": ((60, 6), (3600, 12)),
