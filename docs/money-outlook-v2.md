@@ -110,7 +110,28 @@ const { chromium } = require("playwright");
 '@ | node -
 ```
 
-### 検証記録
+### 校閲修正1　出生時刻の回答後も表示年と日別・月間・年間を維持
+
+`ddff8b5` の通常予報では、2027年の年間表示で［はい］を押すと次の年次要求が `year=2026` に戻った。回答を画面の再生成キーから外し、表示年を予報データと分けて保持した。確認の有無が変わったときは概要と詳細を無効にし、同じ年で再取得する。前の回答で開始した応答を混ぜない。計算・API・権限の変更はない。
+
+上の隔離環境で、架空の招待会員として通常の「星の見通し」→［年間］→［2027年］→［はい］を操作する。［年間］を再度押さずに年・表示単位と金運／総合運の12値を確認する。続いて［月間］→［6月］→［不明・仮入力］で同じ年月のまま金運と総合運の30値が空欄になる。
+
+| 幅 | 2027年・年間の確認前 | 確認後 |
+|---|---|---|
+| 1280px | [確認前](money-outlook/2027-before-1280.jpg) | [確認後](money-outlook/2027-after-1280.jpg) |
+| 390px | [確認前](money-outlook/2027-before-390.jpg) | [確認後](money-outlook/2027-after-390.jpg) |
+| 320px | [確認前](money-outlook/2027-before-320.jpg) | [確認後](money-outlook/2027-after-320.jpg) |
+
+今回の関連試験はPython 28件、Node 21件、Chrome 5件が成功。3幅の上記操作、日別での確認取消し後に遅れて届く応答、409での停止を確認した。年次API単体でも2027年の未確認→確認済み→取消しで各365日・12か月を維持。ローカル用と架空ホスト指定の配信用ビルドは成功。既存のBrowserslistとチャンクサイズの警告は継続。
+
+```powershell
+py -3.13 -B -X utf8 -m pytest -q -p no:cacheprovider backend/tests/test_money_outlook.py --tb=short
+node --test frontend/tests/money-outlook.test.mjs frontend/tests/v3-forecast-preview.test.mjs frontend/tests/v3-session-refresh.test.mjs frontend/tests/yearly-overview-entry.test.mjs frontend/tests/monthly-overview.test.mjs frontend/tests/reading-storage.test.mjs
+$env:OUTLOOK_SCREENS = "1"
+node --test --test-name-pattern="2027|daily answer|yearly 409" frontend/tests/money-outlook-browser.cjs
+```
+
+### 初回提出時の検証記録（ddff8b5）
 
 - Pythonは123件成功。公開環境のヘルスチェックでDB確認を伴う2件は対象外。代表行3,600組（数値2,400、適用外1,200）、12上昇星座、離角境界、相殺・上限、欠測、旧夏時間、同率、年越し、無料と会員の同値、会員3経路の資格と版の順、2026年365日の既存3分野・金運換算、12月の他分野の期間ピーク・文章と年の概況、切戻しを確認した。別途、同じ架空図の全月の他3分野のピークを旧計算と照合した。
 - Nodeの対象74件中71件成功。追加5件はすべて成功。3件は変更前の5396209でも同じ正規表現で失敗。対象は `v3-boundary.test.mjs` のプロキシ指定、`v3-features.test.mjs` の地図プレビュー、`v3-integration.test.mjs` の非表示divの属性。既存テストを緩めていない。
