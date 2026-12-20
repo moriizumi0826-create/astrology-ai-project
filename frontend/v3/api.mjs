@@ -23,6 +23,11 @@ export async function requestJson(path, payload, method = "POST", timeoutMs = 18
     body: method === "GET" || normalized === undefined ? undefined : JSON.stringify(normalized),
   }, timeoutMs);
   await assertSameIdentity(identity);
+  // A forecast action can discover revoked access inside the five-minute window.
+  if ((response.status === 401 || response.status === 403) && typeof window !== "undefined" &&
+      /^\/api\/v3\/(paid-reading|yearly-forecast|money\/forecast|readings\/deferred)(?:[/?]|$)/.test(apiPath(path))) {
+    window.dispatchEvent(new Event("v3-forecast-denied"));
+  }
   return { ok: response.ok, status: response.status, data };
 }
 async function json(path, payload, method, timeoutMs) {

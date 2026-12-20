@@ -217,7 +217,7 @@ test("direct link, entitlement, unknown, placeholder, real noon and expiry",asyn
     if(role!=="anonymous")assert.equal(await p.locator(".mo-login").count(),0);
   }
   await p.setExtraHTTPHeaders({"x-fixture":"expired"});
-  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await signalFocus(p);
   await p.locator('.mo-status a[href="/billing.html"]').waitFor();
   assert.equal(await p.locator(".mo-matrix").count(),0);
   assert.deepEqual(failures,[]);
@@ -464,11 +464,8 @@ async function verifyInPlace(p,view,waitDay,proof,width){
       day:url.searchParams.get("date") || (req.method()==="POST" ? req.postDataJSON()?.target_date : null)
     });
   };
-  // Start between two normal permission polls. Keep the real timer active
-  // and count every session/profile request during the switches.
-  const poll=await p.waitForResponse(r=>r.url()===origin+"/api/v3/profile",{timeout:45000});
-  assert.ok(poll.ok());
-  await poll.finished();
+  // A fresh forecast must not poll during local switches.
+  await p.waitForLoadState("networkidle");
   const initial=await view("日別").evaluate(el=>{
     const stats=window.roundTrip={nav:0,detached:false,loading:false};
     window.addEventListener("v3-forecast-navigation",()=>stats.nav++);
@@ -698,7 +695,7 @@ test("late personal reply cannot survive a change in access",async t=>{
   const started=p.waitForRequest(r=>r.url().endsWith("/money/forecast"));
   await p.goto(direct);await started;
   await p.setExtraHTTPHeaders({"x-fixture":"none"});
-  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await signalFocus(p);
   await p.locator(".mo-status a[href='/billing.html']").waitFor();
   const done=p.waitForResponse(r=>r.url().endsWith("/money/forecast"));
   release();await done;
@@ -749,6 +746,7 @@ test("forecast resume keeps the same graph but rechecks access once for overlapp
   });
   const start=calls.length;
   const checked=p.waitForResponse(r=>r.url().endsWith("/api/v3/profile"));
+  await advanceWindow(p);
   await p.evaluate(()=>{
     document.dispatchEvent(new Event("visibilitychange"));
     for(const signal of ["focus","online","focus"]) window.dispatchEvent(new Event(signal));
@@ -762,7 +760,7 @@ test("forecast resume keeps the same graph but rechecks access once for overlapp
   assert.deepEqual(await p.evaluate(()=>[scrollY,history.length,location.href]),before);
   assert.deepEqual(failures,[]);
   await p.route("**/api/v3/session",route=>route.fulfill({status:503,json:{detail:"確認できません"}}));
-  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await signalFocus(p);
   await p.getByRole("alert").waitFor();
   assert.equal(await p.locator(".mo-plot,.mo-why,.mo-focus").count(),0);
 });
@@ -774,7 +772,7 @@ test("forecast resume clears the previous account and its selection",async t=>{
   const anchor=await p.locator(".mo-plot").elementHandle();
   await p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":"missing"});
   await p.context().addCookies([{url:origin,name:"demo_case",value:require("node:crypto").randomBytes(12).toString("hex")}]);
-  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await signalFocus(p);
   await p.locator(".mo-status").getByText("出生情報を設定").waitFor();
   assert.equal(await anchor.evaluate(el=>el.isConnected),false);
   assert.equal(await p.locator(".mo-matrix,.mo-why,.mo-focus").count(),0);
@@ -793,12 +791,12 @@ test("other tab profile revision preserves day and axis, deletion removes the fo
   assert.match(before,/1月6日.*恵まれ度/);
   await profile("updated");
   const next=p.waitForResponse(r=>r.url().endsWith("/money/forecast") && r.request().postDataJSON().profile_revision===2);
-  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await signalFocus(p);
   const reply=await next;
   assert.equal(reply.request().postDataJSON().date,"2027-01-06");
   assert.match(await p.locator(".mo-plot").getAttribute("aria-valuetext"),/1月6日.*恵まれ度/);
   await profile("missing");
-  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await signalFocus(p);
   await p.locator(".mo-status").getByText("出生情報を設定").waitFor();
   assert.equal(await p.locator(".mo-focus,.mo-matrix,.mo-why,.mo-login").count(),0);
   assert.deepEqual(failures,[]);
@@ -1038,7 +1036,20 @@ const openForecast = async (t,width) => {
   await p.locator(".mo-aux").waitFor();
   return ctx;
 };
-const signalFocus = p => p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+async function advanceWindow(p) {
+  // Move the wall clock, not request latency or retry timers.
+  await p.evaluate(()=>{const now=Date.now;Date.now=()=>now()+300001});
+}
+async function signalFocus(p) {
+  await advanceWindow(p);
+  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+}
+const waitProfile=p=>p.waitForResponse(r=>r.url()===origin+"/api/v3/profile" && r.ok(),{timeout:15000});
+async function interactive(p){
+  assert.equal(await p.locator(recheck).count(),0);
+  assert.equal(await p.locator("#forecast-detail-root").evaluate(el=>el.inert),false);
+  assert.ok(await p.locator(".mo-plot").isVisible());
+}
 
 async function observeRecovery(p,anchor) {
   await anchor.evaluate(el=>{
@@ -1048,7 +1059,7 @@ async function observeRecovery(p,anchor) {
     const check=records=>{
       for(const record of records)for(const node of record.addedNodes)
         if(unsafe.test(node.textContent))window.sawUnsafe=true;
-      if(unsafe.test(document.body.innerText) ||
+      if(unsafe.test(document.body.innerText) || document.getElementById("forecast-detail-root").inert || document.querySelector("#forecast-recheck") ||
         document.querySelector('section > p[role="alert"] + button + a[href="/login.html"]'))
         window.sawUnsafe=true;
     };
@@ -1088,15 +1099,16 @@ for (const [width,endpoint] of [[390,"session"],[320,"profile"],[1280,"profile"]
     const start=calls.length;
     let attempts=0;
     await p.route("**/api/v3/"+endpoint,route=>++attempts===1?route.abort("failed"):route.continue());
+    const completed=waitProfile(p);
+    const firstLoss=p.waitForEvent("requestfailed",r=>r.url().endsWith("/"+endpoint));
     await signalFocus(p);
-    await p.locator(recheck).waitFor({timeout:5000});
-    assert.equal(await plot.isVisible(),false);
-    assert.equal(await p.locator("#forecast-detail-root").evaluate(el=>el.inert),true);
+    await firstLoss;
+    await interactive(p);
     await p.evaluate(()=>{
       for(const event of ["online","focus","online"]) window.dispatchEvent(new Event(event));
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await p.locator(recheck).waitFor({state:"detached",timeout:10000});
+    await (await completed).finished();
     await p.waitForTimeout(180);
     const after=await position(p);
     const requests=calls.slice(start).filter(v=>/\/(session|profile|forecast|yearly-forecast|paid-reading)$/.test(v));
@@ -1132,12 +1144,11 @@ for(const [width,endpoint,hidden] of [[1280,"profile",false],[390,"session",true
       Object.defineProperty(document,"hidden",{configurable:true,value:true});
       document.dispatchEvent(new Event("visibilitychange"));
     });
+    const completed=waitProfile(p);
     await signalFocus(p);
-    await p.locator(recheck).waitFor({timeout:5000});
     await p.waitForTimeout(1100);
-    assert.equal(attempts,hidden?1:2);
-    assert.equal(await plot.isVisible(),false);
-    assert.equal(await p.locator("#forecast-detail-root").evaluate(el=>el.inert),true);
+    assert.equal(attempts,hidden?0:2);
+    await interactive(p);
     await p.evaluate(hidden=>{
       if(hidden){
         Object.defineProperty(document,"hidden",{configurable:true,value:false});
@@ -1146,7 +1157,7 @@ for(const [width,endpoint,hidden] of [[1280,"profile",false],[390,"session",true
         for(const signal of ["focus","online","focus","online"])window.dispatchEvent(new Event(signal));
       }
     },hidden);
-    await p.locator(recheck).waitFor({state:"detached",timeout:12000});
+    await (await completed).finished();
     await p.waitForTimeout(200);
     const after=await position(p);
     assert.deepEqual(after,before);
@@ -1161,7 +1172,7 @@ for(const [width,endpoint,hidden] of [[1280,"profile",false],[390,"session",true
   });
 }
 
-test("forecast recheck stalled session stays masked through a hidden retry",async t=>{
+test("forecast recheck stalled session stays usable through a hidden retry",async t=>{
   const {p,failures}=await openForecast(t,390);
   const plot=p.locator(".mo-plot");
   await observeRecovery(p,plot);
@@ -1178,17 +1189,17 @@ test("forecast recheck stalled session stays masked through a hidden retry",asyn
     document.dispatchEvent(new Event("visibilitychange"));
   },hidden);
   try{
+    const completed=waitProfile(p);
+    const timeout=p.waitForEvent("requestfailed",r=>r.url().endsWith("/session"));
     await signalFocus(p);
-    // The session request itself must time out without an online signal.
-    await p.locator(recheck).waitFor({timeout:9000});
+    await timeout;
     await visibility(true);
     await p.waitForTimeout(1200);
     assert.equal(calls,1);
-    assert.equal(await plot.isVisible(),false);
-    assert.equal(await p.locator("#forecast-detail-root").evaluate(el=>el.inert),true);
+    await interactive(p);
     release();
     await visibility(false);
-    await p.locator(recheck).waitFor({state:"detached",timeout:8000});
+    await (await completed).finished();
     assert.equal(calls,2);
     assert.deepEqual(await position(p),before);
     assert.deepEqual(failures,[]);
@@ -1232,8 +1243,10 @@ test("forecast recheck session switch removes old data before profile response",
   await p.route("**/api/v3/session",r=>++calls===1?r.abort("failed"):r.continue());
   await p.route("**/api/v3/profile",async r=>{await blocked;await r.continue()});
   const request=p.waitForRequest(r=>r.url().endsWith("/profile"));
+  const lost=p.waitForEvent("requestfailed",r=>r.url().endsWith("/session"));
   await signalFocus(p);
-  await p.locator(recheck).waitFor({timeout:5000});
+  await lost;
+  await interactive(p);
   await p.context().addCookies([{url:origin,name:"demo_case",value:require("node:crypto").randomBytes(12).toString("hex")}]);
   await p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":"missing"});
   try {
@@ -1256,8 +1269,10 @@ test("forecast recheck logout during delay cancels the timer",async t=>{
     beforeLogin=calls;
     await route.continue();
   });
+  const lost=p.waitForEvent("requestfailed",r=>r.url().endsWith("/session"));
   await signalFocus(p);
-  await p.locator(recheck).waitFor({timeout:5000});
+  await lost;
+  await interactive(p);
   await p.evaluate(()=>window.dispatchEvent(new Event("v3-auth-changed")));
   await p.waitForURL("**/login.html",{timeout:7000});
   assert.equal(beforeLogin,1);
@@ -1273,7 +1288,7 @@ test("forecast recheck subscription expiry invalidates a late profile reply",asy
     if(calls>3)return route.continue();
     const response=await route.fetch(),saved=await response.json();
     await route.fulfill({response,json:{...saved,access_source:"subscription",
-      valid_until:new Date(Date.now()+2600).toISOString()}});
+      valid_until:new Date(Date.now()+602602).toISOString()}});
   });
   const checked=p.waitForResponse(r=>r.url().endsWith("/profile"));
   await signalFocus(p);
@@ -1290,11 +1305,12 @@ test("forecast recheck subscription expiry invalidates a late profile reply",asy
     delivered();
   });
   await signalFocus(p);
-  await p.locator(recheck).waitFor({timeout:4000});
+  await interactive(p);
   try {
     assert.ok(await Promise.race([delayed.then(()=>true),p.waitForTimeout(4200)]));
     assert.equal(calls,3);
     await p.setExtraHTTPHeaders({"x-fixture":"expired"});
+    await p.evaluate(()=>{const now=Date.now; Date.now=()=>now()+3000; window.dispatchEvent(new Event("focus"))});
     await p.locator('.mo-status a[href="/billing.html"]').waitFor({timeout:5500});
     assert.equal(calls,4);
   } finally {release()}
@@ -1304,4 +1320,185 @@ test("forecast recheck subscription expiry invalidates a late profile reply",asy
   assert.equal(await p.locator(".mo-plot,.mo-aux,.mo-matrix,"+recheck).count(),0);
   assert.deepEqual(failures,[]);
   await saveRecovery(p,"expired-390",{calls,paidContent:false});
+});
+
+async function setHidden(p,hidden){
+  await p.evaluate(value=>{
+    Object.defineProperty(document,"hidden",{configurable:true,value});
+    Object.defineProperty(document,"visibilityState",{configurable:true,value:value?"hidden":"visible"});
+    document.dispatchEvent(new Event("visibilitychange"));
+  },hidden);
+}
+async function burst(p){
+  await p.evaluate(()=>{
+    for(const event of ["focus","focus","online"]) window.dispatchEvent(new Event(event));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+const checks=calls=>calls.filter(path=>/\/(session|profile)$/.test(path));
+const verifiedPair=["/api/v3/session","/api/v3/profile"];
+
+for(const [width,hidden] of [[1280,false],[390,true]]) test("forecast window exact boundary and interaction "+width,async t=>{
+  const {p,calls,failures}=await setup(t,width);
+  await p.clock.install({time:new Date("2026-12-20T12:00:00Z")});
+  // Observe the start of the verification window, then pause only once
+  // the React workspace has mounted (its startup uses animation frames).
+  await p.addInitScript(()=>{
+    const schedule=window.setTimeout;
+    window.setTimeout=(fn,ms,...args)=>{
+      if(ms===300000)window.confirmed=Date.now();
+      return schedule(fn,ms,...args);
+    };
+  });
+  await p.goto(direct+"?date=2026-12-23");
+  await p.locator(".mo-aux").waitFor();
+  await p.waitForLoadState("networkidle");
+  await p.waitForTimeout(450);
+  const epoch=await p.evaluate(()=>window.confirmed);
+  assert.ok(Number.isFinite(epoch));
+  await p.clock.pauseAt(new Date(epoch+60000));
+  const plot=p.locator(".mo-plot");
+  await plot.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await observeRecovery(p,plot);
+  const before=await position(p);
+  await setHidden(p,true);
+  await setHidden(p,false);
+  await burst(p);
+  await p.clock.fastForward(30000);
+  await p.clock.fastForward(209999);
+  assert.equal(await p.evaluate(()=>Date.now())-epoch,299999);
+  await burst(p);
+  await p.waitForTimeout(180);
+  assert.deepEqual(checks(calls),verifiedPair);
+  assert.deepEqual(await position(p),before);
+
+  let release,attempts=0;
+  const gate=new Promise(resolve=>{release=resolve});
+  await p.route("**/api/v3/profile",async r=>{
+    if(++attempts===1){ await gate; return r.abort("failed"); }
+    return r.continue();
+  });
+  const pending=p.waitForRequest(r=>r.url().endsWith("/profile"));
+  if(hidden) await setHidden(p,true);
+  await p.clock.fastForward(1);
+  if(hidden){
+    await p.clock.fastForward(90000);
+    await p.waitForTimeout(180);
+    assert.deepEqual(checks(calls),verifiedPair);
+    await setHidden(p,false);
+  }
+  try{
+    await pending;
+    await burst(p);
+    await interactive(p);
+    assert.deepEqual(await position(p),before);
+    await plot.press("ArrowLeft");
+    assert.equal(await plot.getAttribute("aria-valuenow"),"22");
+    const failed=p.waitForEvent("requestfailed",r=>r.url().endsWith("/profile"));
+    release();
+    await failed;
+    await p.waitForTimeout(120);
+    await interactive(p);
+    await p.locator(".mo-legend button").nth(1).click();
+    await plot.press("ArrowLeft");
+    await burst(p);
+    const during=await position(p);
+    assert.equal(await plot.getAttribute("aria-valuenow"),"21");
+    assert.match(during.value,/恵まれ度/);
+    assert.equal(during.unsafe,false);
+    assert.deepEqual(checks(calls),[...verifiedPair,...verifiedPair]);
+    await saveRecovery(p,"during-"+width,during);
+    const done=waitProfile(p);
+    await p.clock.fastForward(650);
+    await (await done).finished();
+    await p.waitForTimeout(200);
+    await p.clock.fastForward(299999);
+    await burst(p);
+    await p.waitForTimeout(180);
+    assert.deepEqual(checks(calls),[...verifiedPair,...verifiedPair,...verifiedPair]);
+    assert.deepEqual(await position(p),during);
+    assert.deepEqual(failures,[]);
+    await saveRecovery(p,"window-"+width,{before,during,after:await position(p),checks:checks(calls),hidden});
+  }finally{release()}
+});
+
+test("forecast window hard deadline applies to a hidden in-flight check",async t=>{
+  const {p}=await openForecast(t,320);
+  let release;
+  const hold=new Promise(r=>{release=r});
+  await p.route("**/api/v3/profile",async r=>{
+    const reply=await r.fetch();
+    await hold;
+    await r.fulfill({response:reply});
+  });
+  const started=p.waitForRequest(r=>r.url().endsWith("/profile"));
+  await signalFocus(p);
+  await started;
+  await interactive(p);
+  await setHidden(p,true);
+  try{
+    await p.getByRole("alert").filter({hasText:"会員情報"}).waitFor({timeout:15000});
+    await setHidden(p,false);
+    assert.equal(await p.locator(".mo-plot,.mo-matrix").count(),0);
+    await saveRecovery(p,"deadline-320",{message:await p.getByRole("alert").innerText()});
+  }finally{release()}
+  await p.waitForTimeout(350);
+  assert.equal(await p.locator(".mo-plot,.mo-matrix").count(),0);
+});
+
+test("forecast window paid API denial bypasses recent verification",async t=>{
+  const {p,calls}=await openForecast(t,390);
+  await p.route("**/api/v3/money/forecast",r=>r.fulfill({status:403,json:{detail:"denied"}}));
+  await p.locator(".mo-months button").first().click();
+  await p.getByRole("alert").filter({hasText:"利用権限"}).waitFor({timeout:6000});
+  await burst(p);
+  await p.waitForTimeout(250);
+  assert.equal(await p.locator(".mo-plot,.mo-matrix").count(),0);
+  assert.deepEqual(checks(calls),verifiedPair);
+});
+
+test("forecast window tab operation survives recovery and expiry overrides freshness",async t=>{
+  const {p,calls}=await openForecast(t,390);
+  let release;
+  const gate=new Promise(resolve=>{release=resolve});
+  let attempts=0;
+  await p.route("**/api/v3/session",async route=>{
+    if(++attempts>1)return route.continue();
+    await gate;
+    const response=await route.fetch(),original=await response.json();
+    await route.fulfill({response,json:{...original,access_source:"subscription",
+      valid_until:new Date(Date.now()+300001+4000).toISOString()}});
+  });
+  const start=p.waitForRequest(r=>r.url().endsWith("/session"));
+  const done=waitProfile(p);
+  await signalFocus(p);
+  try {
+    await start;
+    await interactive(p);
+    await p.click("#month-work");
+    await p.locator(".mo-plot").press("ArrowLeft");
+    assert.equal(await p.locator("#month-work").getAttribute("aria-selected"),"true");
+    assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"22");
+  } finally {release()}
+  await (await done).finished();
+  await p.waitForTimeout(200);
+  await burst(p);
+  assert.equal(await p.locator("#month-work").getAttribute("aria-selected"),"true");
+  assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"22");
+  assert.deepEqual(checks(calls),[...verifiedPair,...verifiedPair]);
+  await p.setExtraHTTPHeaders({"x-fixture":"expired"});
+  await p.locator('.mo-status a[href="/billing.html"]').waitFor({timeout:8500});
+  assert.equal(attempts,2);
+  assert.equal(await p.locator(".mo-plot,.mo-matrix").count(),0);
+});
+
+test("forecast window protects immediately on logout within five minutes",async t=>{
+  const {p,calls}=await openForecast(t,320);
+  const count=checks(calls).length;
+  await burst(p);
+  await p.route("**/login.html",route=>route.fulfill({contentType:"text/html",body:"signed out"}));
+  await p.evaluate(()=>window.dispatchEvent(new Event("v3-auth-changed")));
+  await p.waitForURL("**/login.html");
+  assert.equal(await p.locator(".mo-plot,.mo-matrix").count(),0);
+  assert.equal(checks(calls).length,count);
 });

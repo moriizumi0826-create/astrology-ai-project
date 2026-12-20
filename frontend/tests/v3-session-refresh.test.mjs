@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canRetainSession, canRetryForecast, forecastRetryDelays, sameForecastSession, waitForForecastRetry } from '../v3/session-refresh.mjs';
+import { verifiedMember, forecastCheckDue, forecastIntervalMs, recoveryLimitMs, canRetainSession, canRetryForecast, forecastRetryDelays, sameForecastSession, waitForForecastRetry } from '../v3/session-refresh.mjs';
 const session = {user_id:'supabase:test', state:'paid'};
 const owner = encodeURIComponent(session.user_id);
 test('transient network, timeout and server failures preserve a verified session', () => {
@@ -73,4 +73,21 @@ test("temporary forecast failures have a bounded, increasing retry schedule", as
     assert.equal(retries,before+1);
   }
   assert.equal(retries,4);
+});
+
+test("only a verified member of this forecast gets a five minute interval",()=>{
+  const paid={...session,access_source:"invite",capabilities:{stellar_forecast:true}};
+  assert.equal(verifiedMember(paid,owner),true);
+  for(const value of [null,{...paid,user_id:null},{...paid,state:"checking"},{...paid,state:"free"},
+    {...paid,forecast_expired:true},{...paid,capabilities:{}},{...paid,access_source:"subscription",valid_until:"2000-01-01"}]){
+    assert.equal(verifiedMember(value,owner),false);
+  }
+  assert.equal(verifiedMember(paid,"another"),false);
+  assert.equal(forecastIntervalMs,300000);
+  assert.equal(forecastCheckDue(null,100),true);
+  assert.equal(forecastCheckDue(100,99),true);
+  assert.equal(forecastCheckDue(100,300099),false);
+  assert.equal(forecastCheckDue(100,300100),true);
+  assert.equal(forecastCheckDue(100,300101),true);
+  assert.equal(recoveryLimitMs,12000);
 });

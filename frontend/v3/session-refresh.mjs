@@ -33,9 +33,36 @@ export function canRetainSession(error, session, owner) {
 // Retry only the background verification of an already authorized forecast.
 // A status (including 401/403/429) always takes precedence over error text.
 export function canRetryForecast(error, session, owner) {
-  if (!session?.user_id || !featurePolicy(session).stellarForecast ||
+  if (!verifiedMember(session, owner) ||
       !canRetainSession(error, session, owner)) return false;
   return !error.status || [408, 500, 502, 503, 504].includes(error.status);
+}
+
+export const forecastIntervalMs = 5 * 60 * 1000;
+export const recoveryLimitMs = 12000;
+
+export function verifiedMember(session, owner) {
+  return !!session?.user_id && !session.forecast_expired &&
+    owner === encodeURIComponent(session.user_id) && featurePolicy(session).stellarForecast;
+}
+
+export function forecastCheckDue(verifiedAt, now = Date.now()) {
+  // Never extend a verification window on a backwards clock adjustment.
+  return verifiedAt == null || now < verifiedAt || now - verifiedAt >= forecastIntervalMs;
+}
+
+export function waitForForecastVisibility(signal) {
+  if (signal.aborted || !document.hidden) return Promise.resolve(!signal.aborted);
+  return new Promise(resolve => {
+    const resume = () => {
+      if (!signal.aborted && document.hidden) return;
+      document.removeEventListener("visibilitychange", resume);
+      signal.removeEventListener("abort", resume);
+      resolve(!signal.aborted);
+    };
+    document.addEventListener("visibilitychange", resume);
+    signal.addEventListener("abort", resume, {once:true});
+  });
 }
 
 // Four retries over eight seconds for immediate transport failures.

@@ -1,7 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import "./tailwind.css";
 import { Menu } from "lucide-react";
-import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { AccountControls } from "./account-controls.jsx";
 import { UpdateMenu } from "./update-menu.jsx";
@@ -14,7 +13,11 @@ import { ForecastPreview } from "./forecast-preview.jsx";
 import { Horoscope3DMap } from "./horoscope-map.jsx";
 import { DeviceTimeBoundary } from "../src/device-time-boundary.jsx";
 import { configureStorage, storageOwner, freeResult, getStoredReadingForm, getStoredReadingResult, storeReadingResult } from "./reading-storage.js";
-import { canRetainSession, canRetryForecast, forecastRetryDelays, sameForecastSession, waitForForecastRetry } from "./session-refresh.mjs";
+import {
+  canRetainSession, canRetryForecast, forecastRetryDelays, sameForecastSession,
+  forecastCheckDue, forecastIntervalMs, recoveryLimitMs, verifiedMember,
+  waitForForecastRetry, waitForForecastVisibility
+} from "./session-refresh.mjs";
 import { getJson, postJson, searchBirthLocations } from "./api.mjs";
 import background from "../src/assets/daily-detail-galaxy-bg.jpg";
 import { featurePolicy } from "./feature-policy.mjs";
@@ -164,22 +167,6 @@ function Workspace({ session, money, refresh }) {
   </>;
 }
 
-function ForecastRecheck() {
-  React.useLayoutEffect(() => {
-    const root = document.getElementById("forecast-detail-root");
-    root.inert = true;
-    document.body.classList.add("forecast-rechecking");
-    return () => {
-      document.body.classList.remove("forecast-rechecking");
-      root.inert = false;
-    };
-  }, []);
-  return createPortal(
-    <div id="forecast-recheck" role="status" className="fixed inset-0 z-[9000] grid place-items-center bg-[#05070f] text-sm text-white">
-      接続を再確認しています…
-    </div>, document.body);
-}
-
 function App() {
   const [money, setMoney] = useState(moneyRoute);
   useEffect(() => {
@@ -218,29 +205,92 @@ function App() {
   const displayedProfile = useRef(null);
   const refreshing = useRef(false);
   const generation = useRef(0);
-  const retryController = useRef(null);
-  const [rechecking, setRechecking] = useState(false);
+  const verifiedAt = useRef(null);
+  const dueTimer = useRef(null);
+  const recovery = useRef(null);
+  const blocked = useRef(false);
+
   function invalidate(leaving = false) {
     generation.current++;
-    retryController.current?.abort();
-    retryController.current = null;
+    clearTimeout(dueTimer.current);
+    verifiedAt.current = null;
+    clearTimeout(recovery.current?.timer);
+    recovery.current?.controller.abort();
+    recovery.current = null;
     refreshing.current = leaving;
-    setRechecking(false);
+    blocked.current = false;
   }
+
+  function protect(signIn = false) {
+    invalidate();
+    blocked.current = true;
+    currentSession.current = null;
+    configureStorage(null);
+    setSession(null);
+    setConnectionWarning(false);
+    setError({
+      message: signIn ? "ログイン状態または利用権限を確認できません。"
+        : "会員情報を確認できませんでした。接続を確認して、もう一度お試しください。",
+      signIn
+    });
+  }
+
+  function expire(session) {
+    if (session !== currentSession.current) return;
+    const checking = { ...session, state: "checking", capabilities: {} };
+    invalidate();
+    currentSession.current = checking;
+    configureStorage(checking);
+    setSession(checking);
+    refresh();
+  }
+
   const refresh = async (background = false) => {
-    if (refreshing.current) return;
+    const forecast = !!moneyRoute() || location.hash === "#forecast";
+    const previous = currentSession.current;
+    const memberView = forecast || (!location.hash && featurePolicy(previous).stellarForecast);
+    // Check hard limits on wake as well as via timers: the browser may have
+    // suspended every timer while the tab was hidden.
+    if (recovery.current && recovery.current.overdue()) return protect();
+    if (memberView && previous?.state === "paid" && !featurePolicy(previous).mapAssistant)
+      return expire(previous);
+    // A detected profile conflict must not join a check started before the change.
+    if (background !== true && recovery.current) invalidate();
+    if (refreshing.current || blocked.current) return;
+    const backgroundForecast = memberView && background === true &&
+      verifiedAt.current !== null && verifiedMember(previous, storageOwner());
+    if (backgroundForecast && (document.hidden || !forecastCheckDue(verifiedAt.current))) return;
+
     refreshing.current = true;
     const started = generation.current;
-    const forecast = !!moneyRoute() || location.hash === "#forecast";
-    const current = () => started === generation.current;
-    const backgroundForecast = forecast && background === true && !!currentSession.current?.user_id;
-    let parked = false;
+    const current = () => {
+      if (started !== generation.current) return false;
+      if (backgroundForecast && currentSession.current?.state === "paid" &&
+          !featurePolicy(currentSession.current).mapAssistant) {
+        expire(currentSession.current);
+        return false;
+      }
+      if (recovery.current?.overdue()) {
+        protect();
+        return false;
+      }
+      return true;
+    };
+    if (backgroundForecast) {
+      const deadline = Date.now() + recoveryLimitMs;
+      const stop = performance.now() + recoveryLimitMs;
+      recovery.current = {
+        controller: new AbortController(),
+        overdue: () => Date.now() >= deadline || performance.now() >= stop,
+        timer: setTimeout(() => { if (started === generation.current) protect(); }, recoveryLimitMs)
+      };
+    }
     const verify = () => prepareSession({
       checkTimeoutMs: backgroundForecast ? 5000 : undefined,
       refreshForecast:true, moneyOnly:forecast, current,
       onSession(next) {
         const previous = currentSession.current;
-        if (!forecast || !previous?.user_id) return;
+        if (!memberView || !previous?.user_id) return;
         const switched = previous.user_id !== next.user_id;
         if (switched) {
           history.replaceState(null, "");
@@ -259,31 +309,22 @@ function App() {
       for (let attempt = 0; ; attempt++) {
         try {
           next = await verify();
+          if (memberView && next.state === "paid" && (next.forecast_expired || !featurePolicy(next).mapAssistant)) {
+            if (current()) protect(true);
+            return;
+          }
           break;
         } catch (failure) {
           if (!current() || !backgroundForecast ||
               !canRetryForecast(failure, currentSession.current, storageOwner())) throw failure;
 
-          // A failed hidden poll must mask the workspace, not consume the
-          // foreground retries. The next poll or return verifies it afresh.
-          setRechecking(true);
-          if (document.hidden) {
-            parked = true;
-            return;
-          }
           const delay = forecastRetryDelays[attempt];
           if (delay == null) throw failure;
-
-          // One flight includes all waits and complete session/profile pairs.
-          const controller = new AbortController();
-          retryController.current = controller;
-          await waitForForecastRetry(controller.signal, delay);
-          if (!current()) return;
-          retryController.current = null;
-          if (document.hidden) {
-            parked = true;
-            return;
-          }
+          // One budget for all session/profile requests, waits and time hidden.
+          // The existing workspace remains interactive until a hard limit.
+          const signal = recovery.current.controller.signal;
+          if (!await waitForForecastRetry(signal, delay) || !current()) return;
+          if (!await waitForForecastVisibility(signal) || !current()) return;
           if (!canRetryForecast(failure, currentSession.current, storageOwner())) throw failure;
         }
       }
@@ -298,7 +339,13 @@ function App() {
         forgetMoney();
       }
       const epoch = profileEpoch();
-      const keepForecast = forecast && displayedProfile.current === epoch;
+      const keepForecast = memberView && displayedProfile.current === epoch;
+      clearTimeout(dueTimer.current);
+      verifiedAt.current = null;
+      if ((forecast || !location.hash) && verifiedMember(next, storageOwner())) {
+        verifiedAt.current = Date.now();
+        dueTimer.current = setTimeout(() => refresh(true), forecastIntervalMs);
+      }
       displayedProfile.current = epoch;
       currentSession.current = next;
       // A real navigation clears the previous state, so even the same member
@@ -307,7 +354,9 @@ function App() {
       setError(null); setConnectionWarning(false);
     } catch (failure) {
       if (started !== generation.current) return;
-      if (!forecast && !currentSession.current?.money_version && canRetainSession(failure, currentSession.current, storageOwner())) {
+      if (backgroundForecast) {
+        protect(failure.status === 401 || failure.status === 403);
+      } else if (!forecast && !currentSession.current?.money_version && canRetainSession(failure, currentSession.current, storageOwner())) {
         setConnectionWarning(true);
       } else {
         currentSession.current = null;
@@ -324,26 +373,30 @@ function App() {
       }
     } finally {
       if (current()) {
-        retryController.current = null;
+        clearTimeout(recovery.current?.timer);
+        recovery.current = null;
         refreshing.current = false;
-        if (!parked) setRechecking(false);
       }
     }
   };
   useEffect(() => {
     const revalidate = () => refresh(true);
     const onVisibility = () => {
-      if (document.hidden) retryController.current?.abort();
-      else if (moneyRoute() || location.hash === "#forecast") revalidate();
+      if (!document.hidden && (moneyRoute() || location.hash === "#forecast" ||
+          verifiedAt.current !== null)) revalidate();
     };
+    const denied = () => {
+      if (verifiedAt.current !== null && currentSession.current?.user_id) protect(true);
+    };
+    window.addEventListener("v3-forecast-denied", denied);
     document.addEventListener("visibilitychange", onVisibility);
     refresh();
     const timer = setInterval(revalidate, 30000);
     window.addEventListener("focus", revalidate);
     window.addEventListener("online", revalidate);
     return () => {
-      generation.current++;
-      retryController.current?.abort();
+      invalidate(true);
+      window.removeEventListener("v3-forecast-denied", denied);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", revalidate);
@@ -367,18 +420,15 @@ function App() {
     if (session?.state !== "paid" || ["owner", "invite"].includes(session.access_source)) return;
     const remaining = Date.parse(session.valid_until) - Date.now();
     const timer = setTimeout(() => {
-      const checking = { ...session, state: "checking", capabilities: {} };
-      currentSession.current = checking;
-      configureStorage(checking);
-      invalidate();
-      setSession(checking); // remove paid UI/caches before asynchronous revalidation
-      refresh();
+      const live = currentSession.current;
+      if (live?.user_id === session.user_id && live.valid_until === session.valid_until)
+        expire(live);
     }, Math.min(Math.max(Number.isFinite(remaining) ? remaining : 0, 0) + 1, 2147483647));
     return () => clearTimeout(timer);
   }, [session?.user_id, session?.state, session?.valid_until, session?.access_source]);
   if (error) return <section className="p-8">
     <p role="alert">{error.message}</p>
-    <button className="mt-4 rounded border border-current px-4 py-2" onClick={() => refresh()}>再試行</button>
+    <button className="mt-4 rounded border border-current px-4 py-2" onClick={() => { blocked.current = false; refresh(); }}>再試行</button>
     {error.signIn && <a className="ml-5 underline" href="/login.html">ログイン画面へ</a>}
   </section>;
   if (!session) return <p className="p-8" role="status">利用状態を確認しています…</p>;
@@ -392,7 +442,6 @@ function App() {
       {/* The money period uses Japan time and never needs a device-time horoscope. */}
       {money ? workspace : <DeviceTimeBoundary key={scope} refreshReading={postJson}>{workspace}</DeviceTimeBoundary>}
     </CalendarWorkspace>
-    {rechecking && <ForecastRecheck />}
   </AccessContext.Provider>;
 }
 
