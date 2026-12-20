@@ -66,7 +66,7 @@ export function monthlyOrigin(route, stored = history.state, today = japanDay(),
     series:seriesKeys.includes(saved?.series) ? saved.series : displayChoice(source).series,
     desired:Number.isInteger(saved?.desired) && saved.desired>=1 && saved.desired<=31 ? saved.desired : Number(date.slice(-2)),
     axis:[0,1,2,3].includes(saved?.axis) ? saved.axis : null,
-    zoom:saved?.zoom !== false, topic:saved?.topic, direct:!!route,
+    zoom:typeof saved?.zoom === "boolean" ? saved.zoom : "standard", topic:saved?.topic, direct:!!route,
     implicit:!source.date, annual:!saved && legacy?.view==="annual",
     representativeAxis:!saved && [0,1,2,3].includes(legacy?.axis) ? legacy.axis : 4,
   };

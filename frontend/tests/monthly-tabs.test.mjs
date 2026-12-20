@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { monthlyOrigin, moneyRoute, moneyReturn, rememberMoney } from "../v3/money-navigation.mjs";
 import { alignMoney, calendarDays, exampleMonth, monthPeaks, segments, strongestAxes } from "../v3/monthly-model.mjs";
-import { publicPeriod } from "../v3/money-period.mjs";
+import { publicPeriod, range } from "../v3/money-period.mjs";
 
 test("calendar slots, short months, leap years and strict monthly response boundaries",()=>{
   const days = calendarDays(2028,1,[{date:"2028-02-29",scores:{work:4}}]);
@@ -105,4 +105,44 @@ test("out-of-range guest history retains the tab but drops stale day and peak pr
   assert.equal(choice.tab,"all");
   assert.equal(choice.series,"love");
   assert.equal(choice.implicit,false);
+});
+
+test("monthly scale includes the full observed span without clipping or losing neutral",()=>{
+  const rows=[{axes:[44.8,61.8,null,51]}];
+  assert.deepEqual(range(rows,"standard"),[30,70,10]);
+  assert.deepEqual(range(rows,true),[40,65,5]);
+  assert.deepEqual(range(rows,false),[0,100,25]);
+  for(const axes of [[null,null,null,null],[0,100,null,50],[11,68,80,90],[31,62,72.1,33],[15,65,30,55]]){
+    for(const zoom of ["standard",true,false]){
+      const [low,high,step]=range([{axes}],zoom);
+      assert.ok(axes.every(v=>v==null||low<=v&&v<=high));
+      assert.equal((50-low)%step,0);
+      assert.equal((high-low)%step,0);
+    }
+  }
+  const route={date:"2026-12-23"};
+  assert.equal(monthlyOrigin(route,{}).zoom,"standard");
+  for (const zoom of [true,false,"standard"])
+    assert.equal(monthlyOrigin(route,{monthly:{...route,tab:"money",zoom}}).zoom,zoom);
+});
+
+test("monthly curves preserve samples and interval bounds even across turns, flats and gaps",()=>{
+  const values=[null,0,80,81,0,0,10,100,95,null,15,null,55,30,10];
+  const paths=segments(values,i=>3*i,v=>100-v);
+  assert.deepEqual(paths.map(p=>[p.start,p.end]),[[3,24],[30,30],[36,42]]);
+  for (const part of paths){
+    const [move,...curves]=part.path.split(" C");
+    let i=part.start/3;
+    assert.equal(move,"M"+part.start+" "+(100-values[i]));
+    for(const curve of curves){
+      const [x1,b,x2,c,x3,d]=curve.split(" ").map(Number);
+      const a=100-values[i];
+      assert.deepEqual([x1,x2,x3,d],[3*i+1,3*i+2,3*i+3,100-values[i+1]]);
+      for(let j=0;j<=100;j++){
+        const t=j/100,s=1-t,y=s**3*a+3*t*s*s*b+3*t*t*s*c+t**3*d;
+        assert.ok(y>=Math.min(a,d)-1e-9&&y<=Math.max(a,d)+1e-9);
+      }
+      i++;
+    }
+  }
 });

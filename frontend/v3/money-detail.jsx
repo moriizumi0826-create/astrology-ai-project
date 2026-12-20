@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { postJson } from "./api.mjs";
 import { featurePolicy } from "./feature-policy.mjs";
 import { profileRevision } from "./profile.mjs";
@@ -11,9 +12,8 @@ import "./money-detail.css";
 
 const colors = ["#73e1d3","#ffd178","#9fbfff","#f5abd3"];
 const marks = ["●","◆","■","▲"];
-const patterns = ["none","9 4","3 4","11 4 2 4"];
 const labels = ["全分野","金運","対人","仕事","全般"];
-const axisKeys = axes.map((label,i)=>({label,key:i,color:colors[i]}));
+export const axisKeys = axes.map((label,i)=>({label,key:i,color:colors[i]}));
 const isoLabel = date => Number(date.slice(5,7))+"月"+Number(date.slice(-2))+"日";
 const signed = v => Number.isFinite(v) ? (v>0?"+":v===0?"±":"")+v : "—";
 
@@ -25,7 +25,7 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
     origin.tab || (monthlyTabs.includes(origin.topic)?origin.topic:"all") : "all");
   const [desired,setDesired]=useState(()=>origin?.desired || Number(origin?.date?.slice(-2)) || new Date().getDate());
   const [manual,setManual]=useState(origin?.axis??null);
-  const [zoom,setZoom]=useState(origin?.zoom??true);
+  const [zoom,setZoom]=useState(origin?.zoom??"standard");
   const [autoDate,setAutoDate]=useState(origin?.annual?"annual":origin?.implicit?"peak":null);
   const [result,setResult]=useState(null);
   const [retry,retryRequest]=useState(0);
@@ -167,7 +167,7 @@ function Plot({model,keys,selected,select,values,format}) {
       if(Number.isInteger(next)){e.preventDefault();selectDay(next)}
     }}>
     <svg viewBox={"0 0 "+w+" "+h} aria-hidden="true" onClick={hit}>
-      <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor={color} stopOpacity=".22"/><stop offset="1" stopColor={color} stopOpacity=".01"/></linearGradient></defs>
+      <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor={color} stopOpacity=".16"/><stop offset="1" stopColor={color} stopOpacity=".01"/></linearGradient></defs>
       {Array.from({length:Math.floor((hi-lo)/step)+1},(_,k)=>lo+k*step).map(t=>{
         const mid=t===(cash?50:0);
         return <g key={t}><text x={x0-5} y={y(t)+4} textAnchor="end" fill={mid?"#fada86":"#cecddd"}>{cash?t:signed(t)}</text>
@@ -177,77 +177,121 @@ function Plot({model,keys,selected,select,values,format}) {
       {paths.at(-1).map(r=><path key={r.start} d={r.path+" V"+y(lo)+" H"+r.start+" Z"} fill={"url(#"+id+")"}/>)}
       {order.map((i,k)=><g key={i}>
         <path data-line={keys[i].key} d={paths[k].map(r=>r.path).join(" ")} fill="none" stroke={keys[i].color}
-          opacity={i===selected?1:.77} strokeLinecap="round" strokeDasharray={patterns[i]} strokeWidth={i===selected?(w<560?3:4.5):1.9}/>
-        {cash && peaks[i].dates.map(day=><text key={day} x={x(Number(day.slice(-2))-1)} y={y(peaks[i].value)+4}
+          opacity={i===selected?1:.61} strokeLinecap="round" strokeWidth={i===selected?3:1.45}/>
+        {cash && i===selected && peaks[i].dates.map(day=><text key={day} x={x(Number(day.slice(-2))-1)} y={y(peaks[i].value)+4}
           textAnchor="middle" fill={keys[i].color} stroke="#101527" strokeWidth="2" paintOrder="stroke">{marks[i]}</text>)}
       </g>)}
       <path d={"M"+x(index)+" 42V"+y(lo)} stroke={color} strokeDasharray="4 5"/>
       {Number.isFinite(value)&&<circle cx={x(index)} cy={y(value)} r="5" fill={color} stroke="white" strokeWidth="1.5"/>}
     </svg>
-    <output style={{borderColor:color,left:Math.max(0,Math.min(w-216,x(index)-108))}}>{caption}</output>
+    <output style={{borderColor:color,left:Math.max(0,Math.min(w-175,x(index)-87.5))}}>{keys[selected].label} {format(value)}</output>
   </div>
 }
 
+function DayPicker({index, days, selectDay}) {
+  return <div className="mo-calendar">
+    <button aria-label="前日" disabled={!index} onClick={()=>selectDay(index-1)}><ChevronLeft size={17}/></button>
+    <select aria-label="選択日" value={index} onChange={e=>selectDay(Number(e.target.value))}>
+      {days.map((day,i)=><option key={day.date} value={i}>{i+1}日</option>)}
+    </select>
+    <button aria-label="翌日" disabled={index===days.length-1} onClick={()=>selectDay(index+1)}><ChevronRight size={17}/></button>
+  </div>;
+}
+
+function ScalePicker({rows, zoom, setZoom}) {
+  return <select className="mo-scale" aria-label="縦軸の範囲" value={String(zoom)}
+    onChange={e=>setZoom(e.target.value==="standard" ? "standard" : e.target.value==="true")}>
+    {[["standard","標準"],[true,"拡大"],[false,"全体"]].map(([key,label])=>{
+      const [lo,hi]=range(rows||[],key);
+      return <option key={String(key)} value={String(key)}>{label} {lo}〜{hi}</option>;
+    })}
+  </select>;
+}
+
+function ScoreCards({model,keys,values,selected,select,format}) {
+  const {cash,solo,index,selectDay,peaks}=model;
+  return <div className={"mo-cards"+(solo?" mo-single":"")}>
+    {keys.map((key,i)=>{
+      if (solo && i!==selected) return null;
+      const samples=values.map(row=>row[i]).filter(Number.isFinite);
+      const maximum=cash ? peaks[i].value : Math.max(...samples);
+      const hasPeak=cash ? peaks[i].dates.length>0 : samples.length>1 && maximum>Math.min(...samples);
+      const indices=hasPeak ? values.flatMap((row,j)=>row[i]===maximum?[j]:[]) : [];
+      return <div key={key.key} data-chosen={i===selected} style={{"--tone":key.color}}>
+        <button className="mo-val" disabled={solo} aria-pressed={selected===i} onClick={()=>select(i)}>
+          <span>{marks[i]} {key.label}</span><b>{format(values[index][i])}</b>
+        </button>
+        <div className="mo-high">{indices.length ? <><span>ピーク</span>
+          <div>{indices.map(day=><button key={day} aria-label={key.label+"のピーク "+(day+1)+"日 "+format(maximum)}
+            onClick={()=>{select(i);selectDay(day)}}>{day+1}日</button>)}</div></>
+          : samples.length ? "突出したピークなし" : "データなし"}</div>
+      </div>;
+    })}
+  </div>;
+}
+
 function MoneyDay({model}) {
-  const {rows,index,axis,date,peaks,tied,selectDay,setManual,guest,accountLink}=model;
+  const {rows,index,axis,date,peaks,tied,guest,accountLink}=model;
   const row=rows[index];
-  return <>
-    <div className="mo-chips">{axes.map((name,i)=>{
-      const peak=peaks[i], first=peak.dates[0];
-      return <div key={name} style={{"--tone":colors[i]}} data-active={i===axis}>
-        <div><span>{marks[i]} {name}</span><b>{measure(row.axes[i])}</b></div>
-        <button disabled={!first} aria-label={name+"のピーク "+(first?isoLabel(first):"なし")}
-          onClick={()=>{setManual(i);selectDay(Number(first.slice(-2))-1)}}>ピーク　{first?Number(first.slice(-2))+"日"+(peak.dates.length>1?"ほか":"")+"　"+measure(peak.value)+" ›":"なし"}</button>
-      </div>
-    })}</div>
-    <div className="mo-focus" aria-live="polite">
-      <h3>{isoLabel(date)}の{axes[axis]}　{measure(row.axes[axis])}{peaks[axis].dates.includes(date)?" 〈ピーク〉":""}</h3>
-      <p>総合金運 {measure(row.overall)}　｜　4つの力の平均</p>
-      {tied.length>1 && <p>同率で高い力　{tied.map(i=>axes[i]).join("・")}</p>}
-      {!rows.some(r=>r.axes.some(Number.isFinite))?<p>この月は有効なデータがありません。</p>:
-        !Number.isFinite(row.axes[axis])?<p>この日の値は欠測です。</p>:
-        row.reasons?.[axis]?.length?<div className="mo-why"><MoneyReasons reasons={row.reasons[axis]}/></div>:<p>この力に目立つ星の配置はありません。</p>}
-      <small>日本時間の目安です。収入や運用成績を予測するものではありません。</small>
-      {!guest&&<p className="mo-aux">登録した出生情報を使用　{accountLink}</p>}
+  const available=Number.isFinite(row.axes[axis]);
+  const reasons=available ? row.reasons?.[axis]||[] : [];
+  const actions=[...new Set(reasons.map(r=>r.step).filter(Boolean))];
+  return <div className="mo-focus" aria-live="polite">
+    <div className="mo-readtitle">
+      <h3 style={{color:colors[axis]}}>{index+1}日の{axes[axis]}{peaks[axis].dates.includes(date)?" 〈ピーク〉":""}</h3>
+      <span>総合金運 {measure(row.overall)}</span>
     </div>
-  </>;
+    {tied.length>1 && <p>同率で高い力　{tied.map(i=>axes[i]).join("・")}</p>}
+    <p>{!rows.some(r=>r.axes.some(Number.isFinite))?"この月は有効なデータがありません。":
+      !available?"この日の値は欠測です。":actions.length?actions.join("。")+"。":
+      reasons.length?"星の配置を開いて詳細を確認できます。":"この力に目立つ星の配置はありません。"}</p>
+    <details>
+      <summary>星の配置と算出根拠</summary>
+      <div className="mo-why"><MoneyReasons reasons={reasons}/></div>
+      <p>総合金運は4つの力の平均です。全分野の「お金」は総合金運を2倍して100を引いた値です。総合運とは別の数値です。</p>
+    </details>
+    <small>日本時間の目安です。収入や運用成績を予測するものではありません。</small>
+    {!guest&&<p className="mo-aux">あなたの予報　登録した出生情報を使用　{accountLink}</p>}
+  </div>;
 }
 
 export function MonthlyChart({model,fields,series,setSeries}) {
-  const {cash,solo,index,tab,notice,guest,zoom,setZoom,date,days,rows}=model;
+  const {cash,solo,index,tab,notice,guest,date,days,rows}=model;
   const keys=cash?axisKeys:fields;
   const selected=cash?model.axis:Math.max(0,keys.findIndex(k=>k.key===(solo?tab:series)));
   const select=i=>cash?model.setManual(i):setSeries(fields[i].key);
   const format=cash?measure:signed;
   const values=cash?rows?.map(r=>r.axes):days.map(r=>fields.map(k=>r.scores?.[k.key]));
-  return <section id="monthly-graph" className="mo-panel">
-    <div className="mo-heading"><h2>月間運勢グラフ <span>{date.slice(0,4)}年{Number(date.slice(5,7))}月</span></h2>
-      <b>{guest?"プレビュー・架空例（2027年の同月日）":model.allowed&&!notice?"あなたの予報":""}</b>
+  return <section id="monthly-graph" className="mo-panel" aria-label="月間運勢グラフ">
+    <div className="mo-heading">
+      <h2><span>{date.slice(0,4)}年{Number(date.slice(5,7))}月</span></h2>
+      <DayPicker {...model}/>
     </div>
+    {guest&&<b className="mo-preview">プレビュー・架空例（2027年の同月日）</b>}
     <MonthTabs {...model}/>
     <div id="monthly-content" role="tabpanel" aria-labelledby={"month-"+tab}>
-      <div className="mo-legend" role="group" aria-label="強調する線">
-        {notice?"表示のご案内":solo?<b style={{color:keys[selected].color}}>{marks[selected]} {keys[selected].label}　日々の推移</b>:
-          keys.map(({label,color},i)=><button key={label} style={{"--tone":color}} aria-pressed={selected===i}
-            onClick={()=>select(i)}><span aria-hidden="true">{marks[i]}</span>{label}</button>)}
-      </div>
-      <div className="mo-meta"><div><strong>{cash?"お金の4つの力":solo?"分野別スコア":"4分野の比較"}</strong>
-        <span>{cash?"活性度 0〜100 ｜ 中立 50":"−100〜＋100 ｜ 基準 0"}</span></div>
-        <div><button disabled={!index} aria-label="前日" onClick={()=>model.selectDay(index-1)}>‹</button>
-          <b>{isoLabel(date)}</b><button disabled={index===days.length-1} aria-label="翌日" onClick={()=>model.selectDay(index+1)}>›</button></div>
+      <div className="mo-bar">
+        <div className="mo-legend" role="group" aria-label="強調する線">
+          {notice?"表示のご案内":solo?<strong style={{color:keys[selected].color}}>{keys[selected].label}</strong>:
+            keys.map(({label,color},i)=><button key={label} style={{"--tone":color}} aria-pressed={selected===i}
+              onClick={()=>select(i)}><span aria-hidden="true">{marks[i]}</span>{label}</button>)}
+        </div>
+        <div className="mo-units">{cash?<><span>活性度 0〜100　中立 50</span><ScalePicker {...model}/></>:
+          <span>分野別スコア −100〜＋100　基準 0</span>}</div>
       </div>
       {model.warning&&<p role="status">{model.warning}</p>}
       <Plot {...{model,keys,selected,select,values,format}}/>
       {!notice&&<>
-        <div className="mo-help">線を選択・左右キーで日付移動
-          {cash&&<button onClick={()=>setZoom(!zoom)}>{zoom?"拡大中・全範囲へ":"変化を拡大"}</button>}
-        </div>
-        {cash?<MoneyDay model={model}/>:<>
-          <h3>{isoLabel(date)}の{solo?keys[selected].label+"　"+format(values[index][selected]):"4分野"}</h3>
-          {!solo&&<><div className="mo-scores">{keys.map((k,i)=><span key={k.key} style={{color:k.color}}>{marks[i]} {k.label}　{format(values[index][i])}</span>)}</div>
-            <p>凡例で強調する線を選べます。「お金」は総合金運を分野比較用に換算した点です。</p></>}
-          {!values.some(v=>v.some(Number.isFinite))&&<p>この月は有効なデータがありません。</p>}
-        </>}
+        <ScoreCards {...{model,keys,values,selected,select,format}}/>
+        {cash?<MoneyDay model={model}/>:<p className="mo-note">
+          {!values.some(v=>v.some(Number.isFinite))?"この月は有効なデータがありません。":
+            solo?"選択日のスコアと月内のピークを表示しています。":"「お金」は総合金運を分野比較用に換算した点です。"}
+          {!guest&&<span className="sr-only">あなたの予報</span>}
+        </p>}
+        <details className="mo-help">
+          <summary>グラフの操作方法</summary>
+          <p>線や凡例を選んで強調します。グラフをタップするか、左右キーで日を移動します。Home と End で月初・月末へ。ピーク日や下の表からも選べます。{cash?"金運を開くと選択日の最高値に注目します。選んだ力は金運の表示中は日を変えても維持します。":""}</p>
+        </details>
       </>}
       {guest&&<GuestInvitation/>}
     </div>

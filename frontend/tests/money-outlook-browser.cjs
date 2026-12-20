@@ -103,7 +103,7 @@ for (const width of widths) test("guest range correction before preview and auth
   const change=width===390;
   if(change){
     await p.locator(".mo-months button").nth(1).click();
-    await p.click('.mo-meta [aria-label="翌日"]');
+    await p.click('.mo-calendar [aria-label="翌日"]');
     assert.doesNotMatch(await p.innerText("#monthly-graph"),/対象期間外/);
   }
   const expected=change?"2027-02-24":"2027-01-23";
@@ -134,7 +134,7 @@ for (const width of widths) for (const action of ["ログイン","新規登録"]
     assert.equal(await p.locator(".mo-plot [data-line]").count(),["all","money"].includes(tab)?4:1);
     assert.match(await p.innerText("#monthly-graph"),/架空例/);
   }
-  await p.locator(".mo-chips button").nth(1).click();
+  await p.locator(".mo-cards>div").nth(1).locator(".mo-high button").first().click();
   if(action==="新規登録") await p.click("#month-work");
   assert(!calls.some(c=>c.endsWith("/forecast")||c.endsWith("/profile")||c.endsWith("/readings")||c.includes("yearly")));
   await p.locator(".mo-login a").filter({hasText:action}).click();
@@ -154,7 +154,8 @@ for(const width of widths) test("shared monthly graph, independent analysis and 
   const {p,shot,calls}=await setup(t,width,null);
   await p.goto(origin+"/demo/invite/example");
   await p.locator(".mo-focus").waitFor();
-  assert.match(await p.innerText(".mo-focus"),/1月23日.*運用力.*62\.2.*56\.0/s);
+  assert.match(await p.locator(".mo-plot").getAttribute("aria-valuetext"),/1月23日.*運用力.*62\.2/);
+  assert.match(await p.innerText(".mo-focus"),/総合金運 56\.0/);
   await p.click("#month-all");
   await p.getByText("月間ピーク詳細",{exact:true}).waitFor();
   assert.deepEqual(await p.locator(".mo-matrix tbody th").allInnerTexts(),["全般・健康","仕事","恋愛・対人","お金","総合運"]);
@@ -185,14 +186,14 @@ for(const width of widths) test("shared monthly graph, independent analysis and 
   assert.equal(calls.filter(c=>c.endsWith("/money/forecast")).length,1);
   await p.getByRole("button",{name:"今月の星の配置"}).click();
   await p.locator("#month-all").press("ArrowRight");
-  const check=async re=>p.locator(".mo-focus h3").filter({hasText:re}).waitFor();
+  const check=async re=>p.locator(".mo-plot output").filter({hasText:re}).waitFor();
   await p.locator(".mo-months button").nth(1).click();await check(/キープ力.*52\.4/);
   await p.locator(".mo-months button").first().click();await check(/運用力.*62\.2/);
   await p.locator(".mo-legend button").nth(2).click();
   await p.locator(".mo-months button").nth(1).click();await check(/運用力.*50\.8/);
-  await p.locator(".mo-help button").click();
+  await p.selectOption(".mo-scale","false");
   await p.reload();await check(/運用力.*50\.8/);
-  assert.equal(await p.innerText(".mo-help button"),"変化を拡大");
+  assert.equal(await p.inputValue(".mo-scale"),"false");
   await p.locator(".mo-months button").first().click();await check(/運用力.*62\.2/);
   await p.locator(".mo-plot").press("End");
   for(const [j,expected] of [[1,"28"],[2,"31"]]){
@@ -623,15 +624,15 @@ test("other tab profile revision preserves day and axis, deletion removes the fo
   await profile("example");
   await p.goto(direct+"?date=2027-01-23");
   await p.locator(".mo-aux").waitFor();
-  await p.locator(".mo-chips button").nth(1).click();
-  const before=await p.innerText(".mo-focus h3");
+  await p.locator(".mo-cards>div").nth(1).locator(".mo-high button").first().click();
+  const before=await p.locator(".mo-plot").getAttribute("aria-valuetext");
   assert.match(before,/1月6日.*恵まれ度/);
   await profile("updated");
   const next=p.waitForResponse(r=>r.url().endsWith("/money/forecast") && r.request().postDataJSON().profile_revision===2);
   await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
   const reply=await next;
   assert.equal(reply.request().postDataJSON().date,"2027-01-06");
-  assert.match(await p.innerText(".mo-focus h3"),/1月6日.*恵まれ度/);
+  assert.match(await p.locator(".mo-plot").getAttribute("aria-valuetext"),/1月6日.*恵まれ度/);
   await profile("missing");
   await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
   await p.locator(".mo-status").getByText("出生情報を設定").waitFor();
@@ -754,5 +755,111 @@ test("common monthly event rows distinguish old API, missing data and quiet mont
       assert.equal(await money.locator("[aria-label]").count(),0);
     }
   }
+  assert.deepEqual(failures,[]);
+});
+
+for (const width of widths) test("monthly C chart and matrix "+width,async t=>{
+  const {p,calls,failures}=await setup(t,width);
+  p.setDefaultTimeout(150000);
+  await p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":"example"});
+  await p.goto(direct+"?date=2026-12-23");
+  const plot=p.locator(".mo-plot");
+  await p.locator(".mo-aux").waitFor();
+  const table=p.locator(".mo-matrix");
+  const day=async()=>Number(await plot.getAttribute("aria-valuenow"));
+  const output=process.env.MONTHLY_C_PROOF;
+  const metrics={width};
+  const file=name=>path.join(output,name+"-"+width);
+  async function capture(label){
+    const result=await p.evaluate(()=>{
+      const chart=document.querySelector("#monthly-graph");
+      const grid=document.querySelector(".mo-matrix");
+      const sc=grid.parentElement;
+      const current=grid.querySelector("thead [aria-pressed=true]").getBoundingClientRect();
+      return {
+        day:history.state.monthly.date,tab:history.state.monthly.tab,
+        viewport:innerWidth,doc:document.documentElement.scrollWidth,
+        panel:chart.offsetWidth,plotHeight:chart.querySelector(".mo-plot").offsetHeight,
+        table:grid.offsetWidth,visible:sc.clientWidth,scroll:sc.scrollWidth,offset:sc.scrollLeft,
+        selectedVisible:current.left>=grid.querySelector("th").getBoundingClientRect().right-1 &&
+          current.right<=sc.getBoundingClientRect().right+1,
+        overlap:[...grid.querySelectorAll("button,th")].some(el=>el.scrollWidth>el.clientWidth+1),
+        cells:[...grid.tBodies[0].rows].map(tr=>[...tr.querySelectorAll("td")].map(td=>td.textContent)),
+        lines:[...chart.querySelectorAll("[data-line]")].map(el=>[
+          el.dataset.line,el.getAttribute("stroke-width"),getComputedStyle(el).strokeDasharray,el.parentElement.querySelectorAll("text").length]),
+        peaks:document.querySelectorAll("[data-peak-category]").length
+      };
+    });
+    metrics[label]=result;
+    if(output) require("node:fs").writeFileSync(file("metrics")+".json",JSON.stringify(metrics,null,2));
+    assert.equal(result.doc,width);
+    assert.ok(result.selectedVisible);
+    assert.equal(result.overlap,false);
+    assert.equal(result.cells.length,5);
+    assert.ok(result.cells.every(r=>r.length===31));
+    assert.deepEqual(result.lines.map(l=>l.slice(1,3)),[["1.45","none"],["1.45","none"],["1.45","none"],["3","none"]]);
+    if(width===1280) assert.equal(result.scroll,result.visible);
+    else assert.ok(result.scroll>result.visible);
+    if(output){
+      await p.setViewportSize({width,height:1900});
+      for(const [selector,kind] of [["#monthly-graph","chart"],[".mo-sheet","matrix"]]){
+        const area=p.locator(selector);
+        await area.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+        await area.screenshot({path:file(label+"-"+kind)+".png",animations:"disabled"});
+      }
+      await p.setViewportSize({width,height:844});
+    }
+  }
+  await capture("money");
+  const tones=items=>items.slice(0,4).map(el=>getComputedStyle(el).color);
+  assert.deepEqual(await table.locator("tbody th").evaluateAll(tones),
+    await p.locator(".mo-legend button span").evaluateAll(tones));
+  assert.deepEqual(metrics.money.cells.map(r=>r[22]),["48.5","51.1","51.0","52.1","50.7"]);
+  assert.deepEqual(metrics.money.lines.map(l=>l[3]),[0,0,0,3]);
+  const scale=p.locator(".mo-scale");
+  assert.equal(await scale.inputValue(),"standard");
+  for (const mode of ["true","false","standard"]) {
+    await scale.selectOption(mode);
+    assert.equal(await day(),23);
+  }
+  for(const date of [7,20,25]){
+    await p.getByRole("button",{name:"キープ力のピーク "+date+"日 57.5",exact:true}).click();
+    assert.equal(await day(),date);
+  }
+  await p.locator(".mo-high button").first().click();
+  assert.equal(await day(),26);
+  for(const target of [".mo-focus details",".mo-help",".mo-peak-list"]){
+    const details=p.locator(target).first();
+    await details.locator(":scope > summary").click();
+    assert.ok(await details.evaluate(el=>el.open));
+    await details.locator(":scope > summary").click();
+  }
+  const first=table.locator("th").first();
+  const x=async()=>first.evaluate(el=>el.getBoundingClientRect().x);
+  const left=await x();
+  await p.locator(".mo-scroll").evaluate(el=>{el.scrollLeft=el.scrollWidth});
+  assert.equal(await x(),left);
+  await table.locator("tbody tr").nth(1).locator("td").last().locator("button").click();
+  assert.equal(await day(),31);
+  const current=()=>p.locator(".mo-legend [aria-pressed=true]").innerText();
+  assert.match(await current(),/恵まれ度/);
+  await table.locator("tbody tr").last().locator("td").nth(29).locator("button").click();
+  assert.equal(await day(),30);
+  assert.match(await current(),/恵まれ度/);
+  await p.selectOption(".mo-calendar select","22");
+  assert.equal(await day(),23);
+  await p.click("#month-all");
+  await p.locator('[data-peak-category="money"]').waitFor();
+  await capture("all");
+  assert.equal(metrics.all.peaks,4);
+  assert.deepEqual(metrics.all.cells.map(r=>r[22]),["+7","±0","+12","+1.4","+5"]);
+  await table.locator("tbody tr").nth(2).locator("td").nth(21).locator("button").click();
+  assert.match(await current(),/恋愛・対人/);
+  await table.locator("tbody tr").last().locator("td").nth(22).locator("button").click();
+  assert.match(await current(),/恋愛・対人/);
+  await p.locator("#month-all").press("ArrowRight");
+  assert.equal(await day(),23);
+  await plot.press("ArrowLeft");assert.equal(await day(),22);
+  assert.equal(calls.filter(c=>c.endsWith("/money/forecast")).length,1);
   assert.deepEqual(failures,[]);
 });

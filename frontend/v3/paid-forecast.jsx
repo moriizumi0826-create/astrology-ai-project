@@ -1,8 +1,8 @@
 import { calendarDays } from "./monthly-model.mjs";
 import { startMoney, isForecastGuest, validDay, monthlyOrigin, openTopic, openDailyToday, restoreViewedMonth, japanDay } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
-import { MoneyReasons, MonthlyChart, MoneyPeaks, useMonth } from "./money-detail.jsx";
-import { VERSION, reloadMessage, axes, measure, profileContract, checkForecast, supported } from "./money-outlook.mjs";
+import { MoneyReasons, MonthlyChart, MoneyPeaks, useMonth, axisKeys } from "./money-detail.jsx";
+import { VERSION, reloadMessage, measure, profileContract, checkForecast, supported } from "./money-outlook.mjs";
 import { profileRevision } from "./profile.mjs";
 import { memberCopy } from "./member-copy.mjs";
 import { TransitNatalSunMap, Horoscope3DMap } from "./horoscope-map.jsx";
@@ -2388,54 +2388,57 @@ function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth, model }) 
   );
 }
 
-function MonthlyScoreMatrix({ model,v2, dailyData, selectedSeriesKey, selectedDayIndex }) {
-  const keys = model.cash ? [...axes,"総合金運"].map((label,key)=>({key,label})) :
-    model.solo ? SCORE_KEYS.filter(k=>k.key===model.tab) : v2 ? MATRIX_KEYS : SCORE_KEYS;
-  return (
-    <GlassPanel className="border-gold/25 p-3 sm:p-8">
-      <h2 className="font-serif text-xl font-semibold text-gold sm:text-3xl">Monthly Score Matrix</h2><p className="mt-2 text-xs text-mist">{model.cash?"金運の活性度 0〜100 ｜ 中立 50":"分野別スコア −100〜＋100 ｜ 基準 0"}　日付で選択</p>
-      <div className="mt-4 overflow-x-auto sm:mt-6">
-        <table className="mo-matrix w-full min-w-[1780px] table-fixed border-collapse font-mono text-sm">
-          <thead>
-            <tr className="border-b border-white/15 text-[10px] uppercase tracking-[0.08em] text-mist sm:text-xs sm:tracking-[0.12em]">
-              <th className="w-[130px] py-3 pr-4 text-left">Sector</th>
-              {dailyData.map((day, index) => (
-                <th key={day.date || index} className="px-1 py-2 text-right">
-                  <button aria-pressed={selectedDayIndex===index} aria-label={index+1+"日"} onClick={()=>model.selectDay(index)} className="inline-flex h-8 w-full min-w-[34px] items-center justify-end px-1 sm:h-10 sm:px-2">
-                    {Number(String(day.date || "").slice(8, 10)) || index + 1}
-                  </button>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {keys.map((item) => (
-              <tr key={item.key} className="border-b border-white/10 last:border-0">
-                <th className="py-4 pr-4 text-left font-sans text-sm text-starlight sm:text-base">{item.label}</th>
-                {dailyData.map((day, index) => {
-                  const score = model.cash ? (item.key===4?day.overall:day.axes[item.key]) : scoreFor(day, item.key);
-                  const isSelectedCell = item.key === (model.cash ? model.axis : model.solo ? model.tab : selectedSeriesKey) && index === selectedDayIndex;
-                  return (
-                    <td key={`${item.key}-${day.date || index}`} className="px-1 py-2 text-right">
-                      <span
-                        className={cx(
-                          "inline-flex h-8 w-full min-w-[34px] items-center justify-end rounded-md px-1 transition sm:h-10 sm:rounded-lg sm:px-2",
-                          score >= (model.cash?50:0) ? "text-gold" : "text-outline",
-                          isSelectedCell && "border border-[#8b7cf6]/70 bg-[#4f3d71]/38 font-black text-[#ebdcff] shadow-[0_0_18px_rgba(139,124,246,0.3)]"
-                        )}
-                      >
-                        {model.cash?measure(score):formatScore(score)}
-                      </span>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </GlassPanel>
-  );
+function MonthlyScoreMatrix({model, v2, selectedSeriesKey, setSelectedSeriesKey}) {
+  const {cash,solo,tab,axis,index,days,rows,selectDay,setManual}=model;
+  const keys=cash ? [...axisKeys,{key:4,label:"総合金運"}] :
+    solo ? SCORE_KEYS.filter(k=>k.key===tab) : v2 ? MATRIX_KEYS : SCORE_KEYS;
+  const selected=cash ? axis : solo ? tab : selectedSeriesKey;
+  const scroller=React.useRef(null);
+  React.useLayoutEffect(()=>{
+    const box=scroller.current;
+    const reveal=()=>{
+      const cell=box.querySelector("thead [aria-pressed=true]");
+      if (!cell || !box.clientWidth) return;
+      const fixed=box.querySelector("th").offsetWidth;
+      const start=cell.getBoundingClientRect().left-box.getBoundingClientRect().left;
+      if (start<fixed-1 || start+cell.offsetWidth>box.clientWidth+1)
+        box.scrollLeft+=start-(box.clientWidth+fixed-cell.offsetWidth)/2;
+    };
+    reveal();
+    const watch=new ResizeObserver(reveal);
+    watch.observe(box);
+    return ()=>watch.disconnect();
+  },[index,tab,days.length]);
+  function choose(day,key) {
+    selectDay(day);
+    if (cash && key!==4) setManual(key);
+    if (!cash && !solo && key!=="total") setSelectedSeriesKey(key);
+  }
+  return <section className="mo-sheet">
+    <h2>日別スコア表</h2>
+    <div className="mo-scroll" ref={scroller} role="region" aria-label="日別スコア表" tabIndex={0}>
+      <table className="mo-matrix" style={{"--day-count":days.length}} aria-label={cash?"金運の活性度 0〜100 中立50":"分野別スコア −100〜＋100 基準0"}>
+        <thead><tr>
+          <th scope="col">{Number(model.date.slice(5,7))}月</th>
+          {days.map(({date},i)=><th scope="col" key={date} data-current={i===index}>
+            <button aria-label={i+1+"日"} aria-pressed={i===index} onClick={()=>selectDay(i)}>{i+1}</button>
+          </th>)}
+        </tr></thead>
+        <tbody>{keys.map(({key,label,color})=><tr key={key}>
+          <th scope="row" style={{color}}>{label}</th>
+          {days.map((day,i)=>{
+            const value=cash ? (key===4 ? rows[i].overall : rows[i].axes[key]) : scoreFor(day,key);
+            const text=cash ? measure(value) : formatScore(value);
+            const active=i===index && key===selected;
+            return <td key={day.date} data-current={i===index} data-active={active}>
+              <button tabIndex={i===index?0:-1} aria-label={(i+1)+"日 "+label+" "+(Number.isFinite(value)?text:"欠測")}
+                onClick={()=>choose(i,key)} style={{color:Number.isFinite(value)&&value>=(cash?50:0)?"#f5d688":"#d0d1df"}}>{text}</button>
+            </td>;
+          })}
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </section>;
 }
 
 function AnnualScoreMatrix({ v2, data, selectedSeriesKey, selectedMonthIndex }) {
@@ -2682,8 +2685,8 @@ function Matrix({
               <p className="text-gold">{item.label}</p><p>{item.description||"解釈文がありません。"}</p>
             </article>):<p>この月に該当する配置はありません。</p>}
         </GlassPanel>}
-        <MonthlyScoreMatrix model={model} v2={modern} dailyData={model.cash?model.rows:model.days} selectedSeriesKey={selectedSeriesKey} selectedDayIndex={safeSelectedDayIndex} />
-        {model.cash?<MoneyPeaks model={model}/>:!limited && !pending &&
+        <MonthlyScoreMatrix model={model} v2={modern} selectedSeriesKey={selectedSeriesKey} setSelectedSeriesKey={setSelectedSeriesKey} />
+        {model.cash?<details className="mo-peak-list"><summary>ピーク一覧と各日の根拠</summary><MoneyPeaks model={model}/></details>:!limited && !pending &&
           <MonthlyPeakDetailTable model={model} forecast={forecast} activeYear={activeYear} selectedMonth={selectedMonth}/>}
       </>}
     </>

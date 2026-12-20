@@ -55,20 +55,29 @@ export function strongestAxes(row) {
   return values.flatMap((value,i)=>Number.isFinite(value) && value===maximum ? [i] : []);
 }
 
-// Each gap ends both the spline and its area fill.
-export function segments(values,x,y) {
-  const paths=[];
-  let part;
-  values.forEach((v,j)=>{
-    if (!Number.isFinite(v)) { part=null; return; }
-    if (!part) {
-      part={start:x(j),end:x(j),path:"M"+x(j)+" "+y(v)};
-      paths.push(part);
-    } else {
-      const mid = (x(j-1)+x(j))/2;
-      part.path+=" C"+mid+" "+y(values[j-1])+" "+mid+" "+y(v)+" "+x(j)+" "+y(v);
-      part.end=x(j);
+// Equal day spacing. Use harmonic tangents within a monotone run and
+// flatten turning points. A missing day splits both the line and fill.
+export function segments(values, x, y) {
+  const paths = [];
+  for (let i = 0; i < values.length;) {
+    if (!Number.isFinite(values[i])) { i++; continue; }
+    const start = i;
+    while (i < values.length && Number.isFinite(values[i])) i++;
+    const points = values.slice(start,i).map(value => y(value));
+    const delta = points.slice(1).map((value,j) => value - points[j]);
+    const slopes = points.map((_,j) => {
+      if (j === 0) return delta[0] ?? 0;
+      if (j === delta.length) return delta[j-1];
+      const a = delta[j-1], b = delta[j];
+      return a*b <= 0 ? 0 : 2*a*b/(a+b);
+    });
+    let path = `M${x(start)} ${points[0]}`;
+    for (let j = 0; j < delta.length; j++) {
+      const left = x(start+j), right = x(start+j+1);
+      const third = (right-left)/3;
+      path += ` C${left+third} ${points[j]+slopes[j]/3} ${right-third} ${points[j+1]-slopes[j+1]/3} ${right} ${points[j+1]}`;
     }
-  });
+    paths.push({start:x(start),end:x(i-1),path});
+  }
   return paths;
 }
