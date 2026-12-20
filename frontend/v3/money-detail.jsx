@@ -4,7 +4,7 @@ import { featurePolicy } from "./feature-policy.mjs";
 import { profileRevision } from "./profile.mjs";
 import { registrationOpen } from "./member-copy.mjs";
 import { axes, measure, reloadMessage, profileContract, checkForecast, supported } from "./money-outlook.mjs";
-import { japanDay, monthlyTabs, saveMonthly, rememberViewedMonth } from "./money-navigation.mjs";
+import { isForecastGuest, japanDay, monthlyTabs, saveMonthly, rememberViewedMonth } from "./money-navigation.mjs";
 import { alignMoney, exampleMonth, monthPeaks, strongestAxes, segments } from "./monthly-model.mjs";
 import { range } from "./money-period.mjs";
 import "./money-detail.css";
@@ -18,7 +18,7 @@ const isoLabel = date => Number(date.slice(5,7))+"月"+Number(date.slice(-2))+"�
 const signed = v => Number.isFinite(v) ? (v>0?"+":v===0?"±":"")+v : "—";
 
 export function useMonth({session,origin,forecast,days,active,series,topic,reset,refresh,onYear,onMonth}) {
-  const guest=session.state==="anonymous" && !session.user_id;
+  const guest=isForecastGuest(session);
   const allowed=featurePolicy(session).stellarForecast;
   const revision=profileRevision();
   const [tab,setTab]=useState(()=>origin?.view==="monthly" ?
@@ -29,8 +29,9 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
   const [autoDate,setAutoDate]=useState(origin?.annual?"annual":origin?.implicit?"peak":null);
   const [result,setResult]=useState(null);
   const [retry,retryRequest]=useState(0);
-  const [warning,setWarning]=useState("");
+  const [fallbackMonth,setFallbackMonth]=useState(origin?.outside ? origin.date.slice(0,7) : null);
   const month=days[0].date.slice(0,7);
+  const warning=fallbackMonth===month ? "対象期間外のため、今月を表示しています。" : "";
   const year=Number(month.slice(0,4)), monthIndex=Number(month.slice(5))-1;
   const sample=useMemo(()=>guest?exampleMonth(year,monthIndex):null,[guest,year,monthIndex]);
   const basis=[session.user_id,revision,month,retry].join("/");
@@ -63,7 +64,7 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
         if (!live) return;
         if (error.status===422 && error.message==="対象期間外です。" && month!==japanDay().slice(0,7)) {
           const now=japanDay();
-          setWarning("対象期間外のため、今月を表示しています。");
+          setFallbackMonth(now.slice(0,7));
           setAutoDate("peak"); setDesired(Number(now.slice(-2))); onMonth(Number(now.slice(5,7))-1); onYear(Number(now.slice(0,4)));
         } else if ([401,403,503].includes(error.status)) reset(error);
         else setResult({basis,error});
@@ -72,7 +73,7 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
     // Date, axis and zoom within one calendar month never start a second request.
   },[ask,basis]);
   useEffect(()=>{if(conflict)reset()},[conflict]);
-  useEffect(()=>{
+  React.useLayoutEffect(()=>{
     if (!autoDate || !rows || !cash) return;
     const first=rows.find(r=>Number.isFinite(r.overall));
     const wanted=autoDate==="annual" ? peaks[origin?.representativeAxis??4]?.dates[0]
@@ -89,7 +90,7 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
     if (next===tab) return;
     setAutoDate(null);setManual(null);setTab(next);
   };
-  const chooseMonth=i=>{setAutoDate(null);onMonth(i)};
+  const chooseMonth=i=>{setFallbackMonth(null);setAutoDate(null);onMonth(i)};
   const focusPeak=day=>{
     switchTab("money");selectDay(Number(day.slice(-2))-1);
     document.getElementById("monthly-graph")?.scrollIntoView({block:"start",behavior:"instant"});

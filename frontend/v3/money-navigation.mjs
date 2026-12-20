@@ -35,13 +35,31 @@ function monthlyRoute(hash) {
   return {date:match[1], ...displayChoice({tab:match[2],series:match[3]})};
 }
 
-export function monthlyOrigin(route, stored = history.state, today = japanDay()) {
+// Guests never request /money/forecast. Match its inclusive year range using
+// the last day before the three-month cutoff (Japan calendar, no local DST).
+function guestYearAllowed(date, today) {
+  const [year, month, day] = today.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month + 3, 0)).getUTCDate();
+  const end = new Date(Date.UTC(year, month - 1 + 3, Math.min(day, lastDay) - 1));
+  const requested = Number(date.slice(0, 4));
+  return requested >= 1900 && requested <= Math.max(2027, end.getUTCFullYear());
+}
+
+export const isForecastGuest = session => session.state === "anonymous" && !session.user_id;
+
+export function monthlyOrigin(route, stored = history.state, today = japanDay(), guest = false) {
   const state = stored?.monthly;
   const old = stored?.moneySelection;
   const saved = validDay(state?.date) && monthlyTabs.includes(state.tab) ? state : null;
   const legacy = validDay(old?.date) && ["daily","monthly","annual"].includes(old.view) ? old : null;
   if (!route && !saved) return forecastSelection();
   const source = saved || legacy || route;
+  if (guest && source.date && !guestYearAllowed(source.date, today)) {
+    const choice = {tab:"money", ...displayChoice(source)};
+    // Discard the invalid month's desired day and any legacy annual peak.
+    return {view:"monthly", date:today, ...choice, direct:!!route, outside:true,
+      desired:Number(today.slice(-2)), implicit:choice.tab==="money"};
+  }
   const date = source.date || today;
   return {
     view:"monthly", date, tab:"money", ...displayChoice(source),

@@ -77,3 +77,32 @@ test("old links and stored display preferences normalize to the same monthly fra
   assert.equal(saved.desired,31);assert.equal(saved.axis,0);assert.equal(saved.zoom,false);
   assert.equal(monthlyOrigin({date:null},{},"2027-03-21").implicit,true);
 });
+
+test("guest year limits match the inclusive API years and exclusive three-month cutoff",()=>{
+  const preview=(date,today="2027-01-01")=>monthlyOrigin({date},{},today,true);
+  for (const date of ["1899-12-31","2099-08-31"]) {
+    const choice=preview(date);
+    assert.equal(choice.outside,true);
+    assert.equal(choice.date,"2027-01-01");
+    assert.equal(choice.implicit,true);
+    assert.equal(monthlyOrigin({date},{},"2027-01-01",false).date,date);
+  }
+  for (const date of ["1900-01-01","2024-02-29","2027-12-31"])
+    assert.equal(preview(date).date,date);
+  assert.equal(preview("2028-12-31","2027-10-01").outside,true);
+  assert.equal(preview("2028-12-31","2027-10-02").date,"2028-12-31");
+  assert.equal(preview("2029-01-01","2027-11-30").outside,true);
+});
+
+test("out-of-range guest history retains the tab but drops stale day and peak preferences",()=>{
+  const date="2099-08-31", today="2027-01-01";
+  const old=monthlyOrigin({date},{moneySelection:{view:"annual",date,axis:3}},today,true);
+  assert.equal(old.implicit,true);
+  assert(!old.annual);
+  const choice=monthlyOrigin(null,{monthly:{date,desired:31,tab:"all",series:"love"}},today,true);
+  assert.equal(choice.date,today);
+  assert.equal(choice.desired,1);
+  assert.equal(choice.tab,"all");
+  assert.equal(choice.series,"love");
+  assert.equal(choice.implicit,false);
+});

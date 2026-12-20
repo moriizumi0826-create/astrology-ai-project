@@ -76,6 +76,48 @@ for(const width of [1280,390,320]) test("outlook navigation "+width,async t=>{
 });
 
 const widths=[1280,390,320];
+for (const width of widths) test("guest range correction before preview and authentication "+width,async t=>{
+  const {p,calls,shot}=await setup(t,width,null);
+  // January in Japan, still December in the simulated device time zone.
+  await p.clock.setFixedTime(new Date("2026-12-31T15:10:00Z"));
+  await p.addInitScript(()=>{
+    window.previewMonths=[];
+    new MutationObserver(()=>{
+      const label=document.querySelector(".mo-heading h2 span")?.textContent;
+      if(label && !window.previewMonths.includes(label)) window.previewMonths.push(label);
+    }).observe(document,{childList:true,subtree:true,characterData:true});
+  });
+  await p.goto(direct+"?date="+(width===320?"1899-12-31":"2099-08-31"));
+  await p.locator(".mo-login").waitFor();
+  assert.deepEqual(await p.evaluate(()=>window.previewMonths),["2027年1月"]);
+  assert.match(await p.innerText("#monthly-graph [role=status]"),/対象期間外のため、今月/);
+  assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"23");
+  assert.equal(await p.evaluate(()=>history.state.monthly.date),"2027-01-23");
+  assert.equal(p.url(),direct+"?date=2027-01-23");
+  await shot("guest-range","#monthly-graph");
+  const change=width===390;
+  if(change){
+    await p.locator(".mo-months button").nth(1).click();
+    await p.click('.mo-meta [aria-label="翌日"]');
+    assert.doesNotMatch(await p.innerText("#monthly-graph"),/対象期間外/);
+  }
+  const expected=change?"2027-02-24":"2027-01-23";
+  assert(!calls.some(c=>c.endsWith("/forecast")||c.endsWith("/profile")||c.endsWith("/readings")||c.includes("yearly")));
+  await p.locator(".mo-login a").filter({hasText:change?"新規登録":"ログイン"}).click();
+  await p.fill("#login-id","demo");
+  await p.fill("#login-password","demo");
+  assert.equal(await p.evaluate(()=>JSON.parse(sessionStorage.getItem("v3-return-money")).date),expected);
+  const request=p.waitForRequest(r=>r.url().endsWith("/money/forecast"));
+  await p.click("#login-form button[type=submit]");
+  assert.equal((await request).postDataJSON().date,expected);
+  await p.locator(".mo-aux").waitFor();
+  assert.equal(await p.evaluate(()=>history.state.monthly.date),expected);
+  assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),expected.slice(-2));
+  assert.match(await p.innerText("#monthly-graph"),/あなたの予報/);
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem("v3-return-money")),null);
+  await shot("member-range","#monthly-graph");
+});
+
 for (const width of widths) for (const action of ["ログイン","新規登録"]) test("return to last date and tab via "+action+" "+width,async t=>{
   const {p,calls,shot}=await setup(t,width,null);
   await p.goto(origin+"/demo/anonymous/example");

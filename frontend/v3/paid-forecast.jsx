@@ -1,5 +1,5 @@
 import { calendarDays } from "./monthly-model.mjs";
-import { startMoney, monthlyOrigin, openTopic, dailyForecastRange, japanDay } from "./money-navigation.mjs";
+import { startMoney, isForecastGuest, monthlyOrigin, openTopic, dailyForecastRange, japanDay } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
 import { MoneyReasons, MonthlyChart, MoneyPeaks, useMonth } from "./money-detail.jsx";
 import { VERSION, reloadMessage, axes, measure, profileContract, checkForecast, supported } from "./money-outlook.mjs";
@@ -2934,7 +2934,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
   const [forecast, setForecast] = useState(() => (CAN_ACCESS_PREMIUM && !money && !v2 ? getForecast() : null));
   const [readingPayload, setReadingPayload] = useState(() => money ? {} : getStoredReadingResult({ allowStale: true }) || {});
   const [readingStorageHydrated, setReadingStorageHydrated] = useState(forceRefresh || !!money);
-  const [resume] = useState(()=>monthlyOrigin(money));
+  const [resume] = useState(()=>monthlyOrigin(money, history.state, japanDay(), isForecastGuest(session)));
   const [activeYear, setActiveYear] = useState(() => resume ? Number(resume.date.slice(0,4)) : forecastYear(forecast));
   const [yearDialogOpen, setYearDialogOpen] = useState(false);
   const [premiumPromptOpen, setPremiumPromptOpen] = useState(false);
