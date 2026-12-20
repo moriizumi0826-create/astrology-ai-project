@@ -91,10 +91,6 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
     setAutoDate(null);setManual(null);setTab(next);
   };
   const chooseMonth=i=>{setFallbackMonth(null);setAutoDate(null);onMonth(i)};
-  const focusPeak=day=>{
-    switchTab("money");selectDay(Number(day.slice(-2))-1);
-    document.getElementById("monthly-graph")?.scrollIntoView({block:"start",behavior:"instant"});
-  };
   const error=current?.error;
   const accountLink=<a href="/account.html#profile-editor" onClick={rememberViewedMonth}>
     {status==="profile_missing"?"出生情報を設定":status==="time_missing"?"出生時刻を設定":"出生情報を編集"}</a>;
@@ -110,7 +106,7 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
   else if (cash && !rows) notice="金運の推移を計算しています…";
   else if (!cash && !guest && !forecast) notice="月間の予報を読み込んでいます…";
   return {date,index,desired,tab,cash,solo,axis,manual,zoom,setZoom,setManual,selectDay,switchTab,
-    rows,peaks,guest,allowed,notice,warning,tied,focusPeak,chooseMonth,accountLink,
+    rows,peaks,guest,allowed,notice,warning,tied,chooseMonth,accountLink,
     days:sample||days,yearLimit:data?.last_year, conflict};
 }
 

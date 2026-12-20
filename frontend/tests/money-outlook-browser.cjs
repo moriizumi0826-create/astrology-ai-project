@@ -371,3 +371,94 @@ test("forced refresh, explicit year selection retains the date and requests one 
   assert.equal(calls.filter(c=>c.endsWith("/money/forecast")).length,count+1);
   assert.deepEqual(failures,[]);
 });
+
+// Pinned to the synthetic noon profile and the 5396209 December 2026 event row.
+async function openPeakTable(p){
+  await p.clock.setFixedTime(new Date("2026-12-19T12:00:00Z"));
+  await p.goto(origin+"/index.html#forecast");
+  await p.getByRole("button",{name:"月間",exact:true}).first().click();
+  await p.locator(".mo-plot").waitFor();
+  assert.equal(await p.locator("#month-all").getAttribute("aria-selected"),"true");
+  if(!/2026年/.test(await p.innerText(".mo-heading h2"))){
+    await p.getByRole("button",{name:/年の表示年を変更/}).click();
+    await p.getByRole("button",{name:"2026年",exact:true}).click();
+    await p.locator(".mo-heading h2").filter({hasText:"2026年"}).waitFor();
+  }
+  await p.locator('[data-peak-category="money"]').waitFor();
+}
+
+for(const width of widths) test("common monthly event rows "+width,async t=>{
+  const {p,shot}=await setup(t,width);
+  await openPeakTable(p);
+  const panel=p.getByText("月間ピーク詳細",{exact:true}).locator("xpath=../..");
+  const rows=panel.locator("article");
+  const money=panel.locator('[data-peak-category="money"]');
+  await money.scrollIntoViewIfNeeded();
+  assert.deepEqual(await rows.locator("h3").allInnerTexts(),["一般・健康","仕事","恋愛・対人","金運"]);
+  for(const row of await rows.all()){
+    assert.equal(await row.locator("svg").count(),1);
+    assert.equal(await row.locator('[aria-label^="活性度 "],[aria-label^="注意度 "]').count(),2);
+    assert.match(await row.innerText(),/主要期間/);
+  }
+  assert.equal(await money.locator('[aria-label="活性度 7.16"]').count(),1);
+  assert.equal(await money.locator('[aria-label="注意度 1.2"]').count(),1);
+  const text=await money.innerText();
+  assert.match(text,/12\/10 - 12\/13\s+山場 12\/11/);
+  assert.deepEqual(await money.locator("span[title]").allInnerTexts(),
+    ["SATURN順行化","MARS MERCURY 90°","MERCURY MARS 120°","SUN VENUS 150°"]);
+  assert.ok(text.includes("これまでの予算実績と実際の収支を比較し、より精度の高い家計・財務計画を立てる時期です。"));
+  assert.ok(text.includes("無理のある目標設定を改め、ストレスなく継続できる予算枠を設定してください。"));
+  assert.doesNotMatch(text,/非対応|代表日|総合金運/);
+  await shot("event-rows","[data-peak-category=money]");
+  if(process.env.PEAK_SCREENS){
+    // Keep the fixed site header clear of the full panel capture.
+    const original=p.viewportSize();
+    const height=Math.ceil((await panel.boundingBox()).height)+300;
+    await p.setViewportSize({width,height});
+    await panel.evaluate(el=>el.scrollIntoView({behavior:"instant",block:"center"}));
+    await panel.screenshot({path:path.join(process.env.PEAK_SCREENS,"月間ピーク詳細-"+width+".png"),animations:"disabled"});
+    await p.setViewportSize(original);
+  }
+  const day=await p.locator(".mo-plot").getAttribute("aria-valuenow");
+  for(const tab of ["work","love","general","money","all"]){
+    await p.click("#month-"+tab);
+    if(tab==="money") await p.locator(".mo-aux").waitFor();
+    assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),day);
+    assert.equal(await p.locator("[data-peak-category]").count(),tab==="money"?0:tab==="all"?4:1);
+    if(tab==="money") assert.equal(await p.locator(".mo-plot [data-line]").count(),4);
+  }
+  assert.equal(await money.innerText(),text);
+});
+
+test("common monthly event rows distinguish old API, missing data and quiet month",async t=>{
+  const {p,failures}=await setup(t,320);
+  await p.route("**/api/v3/yearly-forecast/detail?**",async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    if(params.get("scope")!=="month") return route.continue();
+    const response=await route.fetch();
+    const data=await response.json();
+    const periods=data.monthly_peak_periods;
+    if(params.get("month")==="11") delete periods.money;
+    if(params.get("month")==="10") periods.money=[];
+    if(params.get("month")==="9") periods.money[0].activation=null;
+    await route.fulfill({response,json:data});
+  });
+  await openPeakTable(p);
+  const money=p.locator('[data-peak-category="money"]');
+  const original=await money.innerText();
+  for(const i of [11,10,9,12]){
+    await p.locator(".mo-months button").nth(i-1).click();
+    await money.waitFor();
+    const text=await money.innerText();
+    if(i===12) assert.equal(text,original);
+    else if(i===10){
+      assert.match(text,/大きな山は少なめ。日々のペースを整える月です。/);
+      assert.equal(await money.locator('[aria-label="活性度 0"],[aria-label="注意度 0"]').count(),2);
+    } else {
+      assert.match(text,/ピーク情報を取得できません/);
+      assert.doesNotMatch(text,/大きな山|山場|7\.16/);
+      assert.equal(await money.locator("[aria-label]").count(),0);
+    }
+  }
+  assert.deepEqual(failures,[]);
+});

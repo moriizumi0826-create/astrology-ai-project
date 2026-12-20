@@ -175,6 +175,7 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
         subset={d["date"]:d["overall"] for d in month["rows"]}
         assert all(subset[d["date"]]==d["overall"] for d in outlook["daily"] if d["date"].startswith(key))
     summary=post(YEAR,dict(PROFILE,**YES))
+    assert "monthly_peak_periods" not in summary
     assert "cache_key" not in summary["cache"] and len(summary["yearly_data"])==365
     for data,month in zip(summary["money_months"],annual["rows"],strict=True):
         assert data["scores"]["money"] == month["money"]
@@ -182,7 +183,7 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
     for scope in ["annual","month","day"]:
         d=post(YEAR+f"/detail?scope={scope}&date=2026-12-19&month=12",dict(PROFILE,**YES))
         assert d["money_master"]==summary["money_master"] and d["money_peaks"]==summary["money_peaks"]
-        assert "money" not in d.get("monthly_peak_periods",{})
+        assert ("money" in d.get("monthly_peak_periods",{})) == (scope=="month")
         if scope=="month":
             post_v2_peaks=d["monthly_peak_periods"]
             post_v2_text=d["monthly_overviews"]
@@ -205,11 +206,48 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
     assert legacy["monthly_overviews"]==post_v2_text
     for field in ("general_health","work","love"):
         assert legacy["monthly_peak_periods"][field]==post_v2_peaks[field]
+    # Only the presentation fields from the event calculation may cross
+    # the V2 boundary. In particular the old graph_score stays private.
+    expected = []
+    for period in legacy["monthly_peak_periods"]["money"]:
+        projected = {k: period[k] for k in ("activation", "caution", "start_date", "end_date",
+                                            "peak_date", "summary", "caution_text")}
+        projected["factors"] = [{k: f[k] for k in ("label", "tone")} for f in period["factors"][:4]]
+        expected.append(projected)
+    assert expected and post_v2_peaks["money"] == expected
     for before,after,row in zip(old["yearly_data"],summary["yearly_data"],daily,strict=True):
         assert row["date"]==after["date"] and row["overall"]==pytest.approx((after["scores"]["money"]+100)/2)
         a,b=before["scores"],after["scores"]
         assert all(a[k]==b[k] for k in ("general","work","love"))
         assert b==m.graph_scores(a,b["money"])
+
+
+def test_month_event_periods_require_eligible_matching_profile(client, monkeypatch):
+    url = YEAR + "/detail?scope=month&month=12"
+    body = dict(PROFILE, **YES)
+    for role, code in [("anonymous", 401), ("none", 403), ("expired", 403)]:
+        assert client.post(url, json=body, headers={"x-fixture": role}).status_code == code
+    monkeypatch.setattr(api.yearly, "monthly_money_event_periods",
+                        lambda *_: pytest.fail("not authorized for money event periods"))
+    for mode, status in [("unknown", "time_unknown"), ("temporary", "time_temporary"),
+                         ("unset", "time_missing"), ("missing", "profile_missing"),
+                         ("updated", "profile_mismatch"), ("noon", "profile_mismatch")]:
+        payload = {**body, "longitude": 120} if mode == "noon" else body
+        response = client.post(url, json=payload, headers={"x-profile": mode})
+        assert response.status_code == 200
+        data = response.json()
+        assert data["money_status"] == status and not data["money_peaks"]
+        assert set(data["monthly_peak_periods"]) == {"general_health", "work", "love"}
+
+
+def test_missing_period_rules_do_not_claim_quiet_month(client, monkeypatch):
+    peaks = api.yearly.monthly_peak_service
+    original = peaks.load_monthly_peak_period_rules()
+    monkeypatch.setattr(peaks, "load_monthly_peak_period_rules",
+                        lambda: tuple(r for r in original if r["Category"] != "money"))
+    result = client.post(YEAR + "/detail?scope=month&month=12", json=dict(PROFILE, **YES))
+    assert result.status_code == 200 and result.json()["money_status"] == "ok"
+    assert "money" not in result.json()["monthly_peak_periods"]
 
 
 def test_representative_date_and_master_reload(monkeypatch):

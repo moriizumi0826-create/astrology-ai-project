@@ -121,6 +121,10 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
             result = yearly.build_yearly_forecast_detail(
                 forecast, scope=scope, year=year, month=month,
                 day_date=day_date.isoformat() if day_date else None)
+            if scope == "month" and chart and status == "ok":
+                periods = yearly.monthly_money_event_periods(requested, year, month)
+                if periods is not None:
+                    result["monthly_peak_periods"]["money"] = periods
             for key in yearly.YEARLY_FORECAST_SUMMARY_KEYS:
                 if key.startswith("money_"):
                     result[key] = forecast[key]

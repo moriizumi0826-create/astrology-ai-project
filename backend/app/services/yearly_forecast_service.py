@@ -2099,6 +2099,32 @@ def _cached_yearly_forecast(
     )
 
 
+def monthly_money_event_periods(birth_input: BirthInput, year: int, month: int) -> list[dict[str, Any]] | None:
+    """Return only the common peak row fields, never the event ranking score."""
+    from calendar import monthrange
+    from backend.app.services.display_time import display_scope
+
+    with display_scope(birth_input.display_timezone_name), _YEARLY_CALCULATION_LOCK:
+        # Period segments always break on month boundaries. Keep the temporary
+        # event ranking local and independent of the cached V2 yearly series.
+        if not monthly_peak_service.has_monthly_peak_rules("money"):
+            return None
+        natal = _build_natal_points(birth_input)
+        days = []
+        for day in range(1, monthrange(year, month)[1] + 1):
+            row = _build_day_forecast(date(year, month, day), birth_input, *natal)
+            days.append({key: row[key] for key in ("date", "scores", "monthly_peak")})
+        periods = monthly_peak_service.build_monthly_peak_periods(days).get("money")
+        if periods is None:
+            return None
+        fields = ("start_date", "end_date", "peak_date", "activation", "caution", "summary", "caution_text")
+        return [
+            {**{key: item.get(key) for key in fields},
+             "factors": [{"label": f["label"], "tone": f["tone"]} for f in item["factors"][:4]]}
+            for item in periods
+        ]
+
+
 def generate_yearly_forecast(
     birth_input: BirthInput,
     year: int = FORECAST_YEAR,

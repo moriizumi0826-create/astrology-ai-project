@@ -1,5 +1,5 @@
 import { calendarDays } from "./monthly-model.mjs";
-import { startMoney, isForecastGuest, monthlyOrigin, openTopic, dailyForecastRange, japanDay } from "./money-navigation.mjs";
+import { startMoney, isForecastGuest, validDay, monthlyOrigin, openTopic, dailyForecastRange, japanDay } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
 import { MoneyReasons, MonthlyChart, MoneyPeaks, useMonth } from "./money-detail.jsx";
 import { VERSION, reloadMessage, axes, measure, profileContract, checkForecast, supported } from "./money-outlook.mjs";
@@ -558,6 +558,9 @@ function mergeYearlyForecastDetail(forecast, detail) {
     const incomingPeaks = detail.monthly_peak_periods || detail.monthlyPeakPeriods || {};
     const mergedPeaks = {};
     new Set([...Object.keys(currentPeaks), ...Object.keys(incomingPeaks)]).forEach((genre) => {
+      // V2 can be served by an older API without the money row. Keep the
+      // presence of an empty list distinct from a missing month.
+      if (genre === "money" && current.money_version) return;
       mergedPeaks[genre] = mergeUniqueForecastItems(
         currentPeaks[genre],
         incomingPeaks[genre],
@@ -575,6 +578,11 @@ function mergeYearlyForecastDetail(forecast, detail) {
       ...current,
       monthly_overviews: { ...currentMonthlyOverviews, ...incomingMonthlyOverviews },
       monthly_peak_periods: mergedPeaks,
+      ...(current.money_version && {moneyEventPeriods: {
+        ...current.moneyEventPeriods,
+        [detailMonth]: detail.money_status==="ok" && Array.isArray(incomingPeaks.money)
+          ? incomingPeaks.money : null,
+      }}),
       monthly_sun_themes: mergePeriodItems("monthly_sun_themes"),
       monthly_mars_themes: mergePeriodItems("monthly_mars_themes"),
       annual_category_aspects: mergePeriodItems("annual_category_aspects"),
@@ -2251,15 +2259,21 @@ function LegacyMonthlyChart({
 function monthlyPeakPeriodsForMonth(forecast, year, monthIndexValue) {
   const key = `${year}-${String(monthIndexValue + 1).padStart(2, "0")}`;
   const source = forecast?.monthly_peak_periods || forecast?.monthlyPeakPeriods || {};
-  return Object.fromEntries(MONTHLY_PEAK_CATEGORIES.map(({ key: category }) => [
-    category,
-    (Array.isArray(source?.[category]) ? source[category] : [])
-      .filter((period) => String(period?.start_date || period?.startDate || "").slice(0, 7) === key)
-      .sort((first, second) => (
-        Number(second?.activation || 0) + Number(second?.caution || 0)
-        - Number(first?.activation || 0) - Number(first?.caution || 0)
-      )),
-  ]));
+  return Object.fromEntries(MONTHLY_PEAK_CATEGORIES.map(({ key: category }) => {
+    const money = category === "money" && forecast?.money_version;
+    const items = money ? forecast.moneyEventPeriods?.[monthIndexValue+1] : source[category];
+    const inMonth = period => String(period?.start_date || period?.startDate || "").slice(0,7) === key;
+    if (!Array.isArray(items) || (money && (forecast.money_status !== "ok" ||
+      items.some(item => !inMonth(item) || !Number.isFinite(item.activation) || !Number.isFinite(item.caution)
+        || ![item.start_date,item.peak_date,item.end_date].every(day=>validDay(day) && day.startsWith(key+"-"))
+        || item.start_date>item.peak_date || item.peak_date>item.end_date || !item.summary)))) {
+      return [category, null];
+    }
+    return [category, items.filter(inMonth).sort((first, second) => (
+      Number(second?.activation || 0) + Number(second?.caution || 0)
+      - Number(first?.activation || 0) - Number(first?.caution || 0)
+    ))];
+  }));
 }
 
 function peakPeriodDate(value) {
@@ -2282,22 +2296,17 @@ function PeakMeter({ label, value, color }) {
   );
 }
 
-function MoneyPeak({forecast, month, onPick}) {
+function MoneyPeak({forecast, month}) {
   const year = forecastYear(forecast);
   const key = month == null ? String(year) : year+"-"+String(month+1).padStart(2,"0");
   const valid=forecast.money_months?.some(m=>m.date.startsWith(key) && m.valid>0);
   const peak=valid?forecast.money_peaks?.[key]?.[4]:null;
   const date=peak?.representative;
   const fact=peak?.dates?.length ? <><p>ピーク日 {peak.dates.join("、")}</p>
-    {date && (onPick?<button className="py-2 text-gold underline" onClick={()=>onPick(date)}>代表日 {date}</button>:<p>代表日 {date}</p>)}</>:null;
+    {date && <p>代表日 {date}</p>}</>:null;
   const score=!peak?"—":fact?measure(peak.value):"突出したピークなし";
-  const note=<small className="block text-mist">金運の活性度・注意度メーターと主要期間は非対応です。</small>;
+  const note=month == null && <small className="block text-mist">金運の活性度・注意度メーターと主要期間は非対応です。</small>;
   const reasons=<MoneyReasons reasons={peak?.reasons}/>;
-  if (onPick) return <article className="grid gap-3 py-4 text-sm leading-6 lg:grid-cols-[150px_minmax(210px,0.8fr)_150px_minmax(0,1.45fr)] lg:gap-5">
-    <h3 className="flex items-start gap-2 font-serif text-lg"><WalletCards className="text-gold"/>金運</h3>
-    <div>総合金運のピーク（0〜100）<b className="block text-xl text-gold">{score}</b>{note}</div>
-    <div>{fact}</div><div>{reasons}</div>
-  </article>;
   return <section className="my-4 min-h-0 space-y-2 overflow-y-auto text-sm leading-7 text-starlight">
     <h3 className="font-bold text-gold">総合金運のピーク（0〜100）　{score}</h3>{fact}{reasons}{note}
   </section>;
@@ -2316,14 +2325,16 @@ function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth, model }) 
         <span className="font-mono text-[10px] font-bold text-mist sm:text-xs">{MONTH_LABELS[selectedMonth]}</span>
       </div>
       <div className="divide-y divide-white/10">
-        {MONTHLY_PEAK_CATEGORIES.filter(c => model.solo ? c.key===(model.tab==="general"?"general_health":model.tab) : !forecast?.money_version || c.key!=="money").map(({ key, label, Icon, color }) => {
-          const period = periodByCategory[key]?.[0] || null;
+        {MONTHLY_PEAK_CATEGORIES.filter(c => !model.solo || c.key===(model.tab==="general"?"general_health":model.tab)).map(({ key, label, Icon, color }) => {
+          const periods = periodByCategory[key];
+          const period = periods?.[0];
+          const quiet = periods?.length === 0;
           const factors = Array.isArray(period?.factors) ? period.factors.slice(0, 4) : [];
           const startDate = peakPeriodDate(period?.start_date || period?.startDate);
           const endDate = peakPeriodDate(period?.end_date || period?.endDate);
-          const periodLabel = startDate && endDate ? `${startDate} - ${endDate}` : "大きな山は少なめ";
+          const periodLabel = startDate && endDate ? `${startDate} - ${endDate}` : quiet ? "大きな山は少なめ" : "—";
           return (
-            <article key={key} className="grid gap-3 py-4 sm:py-5 lg:grid-cols-[150px_minmax(210px,0.8fr)_150px_minmax(0,1.45fr)] lg:items-start lg:gap-5">
+            <article key={key} data-peak-category={key} className="grid gap-3 py-4 sm:py-5 lg:grid-cols-[150px_minmax(210px,0.8fr)_150px_minmax(0,1.45fr)] lg:items-start lg:gap-5">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="grid size-8 shrink-0 place-items-center rounded-md border border-white/10 bg-white/[0.04]" style={{ color }}>
                   <Icon size={16} aria-hidden="true" />
@@ -2331,8 +2342,8 @@ function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth, model }) 
                 <h3 className="font-serif text-base font-semibold text-starlight sm:text-lg">{label}</h3>
               </div>
               <div className="grid gap-2">
-                <PeakMeter label="活性度" value={period?.activation} color={color} />
-                <PeakMeter label="注意度" value={period?.caution} color="#f59e71" />
+                <PeakMeter label="活性度" value={quiet ? 0 : period?.activation} color={color} />
+                <PeakMeter label="注意度" value={quiet ? 0 : period?.caution} color="#f59e71" />
               </div>
               <div className="min-w-0">
                 <p className="font-mono text-[10px] font-bold text-mist">主要期間</p>
@@ -2361,13 +2372,12 @@ function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth, model }) 
                     })}
                   </div>
                 ) : null}
-                <p className="mt-2 text-sm leading-6 text-starlight sm:text-[15px]">{period?.summary || "大きな山は少なめ。日々のペースを整える月です。"}</p>
+                <p className="mt-2 text-sm leading-6 text-starlight sm:text-[15px]">{period?.summary || (quiet ? "大きな山は少なめ。日々のペースを整える月です。" : "この月のピーク情報を取得できませんでした。")}</p>
                 {period?.caution_text ? <p className="mt-1 text-xs leading-5 text-[#ffc2a1]">{period.caution_text}</p> : null}
               </div>
             </article>
           );
         })}
-        {forecast?.money_version && !model.solo && <MoneyPeak forecast={forecast} month={selectedMonth} onPick={model.focusPeak}/>}
       </div>
     </GlassPanel>
   );

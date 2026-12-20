@@ -881,6 +881,16 @@ def _build_period(
     }
 
 
+def has_monthly_peak_rules(category: str) -> bool:
+    """Missing configuration must not turn into an evaluated, quiet month."""
+    return (
+        _period_rule_for_category(category, load_monthly_peak_period_rules()) is not None
+        and _category_scoring_rule(category, load_monthly_peak_scoring_rules()) is not None
+        and any(_is_active(row) and _normalise(row.get("Category")).lower() == category
+                for row in load_monthly_peak_rules())
+    )
+
+
 def build_monthly_peak_periods(
     yearly_data: Iterable[dict[str, Any]],
     *,
