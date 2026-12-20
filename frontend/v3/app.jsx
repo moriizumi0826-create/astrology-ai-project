@@ -14,7 +14,7 @@ import { ForecastPreview } from "./forecast-preview.jsx";
 import { Horoscope3DMap } from "./horoscope-map.jsx";
 import { DeviceTimeBoundary } from "../src/device-time-boundary.jsx";
 import { configureStorage, storageOwner, freeResult, getStoredReadingForm, getStoredReadingResult, storeReadingResult } from "./reading-storage.js";
-import { canRetainSession, canRetryForecast, sameForecastSession, waitForForecastRetry } from "./session-refresh.mjs";
+import { canRetainSession, canRetryForecast, forecastRetryDelays, sameForecastSession, waitForForecastRetry } from "./session-refresh.mjs";
 import { getJson, postJson, searchBirthLocations } from "./api.mjs";
 import background from "../src/assets/daily-detail-galaxy-bg.jpg";
 import { featurePolicy } from "./feature-policy.mjs";
@@ -233,7 +233,10 @@ function App() {
     const started = generation.current;
     const forecast = !!moneyRoute() || location.hash === "#forecast";
     const current = () => started === generation.current;
+    const backgroundForecast = forecast && background === true && !!currentSession.current?.user_id;
+    let parked = false;
     const verify = () => prepareSession({
+      checkTimeoutMs: backgroundForecast ? 5000 : undefined,
       refreshForecast:true, moneyOnly:forecast, current,
       onSession(next) {
         const previous = currentSession.current;
@@ -253,19 +256,36 @@ function App() {
     });
     try {
       let next;
-      try {
-        next = await verify();
-      } catch (failure) {
-        if (!current() || !forecast || background !== true ||
-            !canRetryForecast(failure, currentSession.current, storageOwner())) throw failure;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          next = await verify();
+          break;
+        } catch (failure) {
+          if (!current() || !backgroundForecast ||
+              !canRetryForecast(failure, currentSession.current, storageOwner())) throw failure;
 
-        // Keep a single flight through the wait and the one full recheck.
-        // Never let a profile-only retry reuse a possibly stale identity.
-        setRechecking(true);
-        const controller = new AbortController();
-        retryController.current = controller;
-        if (!(await waitForForecastRetry(controller.signal)) || !current()) return;
-        next = await verify();
+          // A failed hidden poll must mask the workspace, not consume the
+          // foreground retries. The next poll or return verifies it afresh.
+          setRechecking(true);
+          if (document.hidden) {
+            parked = true;
+            return;
+          }
+          const delay = forecastRetryDelays[attempt];
+          if (delay == null) throw failure;
+
+          // One flight includes all waits and complete session/profile pairs.
+          const controller = new AbortController();
+          retryController.current = controller;
+          await waitForForecastRetry(controller.signal, delay);
+          if (!current()) return;
+          retryController.current = null;
+          if (document.hidden) {
+            parked = true;
+            return;
+          }
+          if (!canRetryForecast(failure, currentSession.current, storageOwner())) throw failure;
+        }
       }
       if (!current()) return;
       configureStorage(next);
@@ -306,12 +326,17 @@ function App() {
       if (current()) {
         retryController.current = null;
         refreshing.current = false;
-        setRechecking(false);
+        if (!parked) setRechecking(false);
       }
     }
   };
   useEffect(() => {
     const revalidate = () => refresh(true);
+    const onVisibility = () => {
+      if (document.hidden) retryController.current?.abort();
+      else if (moneyRoute() || location.hash === "#forecast") revalidate();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     refresh();
     const timer = setInterval(revalidate, 30000);
     window.addEventListener("focus", revalidate);
@@ -320,6 +345,7 @@ function App() {
       generation.current++;
       retryController.current?.abort();
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", revalidate);
       window.removeEventListener("online", revalidate);
     };

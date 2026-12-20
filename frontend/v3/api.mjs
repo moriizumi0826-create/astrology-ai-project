@@ -34,7 +34,7 @@ async function json(path, payload, method, timeoutMs) {
   }
   return response.data;
 }
-export const getJson = path => json(path, undefined, "GET");
+export const getJson = (path, timeoutMs) => json(path, undefined, "GET", timeoutMs);
 export const postJson = (path, payload) => json(path, payload, "POST");
 export const putJson = (path, payload) => json(path, payload, "PUT");
 export const deleteJson = (path, payload) => json(path, payload, "DELETE");

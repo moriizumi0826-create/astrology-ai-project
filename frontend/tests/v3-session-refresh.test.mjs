@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canRetainSession, canRetryForecast, sameForecastSession, waitForForecastRetry } from '../v3/session-refresh.mjs';
+import { canRetainSession, canRetryForecast, forecastRetryDelays, sameForecastSession, waitForForecastRetry } from '../v3/session-refresh.mjs';
 const session = {user_id:'supabase:test', state:'paid'};
 const owner = encodeURIComponent(session.user_id);
 test('transient network, timeout and server failures preserve a verified session', () => {
@@ -55,4 +55,22 @@ test('invalidating a forecast generation cancels a pending retry', async () => {
   controller.abort();
   assert.equal(await pending,false);
   assert.equal(await waitForForecastRetry(controller.signal),false);
+});
+
+test("temporary forecast failures have a bounded, increasing retry schedule", async t => {
+  assert.deepEqual(forecastRetryDelays,[650,1350,2500,3500]);
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const controller=new AbortController();
+  let retries=0;
+  for(const delay of forecastRetryDelays) {
+    const before=retries;
+    const pending=waitForForecastRetry(controller.signal,delay).then(ok=>{ if(ok) retries++; });
+    t.mock.timers.tick(delay-1);
+    await Promise.resolve();
+    assert.equal(retries,before);
+    t.mock.timers.tick(1);
+    await pending;
+    assert.equal(retries,before+1);
+  }
+  assert.equal(retries,4);
 });

@@ -16,9 +16,9 @@ export function birthProfile(form) {
   return Object.fromEntries(fields.filter(key => normalized[key] !== undefined).map(key => [key, normalized[key]]));
 }
 export function profileRevision() { return revision; }
-export async function prepareSession({ refreshForecast = false, moneyOnly = false, current = () => true, onSession } = {}) {
+export async function prepareSession({ refreshForecast = false, moneyOnly = false, current = () => true, checkTimeoutMs, onSession } = {}) {
   await initializeAuth();
-  const session = await getJson("/api/v3/session");
+  const session = await getJson("/api/v3/session", checkTimeoutMs);
   if (!current()) return session;
   onSession?.(session); // Hide a changed account before waiting for its profile.
   if (storageOwner() !== encodeURIComponent(session.user_id || "anonymous")) hydrated = false;
@@ -27,7 +27,7 @@ export async function prepareSession({ refreshForecast = false, moneyOnly = fals
   if (moneyOnly && (!session.capabilities?.stellar_forecast || !supported(session))) return session;
   if (String(owner || "").startsWith("supabase:") && (!hydrated || refreshForecast && session.money_version && session.capabilities?.stellar_forecast)) {
     const expectedOwner = owner;
-    const { saved } = await getJson("/api/v3/profile");
+    const { saved } = await getJson("/api/v3/profile", checkTimeoutMs);
     if (!current()) return session;
     if (owner !== expectedOwner) throw new Error("会員が切り替わりました。再読み込みしてください。");
     const profile = saved?.profile || null;

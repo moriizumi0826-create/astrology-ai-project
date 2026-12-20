@@ -38,14 +38,17 @@ export function canRetryForecast(error, session, owner) {
   return !error.status || [408, 500, 502, 503, 504].includes(error.status);
 }
 
-export function waitForForecastRetry(signal) {
+// Four retries over eight seconds for immediate transport failures.
+export const forecastRetryDelays = Object.freeze([650, 1350, 2500, 3500]);
+
+export function waitForForecastRetry(signal, delay = forecastRetryDelays[0]) {
   return new Promise(resolve => {
     if (signal.aborted) return resolve(false);
     const cancel = () => { clearTimeout(timer); resolve(false); };
     const timer = setTimeout(() => {
       signal.removeEventListener("abort", cancel);
       resolve(true);
-    }, 650);
+    }, delay);
     signal.addEventListener("abort", cancel, {once:true});
   });
 }

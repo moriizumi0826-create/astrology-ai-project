@@ -1044,8 +1044,11 @@ async function observeRecovery(p,anchor) {
   await anchor.evaluate(el=>{
     window.retainedNode=el;
     window.sawUnsafe=false;
-    const check=()=>{
-      if(document.body.innerText.includes("Failed to fetch") ||
+    const unsafe=/会員情報を確認できませんでした|Failed to fetch|利用状態を確認しています|星の見通しの計算を開始しています|ログイン画面へ|通信が不安定/;
+    const check=records=>{
+      for(const record of records)for(const node of record.addedNodes)
+        if(unsafe.test(node.textContent))window.sawUnsafe=true;
+      if(unsafe.test(document.body.innerText) ||
         document.querySelector('section > p[role="alert"] + button + a[href="/login.html"]'))
         window.sawUnsafe=true;
     };
@@ -1108,28 +1111,112 @@ for (const [width,endpoint] of [[390,"session"],[320,"profile"],[1280,"profile"]
   });
 }
 
+for(const [width,endpoint,hidden] of [[1280,"profile",false],[390,"session",true]]) {
+  test("forecast recheck consecutive failures, hidden="+hidden,async t=>{
+    const {p,calls,failures}=await openForecast(t,width);
+    const plot=p.locator(".mo-plot");
+    await plot.press("ArrowLeft");
+    await plot.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await p.waitForTimeout(200);
+    await observeRecovery(p,plot);
+    const before=await position(p);
+    assert.equal(before.unsafe,false);
+    const start=calls.length;
+    let attempts=0;
+    await p.route("**/api/v3/"+endpoint,route=>{
+      attempts++;
+      if(attempts===2)return route.fulfill({status:502,json:{detail:"gateway"}});
+      return attempts<=3 ? route.abort("failed") : route.continue();
+    });
+    if(hidden) await p.evaluate(()=>{
+      Object.defineProperty(document,"hidden",{configurable:true,value:true});
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await signalFocus(p);
+    await p.locator(recheck).waitFor({timeout:5000});
+    await p.waitForTimeout(1100);
+    assert.equal(attempts,hidden?1:2);
+    assert.equal(await plot.isVisible(),false);
+    assert.equal(await p.locator("#forecast-detail-root").evaluate(el=>el.inert),true);
+    await p.evaluate(hidden=>{
+      if(hidden){
+        Object.defineProperty(document,"hidden",{configurable:true,value:false});
+        document.dispatchEvent(new Event("visibilitychange"));
+      }else{
+        for(const signal of ["focus","online","focus","online"])window.dispatchEvent(new Event(signal));
+      }
+    },hidden);
+    await p.locator(recheck).waitFor({state:"detached",timeout:12000});
+    await p.waitForTimeout(200);
+    const after=await position(p);
+    assert.deepEqual(after,before);
+    assert.equal(await plot.isVisible(),true);
+    const relevant=calls.slice(start).filter(s=>/\/(session|profile|yearly-forecast|forecast|paid-reading)$/.test(s));
+    const pair=["/api/v3/session","/api/v3/profile"];
+    const failed=endpoint==="profile"?pair:pair.slice(0,1);
+    assert.deepEqual(relevant,[...failed,...failed,...failed,...pair]);
+    assert.equal(attempts,4);
+    assert.deepEqual(failures,[]);
+    await saveRecovery(p,"multiple-"+width,{before,after,relevant});
+  });
+}
+
+test("forecast recheck stalled session stays masked through a hidden retry",async t=>{
+  const {p,failures}=await openForecast(t,390);
+  const plot=p.locator(".mo-plot");
+  await observeRecovery(p,plot);
+  const before=await position(p);
+  let calls=0,release;
+  const hold=new Promise(resolve=>{release=resolve});
+  await p.route("**/api/v3/session",async route=>{
+    if(++calls!==1) return route.continue();
+    await hold;
+    await route.abort("failed");
+  });
+  const visibility=hidden=>p.evaluate(hidden=>{
+    Object.defineProperty(document,"hidden",{configurable:true,value:hidden});
+    document.dispatchEvent(new Event("visibilitychange"));
+  },hidden);
+  try{
+    await signalFocus(p);
+    // The session request itself must time out without an online signal.
+    await p.locator(recheck).waitFor({timeout:9000});
+    await visibility(true);
+    await p.waitForTimeout(1200);
+    assert.equal(calls,1);
+    assert.equal(await plot.isVisible(),false);
+    assert.equal(await p.locator("#forecast-detail-root").evaluate(el=>el.inert),true);
+    release();
+    await visibility(false);
+    await p.locator(recheck).waitFor({state:"detached",timeout:8000});
+    assert.equal(calls,2);
+    assert.deepEqual(await position(p),before);
+    assert.deepEqual(failures,[]);
+  }finally{release()}
+});
+
 test("forecast recheck continuous disconnection and manual recovery",async t=>{
   const {p}=await openForecast(t,320);
   let calls=0;
-  await p.route("**/api/v3/profile",r=>++calls<=2?r.abort("failed"):r.continue());
+  await p.route("**/api/v3/profile",r=>++calls<=5?r.abort("failed"):r.continue());
   await signalFocus(p);
   const alert=p.getByRole("alert");
-  await alert.waitFor({timeout:5500});
+  await alert.waitFor({timeout:14500});
   assert.match(await alert.innerText(),/会員情報を確認できませんでした/);
   assert.doesNotMatch(await p.locator("body").innerText(),/Failed to fetch|ログイン画面/);
   assert.equal(await p.locator(".mo-plot,.mo-aux,.mo-matrix").count(),0);
   await p.waitForTimeout(850);
-  assert.equal(calls,2);
+  assert.equal(calls,5);
   await saveRecovery(p,"disconnected-320",{calls,text:await alert.innerText()});
   await p.getByRole("button",{name:"再試行"}).click();
   await p.locator(".mo-aux").waitFor();
-  assert.equal(calls,3);
+  assert.equal(calls,6);
 });
 
-test("forecast recheck 403 is immediate and never retried",async t=>{
+for(const status of [401,403]) test("forecast recheck "+status+" is immediate and never retried",async t=>{
   const {p}=await openForecast(t,1280);
   let calls=0;
-  await p.route("**/api/v3/profile",r=>{calls++;return r.fulfill({status:403,json:{detail:"denied"}})});
+  await p.route("**/api/v3/profile",r=>{calls++;return r.fulfill({status,json:{detail:"denied"}})});
   await signalFocus(p);
   await p.getByRole("alert").filter({hasText:"利用権限"}).waitFor({timeout:5000});
   assert.equal(await p.locator(".mo-plot,.mo-matrix,"+recheck).count(),0);
