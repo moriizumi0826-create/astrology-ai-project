@@ -108,9 +108,9 @@ function addDaysToIsoDate(value, days) {
 
 const postDashboardJson = (url, payload) => postJson(url.replace("/api/readings", "/api/paid-reading"), payload);
 
-function dashboardDataFromReadingPayload(payload, fallbackData = {}, requestedDate = "") {
+function dashboardDataFromReadingPayload(payload, fallbackData = {}) {
   if (!payload?.dashboard_data) return null;
-  const yearlyForecast = payload.yearly_forecast || payload.yearlyForecast || fallbackData.yearly_forecast || fallbackData.yearlyForecast || null;
+  const yearlyForecast = fallbackData.yearly_forecast || fallbackData.yearlyForecast || payload.yearly_forecast || payload.yearlyForecast || null;
   return {
     ...payload.dashboard_data,
     readings: payload.readings || fallbackData.readings || [],
@@ -124,11 +124,7 @@ function dashboardDataFromReadingPayload(payload, fallbackData = {}, requestedDa
       payload.readingDate ||
       payload.meta?.reading_date ||
       payload.meta?.date ||
-      formatIsoDate(requestedDate) ||
-      fallbackData.reading_date ||
-      fallbackData.readingDate ||
-      fallbackData.meta?.reading_date ||
-      fallbackData.meta?.date,
+      "",
   };
 }
 
@@ -2326,7 +2322,7 @@ export function DashboardV2HoroscopePage({ data, belowMetaContent = null }) {
   );
 }
 
-export function DashboardDailyDetailContentLayer({ initialDay, todayReading, data = dashboardData, className = "", onDisplayDateChange = null, onOpenEventMap = null }) {
+export function DashboardDailyDetailContentLayer({ initialDay, dailyRequests, data = dashboardData, className = "", onDisplayDateChange = null, onOpenEventMap = null }) {
   // A previously valid history entry can expire at local midnight.
   const [useToday, setUseToday] = useState(false);
   const range = dailyForecastRange();
@@ -2345,7 +2341,7 @@ export function DashboardDailyDetailContentLayer({ initialDay, todayReading, dat
   return (
     <DashboardDailyDetailLayerBase
       initialDay={useToday ? null : initialDay}
-      todayReading={todayReading}
+      dailyRequests={dailyRequests}
       dailyDateMin={range.min}
       dailyDateMax={range.max}
       data={data}
@@ -2358,7 +2354,7 @@ export function DashboardDailyDetailContentLayer({ initialDay, todayReading, dat
 
 function DashboardDailyDetailLayerBase({
   initialDay,
-  todayReading,
+  dailyRequests,
   dailyDateMin,
   dailyDateMax,
   data = dashboardData,
@@ -2366,134 +2362,88 @@ function DashboardDailyDetailLayerBase({
   onDisplayDateChange = null,
   onOpenEventMap = null,
 }) {
-  const [activeDailyData, setActiveDailyData] = useState(data);
+  // The parent remounts this layer for explicit daily resets. An annual
+  // detail arriving is only an update to the overview, never a new selection.
   const [selectedDailyDate, setSelectedDailyDate] = useState(() => initialDay || currentLocalDate());
-  const [isDailyDateLoading, setIsDailyDateLoading] = useState(false);
-  const [dailyDateError, setDailyDateError] = useState("");
+  const [reading, setReading] = useState(null);
+  const [failure, setFailure] = useState(null);
+  const failed = failure === dailyRequests;
   const [focusedAspect, setFocusedAspect] = useState(null);
-  const dailyDataCacheRef = React.useRef(new Map());
-  const dailyDateRequestIdRef = React.useRef(0);
-  const displayDate = selectedDailyDate || dashboardDisplayDate(activeDailyData);
+  const sourceReady = dashboardDataDate(data) === selectedDailyDate && hasWeeklyAspectFeed(data);
+  const current = reading?.owner === dailyRequests ? reading : null;
+  const ready = sourceReady || current?.date === selectedDailyDate;
 
   useEffect(() => {
-    if (displayDate && onDisplayDateChange) {
-      onDisplayDateChange(displayDate);
-    }
-  }, [displayDate, onDisplayDateChange]);
+    onDisplayDateChange?.(selectedDailyDate);
+  }, [selectedDailyDate, onDisplayDateChange]);
 
   useEffect(() => {
-    const today = currentLocalDate();
-    const sourceDate = dashboardDataDate(data);
-    const nextDate = initialDay ? selectedDailyDate : today;
-    setActiveDailyData(data);
-    setSelectedDailyDate(nextDate);
-    setFocusedAspect(null);
-    if (nextDate && sourceDate === nextDate) {
-      dailyDataCacheRef.current.set(nextDate, data);
-    } else if (nextDate) {
-      dailyDataCacheRef.current.delete(nextDate);
-    }
-  }, [data]);
-
-  useEffect(() => {
-    const targetDate = selectedDailyDate || dashboardDisplayDate(activeDailyData);
-    const activeDataDate = dashboardDataDate(activeDailyData);
-    if (!targetDate || (activeDataDate === targetDate && hasWeeklyAspectFeed(activeDailyData))) return;
-
-    const formPayload = getStoredReadingForm();
-    if (!formPayload) return;
-
-    const requestId = dailyDateRequestIdRef.current + 1;
-    dailyDateRequestIdRef.current = requestId;
-    setIsDailyDateLoading(true);
-    setDailyDateError("");
-    const load = () => postDashboardJson("/api/readings", {...formPayload, target_date:targetDate});
-    const reuse = todayReading && targetDate === currentLocalDate();
-    const request = reuse && todayReading.current?.date === targetDate
-      ? todayReading.current.request : load();
-    if (reuse) todayReading.current = {date:targetDate, request};
-    request
-      .then((payload) => {
-        const nextData = dashboardDataFromReadingPayload(payload, data, targetDate);
-        if (todayReading?.current?.request === request &&
-            (!nextData || dashboardDataDate(nextData) !== targetDate || !hasWeeklyAspectFeed(nextData))) {
-          todayReading.current = null;
-        }
-        if (dailyDateRequestIdRef.current !== requestId) return;
-        if (nextData) {
-          dailyDataCacheRef.current.set(targetDate, nextData);
-          setActiveDailyData(nextData);
-        }
-      })
-      .catch((error) => {
-        if (todayReading?.current?.request === request) todayReading.current = null;
-        if (dailyDateRequestIdRef.current !== requestId) return;
-        setDailyDateError(error?.message || "直近1週間のアスペクト取得に失敗しました。");
-      })
-      .finally(() => {
-        if (dailyDateRequestIdRef.current === requestId) {
-          setIsDailyDateLoading(false);
-        }
-      });
-  }, [activeDailyData, data, selectedDailyDate]);
-
-  const handleDailyDateShift = async (days) => {
-    const nextDate = addDaysToIsoDate(displayDate || dashboardDisplayDate(activeDailyData), days);
-    if (!nextDate || nextDate < dailyDateMin || nextDate > dailyDateMax) return;
-
-    const cached = dailyDataCacheRef.current.get(nextDate);
-    setSelectedDailyDate(nextDate);
-    setFocusedAspect(null);
-    setDailyDateError("");
-    if (cached) {
-      setActiveDailyData(cached);
-      return;
-    }
-
-    const formPayload = getStoredReadingForm();
-    if (!formPayload) {
-      setDailyDateError("保存済みの出生情報がないため、日付を切り替えられません。");
-      return;
-    }
-
-    const requestId = dailyDateRequestIdRef.current + 1;
-    dailyDateRequestIdRef.current = requestId;
-    setIsDailyDateLoading(true);
-    try {
-      const payload = await postDashboardJson("/api/readings", {
-        ...formPayload,
-        target_date: nextDate,
-      });
-      if (dailyDateRequestIdRef.current !== requestId) return;
-      const nextData = dashboardDataFromReadingPayload(payload, data, nextDate);
-      if (nextData) {
-        dailyDataCacheRef.current.set(nextDate, nextData);
-        setActiveDailyData(nextData);
+    if (ready || failed) return;
+    let active = true;
+    const target = selectedDailyDate;
+    let request = dailyRequests.get(target);
+    if (!request) {
+      const form = getStoredReadingForm();
+      if (!form) {
+        setFailure(dailyRequests);
+        return;
       }
-    } catch (error) {
-      if (dailyDateRequestIdRef.current !== requestId) return;
-      setDailyDateError(error?.message || "日付データの取得に失敗しました。");
-      setSelectedDailyDate(dashboardDisplayDate(activeDailyData));
-    } finally {
-      if (dailyDateRequestIdRef.current === requestId) {
-        setIsDailyDateLoading(false);
-      }
+      request = postDashboardJson("/api/readings", { ...form, target_date: target })
+        .then(payload => {
+          const day = dashboardDataFromReadingPayload(payload);
+          if (!day || dashboardDataDate(day) !== target) throw new Error("日付が一致しません。");
+          return payload;
+        });
+      dailyRequests.set(target, request);
     }
+    request.then(payload => {
+      if (active) setReading({ owner: dailyRequests, date: target, payload });
+    }, () => {
+      if (dailyRequests.get(target) === request) dailyRequests.delete(target);
+      if (active) setFailure(dailyRequests);
+    });
+    return () => { active = false; };
+  }, [selectedDailyDate, dailyRequests, ready, failed]);
+
+  const handleDailyDateShift = (days) => {
+    const nextDate = addDaysToIsoDate(selectedDailyDate, days);
+    if (!ready || !nextDate || nextDate < dailyDateMin || nextDate > dailyDateMax) return;
+    setFocusedAspect(null);
+    if (sourceReady) setReading(null);
+    setFailure(null);
+    setSelectedDailyDate(nextDate);
   };
+
+  // Keep an already displayed reading paired with its own date while loading.
+  // Always take the live overview and pending flags from the parent.
+  const activeDailyData = React.useMemo(() => {
+    if (sourceReady || !current) return data;
+    return {
+      ...dashboardDataFromReadingPayload(current.payload, data),
+      monthly_overview_loading: data.monthly_overview_loading,
+      yearly_overview_loading: data.yearly_overview_loading,
+    };
+  }, [current, sourceReady, data]);
+  const displayDate = ready ? selectedDailyDate : dashboardDisplayDate(activeDailyData);
+  if (!ready && failed) {
+    return (
+      <div className={cx("rounded-xl border border-rose-300/30 p-4 text-sm", className)}>
+        <p role="alert">{selectedDailyDate} の予報を取得できませんでした。</p>
+        <button type="button" className="mt-3 text-gold underline" onClick={() => setFailure(null)}>
+          この日の予報を再試行
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className={cx("grid gap-3 lg:grid-cols-[0.92fr_1.08fr]", className)}>
       <div className="grid gap-3 lg:contents">
-        {dailyDateError ? (
-          <p className="rounded-xl border border-rose-300/30 bg-rose-300/10 px-4 py-3 text-xs font-bold leading-5 text-rose-100">
-            {dailyDateError}
-          </p>
-        ) : null}
         <DashboardV2DailyThemeCard
           data={activeDailyData}
           displayDate={displayDate}
           onDateShift={handleDailyDateShift}
-          isDateLoading={isDailyDateLoading}
+          isDateLoading={!ready}
           focusedAspect={focusedAspect}
           minDate={dailyDateMin}
           maxDate={dailyDateMax}

@@ -288,6 +288,170 @@ async function dailyCase(t,width){
   return {p,view,daily,waitDay,proof,enterToday,requests};
 }
 
+// Deliberately vary delivery order. A matching heading alone is insufficient:
+// the daily text must still be the requested response after the last detail.
+const paidPath="/api/v3/paid-reading";
+const waitReading=(p,date)=>p.waitForResponse(r=>new URL(r.url()).pathname===paidPath &&
+  r.request().postDataJSON()?.target_date===date);
+async function expectReading(ctx,response,date){
+  const json=await response.json();
+  assert.equal(response.status(),200);
+  const day=json.dashboard_data;
+  assert.equal(day.reading_date || day.readingDate || json.meta?.reading_date,date);
+  const text=(day.daily_star_vibe || day.dailyStarVibe)?.trim();
+  assert.ok(text?.length>5);
+  await ctx.waitDay(date);
+  const normalize=s=>s.replace(/\s+/g,"");
+  assert.ok(normalize(await ctx.p.innerText("body")).includes(normalize(text)));
+}
+const paidDates=ctx=>ctx.requests.filter(([api])=>api===paidPath).map(([,date])=>date);
+
+for(const [scope,width,direction,date] of [
+  ["day",1280,"次","2026-12-21"],["month",390,"前","2026-12-19"]
+]){
+  test("daily selection survives late "+scope+" detail",async t=>{
+    const ctx=await dailyCase(t,width);
+    const {p,view,waitDay}=ctx;
+    const matches=r=>r.url().includes("/yearly-forecast/detail?") &&
+      new URL(r.url()).searchParams.get("scope")===scope;
+    let release;
+    const gate=new Promise(resolve=>{release=resolve});
+    await p.route("**/yearly-forecast/detail?*",async r=>{
+      if(matches(r.request())) await gate;
+      await r.fallback();
+    });
+    const held=p.waitForRequest(matches);
+    const detail=p.waitForResponse(matches);
+    await p.goto(origin+"/index.html#forecast");
+    await held;
+    await waitDay(fixedToday);
+    const target=waitReading(p,date);
+    try {
+      await view(direction+"の日の星の流れを表示").click();
+      await expectReading(ctx,await target,date);
+    } finally { release(); }
+    const delivered=await detail;
+    assert.equal(delivered.status(),200);
+    await delivered.finished();
+    await p.waitForLoadState("networkidle");
+    await expectReading(ctx,await target,date);
+    assert.deepEqual(paidDates(ctx),[date]);
+  });
+}
+
+test("daily selection ignores stale success after reset and retries failures",async t=>{
+  const ctx=await dailyCase(t,390);
+  const {p,view,waitDay}=ctx;
+  const next="2026-12-21",prev="2026-12-19";
+  let release,attempt=0;
+  const gate=new Promise(resolve=>{release=resolve});
+  await p.route(origin+paidPath,async r=>{
+    const date=r.request().postDataJSON()?.target_date;
+    if(date===next) await gate;
+    if(date===prev){
+      attempt++;
+      if(attempt===1) return r.abort("failed");
+      if(attempt===2) return r.fulfill({json:{dashboard_data:{reading_date:next,daily_star_vibe:"wrong-day"}}});
+    }
+    await r.fallback();
+  });
+  await p.goto(origin+"/index.html#forecast");
+  await waitDay(fixedToday);
+  const held=p.waitForRequest(r=>r.url()===origin+paidPath && r.postDataJSON()?.target_date===next);
+  const late=waitReading(p,next);
+  try{
+    await view("次の日の星の流れを表示").click();
+    await held;
+    await view("日別").click();
+    await waitDay(fixedToday);
+    await view("前の日の星の流れを表示").click();
+    const retry=view("この日の予報を再試行");
+    await retry.waitFor();
+    assert.deepEqual(paidDates(ctx),[next,prev]);
+    const wrong=waitReading(p,prev);
+    await retry.click();
+    await wrong;
+    await retry.waitFor();
+    assert.doesNotMatch(await p.innerText("body"),/wrong-day|Failed to fetch/);
+    const valid=waitReading(p,prev);
+    await retry.click();
+    const result=await valid;
+    await expectReading(ctx,result,prev);
+    release();
+    await (await late).finished();
+    await p.waitForLoadState("networkidle");
+    await expectReading(ctx,result,prev);
+    assert.deepEqual(paidDates(ctx),[next,prev,prev,prev]);
+  } finally { release(); }
+});
+
+test("daily profile change discards a late reading for the previous profile",{timeout:180000},async t=>{
+  const {p,failures}=await setup(t,390);
+  p.setDefaultTimeout(120000);
+  await p.clock.setFixedTime(new Date("2026-12-20T12:00:00Z"));
+  const profile=name=>p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":name});
+  const next="2026-12-21";
+  const button=p.getByRole("button",{name:"次の日の星の流れを表示"});
+  const day=p.locator('[aria-label="前の日の星の流れを表示"] + p');
+  let release,first;
+  const gate=new Promise(resolve=>{release=resolve});
+  const buffered=new Promise(resolve=>{first=resolve});
+  const births=[];
+  const staleMarker="遅延応答・変更前の架空プロフィール";
+  const summary=json=>json.dashboard_data.dailyStarVibe || json.dashboard_data.daily_star_vibe;
+  let originalText;
+  await p.route(origin+paidPath,async route=>{
+    const form=route.request().postDataJSON();
+    if(form?.target_date!==next) return route.continue();
+    births.push(form.birth_date);
+    if(births.length!==1) return route.continue();
+    const result=await route.fetch({timeout:120000});
+    const json=await result.json();
+    // Two profiles can receive identical prose. Tag only the delayed fixture
+    // response so its accidental reuse is observable even in that case.
+    originalText=summary(json);
+    json.dashboard_data.dailyStarVibe=staleMarker+originalText;
+    first(json);
+    await gate;
+    await route.fulfill({response:result,json});
+  });
+  await profile("example");
+  await p.goto(origin+"/index.html#forecast");
+  await day.filter({hasText:fixedToday}).waitFor();
+  const old=await day.elementHandle();
+  try {
+    await button.click();
+    const before=await buffered;
+    assert.equal(before.dashboard_data.reading_date || before.meta?.reading_date,next);
+    await profile("updated");
+    const revision=p.waitForResponse(r=>r.url().endsWith("/profile"));
+    await signalFocus(p);
+    assert.equal((await (await revision).json()).saved.revision,2);
+    await p.waitForFunction(el=>!el.isConnected,old);
+    await day.filter({hasText:fixedToday}).waitFor();
+    const selected=waitReading(p,next);
+    await button.click();
+    const after=await (await selected).json();
+    assert.equal(after.dashboard_data.reading_date || after.meta?.reading_date,next);
+    await day.filter({hasText:next}).waitFor();
+    const stale=waitReading(p,next);
+    release();
+    const delayed=await (await stale).json();
+    assert.ok(summary(delayed).startsWith(staleMarker));
+    await p.waitForLoadState("networkidle");
+    assert.equal(births.length,2);
+    assert.ok(births[0] && births[1] && births[0]!==births[1]);
+    t.diagnostic("Distinct fixture profiles; identical daily text: "+(summary(after)===originalText));
+    const normalize=s=>s.replace(/\s+/g,"");
+    const body=normalize(await p.innerText("body"));
+    assert.ok(originalText.length>5 && summary(after).length>5);
+    assert.ok(body.includes(normalize(summary(after))));
+    assert.ok(!body.includes(staleMarker));
+    assert.equal(await day.innerText(),next);
+    assert.deepEqual(failures,[]);
+  } finally { release(); }
+});
+
 async function verifyInPlace(p,view,waitDay,proof,width){
   const startUrl=p.url();
   await p.locator(".mo-matrix [aria-label='23日']").click();

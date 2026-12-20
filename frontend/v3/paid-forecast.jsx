@@ -1237,7 +1237,7 @@ function ForecastCategories({
   forecast,
   activeYear,
   dailyDetailData,
-  todayReading,
+  dailyRequests,
   selectedSeriesKey,
   setSelectedSeriesKey,
   selectedMonthlyMonthIndex,
@@ -1449,7 +1449,7 @@ function ForecastCategories({
         <DashboardDailyDetailContentLayer
           key={`daily-${dailyViewResetKey}`}
           data={dailyDetailData}
-          todayReading={todayReading}
+          dailyRequests={dailyRequests}
           initialDay={dailyViewResetKey===0 && origin?.view === "daily" ? origin.date : null}
           onDisplayDateChange={onDailyDisplayDateChange}
           onOpenEventMap={openEventMap}
@@ -3291,7 +3291,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
   const annualTransitDayIndex = clamp(selectedAnnualDayIndex, 0, Math.max(0, annualTransitDays.length - 1));
   // Session/profile changes remount this page. Deferred widgets and annual
   // results replace the payload wrapper, but retain the same natal reading.
-  const todayReading = useMemo(() => ({current:null}), [
+  const dailyRequests = useMemo(() => new Map(), [
     readingPayload.meta, readingPayload.chart_data, readingPayload.chartData, activeYear,
   ]);
   const dailyDetailData = useMemo(() => {
@@ -3504,7 +3504,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
             forecast={forecast}
             activeYear={activeYear}
             dailyDetailData={dailyDetailData}
-            todayReading={todayReading}
+            dailyRequests={dailyRequests}
             selectedSeriesKey={selectedSeriesKey}
             setSelectedSeriesKey={setSelectedSeriesKey}
             selectedMonthlyMonthIndex={selectedMonthlyMonthIndex}
