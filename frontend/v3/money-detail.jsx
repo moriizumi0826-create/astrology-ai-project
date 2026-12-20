@@ -251,7 +251,7 @@ function MoneyDay({model}) {
       <p>総合金運は4つの力の平均です。全分野の「お金」は総合金運を2倍して100を引いた値です。総合運とは別の数値です。</p>
     </details>
     <small>日本時間の目安です。収入や運用成績を予測するものではありません。</small>
-    {!guest&&<p className="mo-aux">あなたの予報　登録した出生情報を使用　{accountLink}</p>}
+    {!guest&&<p className="mo-aux"><span className="sr-only">あなたの予報</span>{accountLink}</p>}
   </div>;
 }
 
