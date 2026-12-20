@@ -16,10 +16,11 @@ export function birthProfile(form) {
   return Object.fromEntries(fields.filter(key => normalized[key] !== undefined).map(key => [key, normalized[key]]));
 }
 export function profileRevision() { return revision; }
-export async function prepareSession({ refreshForecast = false, moneyOnly = false, current = () => true } = {}) {
+export async function prepareSession({ refreshForecast = false, moneyOnly = false, current = () => true, onSession } = {}) {
   await initializeAuth();
   const session = await getJson("/api/v3/session");
   if (!current()) return session;
+  onSession?.(session); // Hide a changed account before waiting for its profile.
   if (storageOwner() !== encodeURIComponent(session.user_id || "anonymous")) hydrated = false;
   configureStorage(session);
   if (owner !== session.user_id) { owner = session.user_id; hydrated = false; revision = null; }

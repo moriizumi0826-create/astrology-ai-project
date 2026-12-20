@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import "./tailwind.css";
 import { Menu } from "lucide-react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { AccountControls } from "./account-controls.jsx";
 import { UpdateMenu } from "./update-menu.jsx";
@@ -13,7 +14,7 @@ import { ForecastPreview } from "./forecast-preview.jsx";
 import { Horoscope3DMap } from "./horoscope-map.jsx";
 import { DeviceTimeBoundary } from "../src/device-time-boundary.jsx";
 import { configureStorage, storageOwner, freeResult, getStoredReadingForm, getStoredReadingResult, storeReadingResult } from "./reading-storage.js";
-import { canRetainSession, sameForecastSession } from "./session-refresh.mjs";
+import { canRetainSession, canRetryForecast, sameForecastSession, waitForForecastRetry } from "./session-refresh.mjs";
 import { getJson, postJson, searchBirthLocations } from "./api.mjs";
 import background from "../src/assets/daily-detail-galaxy-bg.jpg";
 import { featurePolicy } from "./feature-policy.mjs";
@@ -163,6 +164,22 @@ function Workspace({ session, money, refresh }) {
   </>;
 }
 
+function ForecastRecheck() {
+  React.useLayoutEffect(() => {
+    const root = document.getElementById("forecast-detail-root");
+    root.inert = true;
+    document.body.classList.add("forecast-rechecking");
+    return () => {
+      document.body.classList.remove("forecast-rechecking");
+      root.inert = false;
+    };
+  }, []);
+  return createPortal(
+    <div id="forecast-recheck" role="status" className="fixed inset-0 z-[9000] grid place-items-center bg-[#05070f] text-sm text-white">
+      接続を再確認しています…
+    </div>, document.body);
+}
+
 function App() {
   const [money, setMoney] = useState(moneyRoute);
   useEffect(() => {
@@ -170,8 +187,7 @@ function App() {
       const route = moneyRoute();
       setMoney(route);
       if (!currentSession.current || currentSession.current.money_version || route) {
-        generation.current++;
-        refreshing.current = false;
+        invalidate();
         setSession(null);
         refresh();
         return;
@@ -182,7 +198,7 @@ function App() {
     function hide() {
       stopNavigation(); // a persisted pageshow already reloads the document
       if (currentSession.current?.user_id) {
-        generation.current++;
+        invalidate(true);
         document.getElementById("forecast-detail-root").hidden = true;
       }
     }
@@ -196,19 +212,62 @@ function App() {
     };
   }, []);
   const [session, setSession] = useState(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(null);
   const [connectionWarning, setConnectionWarning] = useState(false);
   const currentSession = useRef(null);
   const displayedProfile = useRef(null);
   const refreshing = useRef(false);
   const generation = useRef(0);
-  const refresh = async () => {
+  const retryController = useRef(null);
+  const [rechecking, setRechecking] = useState(false);
+  function invalidate(leaving = false) {
+    generation.current++;
+    retryController.current?.abort();
+    retryController.current = null;
+    refreshing.current = leaving;
+    setRechecking(false);
+  }
+  const refresh = async (background = false) => {
     if (refreshing.current) return;
     refreshing.current = true;
     const started = generation.current;
+    const forecast = !!moneyRoute() || location.hash === "#forecast";
+    const current = () => started === generation.current;
+    const verify = () => prepareSession({
+      refreshForecast:true, moneyOnly:forecast, current,
+      onSession(next) {
+        const previous = currentSession.current;
+        if (!forecast || !previous?.user_id) return;
+        const switched = previous.user_id !== next.user_id;
+        if (switched) {
+          history.replaceState(null, "");
+          setMoney(moneyRoute());
+          forgetMoney();
+        }
+        const lostAccess = previous.capabilities?.stellar_forecast && !featurePolicy(next).stellarForecast;
+        if (switched || lostAccess || (supported(previous) && !supported(next))) {
+          currentSession.current = null;
+          setSession(null);
+        }
+      }
+    });
     try {
-      const next = await prepareSession({refreshForecast:true, moneyOnly:!!moneyRoute() || location.hash==="#forecast", current:() => started === generation.current});
-      if (started !== generation.current) return;
+      let next;
+      try {
+        next = await verify();
+      } catch (failure) {
+        if (!current() || !forecast || background !== true ||
+            !canRetryForecast(failure, currentSession.current, storageOwner())) throw failure;
+
+        // Keep a single flight through the wait and the one full recheck.
+        // Never let a profile-only retry reuse a possibly stale identity.
+        setRechecking(true);
+        const controller = new AbortController();
+        retryController.current = controller;
+        if (!(await waitForForecastRetry(controller.signal)) || !current()) return;
+        next = await verify();
+      }
+      if (!current()) return;
       configureStorage(next);
       if (!moneyRoute() && !getStoredReadingForm() && !(location.hash === "#forecast" && (!featurePolicy(next).stellarForecast || next.money_version))) {
         location.replace("/entry.html"); return;
@@ -219,27 +278,62 @@ function App() {
         forgetMoney();
       }
       const epoch = profileEpoch();
-      const keepForecast = (location.hash === "#forecast" || !!moneyRoute()) &&
-        displayedProfile.current === epoch;
+      const keepForecast = forecast && displayedProfile.current === epoch;
       displayedProfile.current = epoch;
       currentSession.current = next;
       // A real navigation clears the previous state, so even the same member
       // must mount the destination. Background checks keep the existing tree.
       setSession(previous => keepForecast && sameForecastSession(previous, next) ? previous : next);
-      setError(""); setConnectionWarning(false);
+      setError(null); setConnectionWarning(false);
     } catch (failure) {
       if (started !== generation.current) return;
-      if (!moneyRoute() && !currentSession.current?.money_version && canRetainSession(failure, currentSession.current, storageOwner())) {
+      if (!forecast && !currentSession.current?.money_version && canRetainSession(failure, currentSession.current, storageOwner())) {
         setConnectionWarning(true);
       } else {
         currentSession.current = null;
-        configureStorage(null); setSession(null); setConnectionWarning(false); setError(failure.message);
+        configureStorage(null);
+        setSession(null);
+        setConnectionWarning(false);
+        const signIn = failure.status === 401 || failure.status === 403;
+        setError({
+          message: !forecast ? failure.message : signIn
+            ? "ログイン状態または利用権限を確認できません。"
+            : "会員情報を確認できませんでした。接続を確認して、もう一度お試しください。",
+          signIn: !forecast || signIn
+        });
       }
-    } finally { if (started === generation.current) refreshing.current = false; }
+    } finally {
+      if (current()) {
+        retryController.current = null;
+        refreshing.current = false;
+        setRechecking(false);
+      }
+    }
   };
-  useEffect(() => { refresh(); const timer = setInterval(refresh, 30000); window.addEventListener("focus", refresh); window.addEventListener("online", refresh); return () => { generation.current += 1; clearInterval(timer); window.removeEventListener("focus", refresh); window.removeEventListener("online", refresh); }; }, []);
   useEffect(() => {
-    const changed = () => { forgetMoney(); history.replaceState(null, ""); generation.current += 1; currentSession.current = null; configureStorage(null); setSession(null); location.replace("/login.html"); };
+    const revalidate = () => refresh(true);
+    refresh();
+    const timer = setInterval(revalidate, 30000);
+    window.addEventListener("focus", revalidate);
+    window.addEventListener("online", revalidate);
+    return () => {
+      generation.current++;
+      retryController.current?.abort();
+      clearInterval(timer);
+      window.removeEventListener("focus", revalidate);
+      window.removeEventListener("online", revalidate);
+    };
+  }, []);
+  useEffect(() => {
+    const changed = () => {
+      forgetMoney();
+      history.replaceState(null, "");
+      invalidate(true);
+      currentSession.current = null;
+      configureStorage(null);
+      setSession(null);
+      location.replace("/login.html");
+    };
     window.addEventListener("v3-auth-changed", changed);
     return () => window.removeEventListener("v3-auth-changed", changed);
   }, []);
@@ -250,14 +344,17 @@ function App() {
       const checking = { ...session, state: "checking", capabilities: {} };
       currentSession.current = checking;
       configureStorage(checking);
-      generation.current++;
-      refreshing.current = false;
+      invalidate();
       setSession(checking); // remove paid UI/caches before asynchronous revalidation
       refresh();
     }, Math.min(Math.max(Number.isFinite(remaining) ? remaining : 0, 0) + 1, 2147483647));
     return () => clearTimeout(timer);
-  }, [session?.state, session?.valid_until, session?.access_source]);
-  if (error) return <section className="p-8"><p role="alert">{error}</p><button onClick={refresh}>再試行</button><a className="ml-5 underline" href="/login.html">ログイン画面へ</a></section>;
+  }, [session?.user_id, session?.state, session?.valid_until, session?.access_source]);
+  if (error) return <section className="p-8">
+    <p role="alert">{error.message}</p>
+    <button className="mt-4 rounded border border-current px-4 py-2" onClick={() => refresh()}>再試行</button>
+    {error.signIn && <a className="ml-5 underline" href="/login.html">ログイン画面へ</a>}
+  </section>;
   if (!session) return <p className="p-8" role="status">利用状態を確認しています…</p>;
   const scope = [session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast].join(":");
   if (!money && session.money_version && !supported(session) && featurePolicy(session).stellarForecast && location.hash !== "#horoscope")
@@ -269,6 +366,7 @@ function App() {
       {/* The money period uses Japan time and never needs a device-time horoscope. */}
       {money ? workspace : <DeviceTimeBoundary key={scope} refreshReading={postJson}>{workspace}</DeviceTimeBoundary>}
     </CalendarWorkspace>
+    {rechecking && <ForecastRecheck />}
   </AccessContext.Provider>;
 }
 

@@ -71,3 +71,13 @@ body.horoscope-page::before {
   background-position: 24px 40px, 160px 220px;
   background-size: 220px 220px, 330px 330px;
 }
+
+/* Keep the forecast layout and scroll offsets, including open portal content.
+   Only the status outside the application root remains available. */
+body.forecast-rechecking {
+  overflow: hidden;
+}
+body.forecast-rechecking > :not(#forecast-recheck),
+body.forecast-rechecking > :not(#forecast-recheck) * {
+  visibility: hidden !important;
+}

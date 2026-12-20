@@ -29,3 +29,23 @@ export function canRetainSession(error, session, owner) {
   return error?.name === "RequestTimeoutError" ||
     (error?.name === "TypeError" && /failed to fetch|networkerror|load failed|network request failed/i.test(error.message));
 }
+
+// Retry only the background verification of an already authorized forecast.
+// A status (including 401/403/429) always takes precedence over error text.
+export function canRetryForecast(error, session, owner) {
+  if (!session?.user_id || !featurePolicy(session).stellarForecast ||
+      !canRetainSession(error, session, owner)) return false;
+  return !error.status || [408, 500, 502, 503, 504].includes(error.status);
+}
+
+export function waitForForecastRetry(signal) {
+  return new Promise(resolve => {
+    if (signal.aborted) return resolve(false);
+    const cancel = () => { clearTimeout(timer); resolve(false); };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve(true);
+    }, 650);
+    signal.addEventListener("abort", cancel, {once:true});
+  });
+}

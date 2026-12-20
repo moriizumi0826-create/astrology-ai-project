@@ -863,3 +863,194 @@ for (const width of widths) test("monthly C chart and matrix "+width,async t=>{
   assert.equal(calls.filter(c=>c.endsWith("/money/forecast")).length,1);
   assert.deepEqual(failures,[]);
 });
+
+// Recovery cases run only against the synthetic loopback fixture above.
+const recheck = "#forecast-recheck";
+const openForecast = async (t,width) => {
+  const ctx = await setup(t,width);
+  const {p}=ctx;
+  p.setDefaultTimeout(90000);
+  await p.goto(direct+"?date=2026-12-23");
+  await p.locator(".mo-aux").waitFor();
+  return ctx;
+};
+const signalFocus = p => p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+
+async function observeRecovery(p,anchor) {
+  await anchor.evaluate(el=>{
+    window.retainedNode=el;
+    window.sawUnsafe=false;
+    const check=()=>{
+      if(document.body.innerText.includes("Failed to fetch") ||
+        document.querySelector('section > p[role="alert"] + button + a[href="/login.html"]'))
+        window.sawUnsafe=true;
+    };
+    new MutationObserver(check).observe(document.body,{childList:true,subtree:true,characterData:true});
+  });
+}
+async function position(p) {
+  return p.evaluate(()=>({
+    retained:window.retainedNode.isConnected,
+    unsafe:window.sawUnsafe,
+    y:scrollY, x:document.querySelector(".mo-scroll")?.scrollLeft,
+    date:history.state?.monthly?.date, url:location.href, length:history.length,
+    tab:document.querySelector(".mo-tabs [aria-selected=true]")?.id,
+    value:document.querySelector(".mo-plot")?.getAttribute("aria-valuetext"),
+    day:document.querySelector('[aria-label="前の日の星の流れを表示"] + p')?.innerText
+  }));
+}
+async function saveRecovery(p,label,record) {
+  const dir=process.env.RECHECK_PROOF;
+  if(!dir)return;
+  const prefix=path.join(dir,label);
+  require("node:fs").writeFileSync(prefix+".json",JSON.stringify(record,null,2));
+  await p.screenshot({path:prefix+".png",animations:"disabled"});
+}
+
+for (const [width,endpoint] of [[390,"session"],[320,"profile"],[1280,"profile"]]) {
+  test("forecast recheck one failure preserves view "+width,async t=>{
+    const {p,calls,failures}=await openForecast(t,width);
+    const plot=p.locator(".mo-plot");
+    await plot.press("ArrowLeft");
+    await p.locator(".mo-legend button").nth(1).click();
+    await p.selectOption(".mo-scale","true");
+    await plot.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await p.waitForTimeout(200);
+    await observeRecovery(p,plot);
+    const before=await position(p);
+    const start=calls.length;
+    let attempts=0;
+    await p.route("**/api/v3/"+endpoint,route=>++attempts===1?route.abort("failed"):route.continue());
+    await signalFocus(p);
+    await p.locator(recheck).waitFor({timeout:5000});
+    assert.equal(await plot.isVisible(),false);
+    assert.equal(await p.locator("#forecast-detail-root").evaluate(el=>el.inert),true);
+    await p.evaluate(()=>{
+      for(const event of ["online","focus","online"]) window.dispatchEvent(new Event(event));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await p.locator(recheck).waitFor({state:"detached",timeout:10000});
+    await p.waitForTimeout(180);
+    const after=await position(p);
+    const requests=calls.slice(start).filter(v=>/\/(session|profile|forecast|yearly-forecast|paid-reading)$/.test(v));
+    const first=["/api/v3/session"];
+    if(endpoint==="profile")first.push("/api/v3/profile");
+    assert.deepEqual(requests,[...first,"/api/v3/session","/api/v3/profile"]);
+    assert.deepEqual(after,before);
+    assert.equal(after.unsafe,false);
+    assert.ok(await plot.isVisible());
+    assert.deepEqual(failures,[]);
+    await saveRecovery(p,"recovered-"+width,{before,after,endpoint,requests});
+  });
+}
+
+test("forecast recheck continuous disconnection and manual recovery",async t=>{
+  const {p}=await openForecast(t,320);
+  let calls=0;
+  await p.route("**/api/v3/profile",r=>++calls<=2?r.abort("failed"):r.continue());
+  await signalFocus(p);
+  const alert=p.getByRole("alert");
+  await alert.waitFor({timeout:5500});
+  assert.match(await alert.innerText(),/会員情報を確認できませんでした/);
+  assert.doesNotMatch(await p.locator("body").innerText(),/Failed to fetch|ログイン画面/);
+  assert.equal(await p.locator(".mo-plot,.mo-aux,.mo-matrix").count(),0);
+  await p.waitForTimeout(850);
+  assert.equal(calls,2);
+  await saveRecovery(p,"disconnected-320",{calls,text:await alert.innerText()});
+  await p.getByRole("button",{name:"再試行"}).click();
+  await p.locator(".mo-aux").waitFor();
+  assert.equal(calls,3);
+});
+
+test("forecast recheck 403 is immediate and never retried",async t=>{
+  const {p}=await openForecast(t,1280);
+  let calls=0;
+  await p.route("**/api/v3/profile",r=>{calls++;return r.fulfill({status:403,json:{detail:"denied"}})});
+  await signalFocus(p);
+  await p.getByRole("alert").filter({hasText:"利用権限"}).waitFor({timeout:5000});
+  assert.equal(await p.locator(".mo-plot,.mo-matrix,"+recheck).count(),0);
+  await p.waitForTimeout(820);
+  assert.equal(calls,1);
+});
+
+test("forecast recheck session switch removes old data before profile response",async t=>{
+  const {p}=await openForecast(t,390);
+  let calls=0,release;
+  const blocked=new Promise(r=>{release=r});
+  const old=await p.locator(".mo-plot").elementHandle();
+  await p.route("**/api/v3/session",r=>++calls===1?r.abort("failed"):r.continue());
+  await p.route("**/api/v3/profile",async r=>{await blocked;await r.continue()});
+  const request=p.waitForRequest(r=>r.url().endsWith("/profile"));
+  await signalFocus(p);
+  await p.locator(recheck).waitFor({timeout:5000});
+  await p.context().addCookies([{url:origin,name:"demo_case",value:require("node:crypto").randomBytes(12).toString("hex")}]);
+  await p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":"missing"});
+  try {
+    await request;
+    await p.locator(".mo-plot").waitFor({state:"detached",timeout:2500});
+    assert.equal(await old.evaluate(el=>el.isConnected),false);
+  } finally {release()}
+  await p.locator(".mo-status").getByText("出生情報を設定").waitFor();
+  assert.equal(await p.locator(".mo-matrix,.mo-aux").count(),0);
+});
+
+test("forecast recheck logout during delay cancels the timer",async t=>{
+  const {p}=await openForecast(t,320);
+  let calls=0;
+  await p.route("**/api/v3/session",r=>{calls++;return r.abort("failed")});
+  let beforeLogin;
+  await p.route("**/login.html",async route=>{
+    // Hold the navigation longer than the retry delay without blocking the page.
+    await new Promise(resolve=>setTimeout(resolve,950));
+    beforeLogin=calls;
+    await route.continue();
+  });
+  await signalFocus(p);
+  await p.locator(recheck).waitFor({timeout:5000});
+  await p.evaluate(()=>window.dispatchEvent(new Event("v3-auth-changed")));
+  await p.waitForURL("**/login.html",{timeout:7000});
+  assert.equal(beforeLogin,1);
+});
+
+test("forecast recheck subscription expiry invalidates a late profile reply",async t=>{
+  const {p,failures}=await openForecast(t,390);
+  let calls=0,release;
+  const hold=new Promise(resolve=>{release=resolve});
+  await p.route("**/api/v3/session",async route=>{
+    calls++;
+    if(calls===2)return route.abort("failed");
+    if(calls>3)return route.continue();
+    const response=await route.fetch(),saved=await response.json();
+    await route.fulfill({response,json:{...saved,access_source:"subscription",
+      valid_until:new Date(Date.now()+2600).toISOString()}});
+  });
+  const checked=p.waitForResponse(r=>r.url().endsWith("/profile"));
+  await signalFocus(p);
+  await (await checked).finished();
+  await p.waitForTimeout(120);
+  let started,delivered;
+  const delayed=new Promise(resolve=>{started=resolve});
+  const done=new Promise(resolve=>{delivered=resolve});
+  await p.route("**/api/v3/profile",async route=>{
+    const response=await route.fetch();
+    started();
+    await hold;
+    await route.fulfill({response});
+    delivered();
+  });
+  await signalFocus(p);
+  await p.locator(recheck).waitFor({timeout:4000});
+  try {
+    assert.ok(await Promise.race([delayed.then(()=>true),p.waitForTimeout(4200)]));
+    assert.equal(calls,3);
+    await p.setExtraHTTPHeaders({"x-fixture":"expired"});
+    await p.locator('.mo-status a[href="/billing.html"]').waitFor({timeout:5500});
+    assert.equal(calls,4);
+  } finally {release()}
+  assert.ok(await Promise.race([done.then(()=>true),p.waitForTimeout(2000)]));
+  await p.waitForTimeout(180);
+  assert.ok(await p.locator('.mo-status a[href="/billing.html"]').isVisible());
+  assert.equal(await p.locator(".mo-plot,.mo-aux,.mo-matrix,"+recheck).count(),0);
+  assert.deepEqual(failures,[]);
+  await saveRecovery(p,"expired-390",{calls,paidContent:false});
+});

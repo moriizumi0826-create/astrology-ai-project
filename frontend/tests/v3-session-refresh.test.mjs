@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canRetainSession, sameForecastSession } from '../v3/session-refresh.mjs';
+import { canRetainSession, canRetryForecast, sameForecastSession, waitForForecastRetry } from '../v3/session-refresh.mjs';
 const session = {user_id:'supabase:test', state:'paid'};
 const owner = encodeURIComponent(session.user_id);
 test('transient network, timeout and server failures preserve a verified session', () => {
@@ -32,4 +32,27 @@ test('forecast refresh ignores only the check timestamp and field order', () => 
   ]) assert.equal(sameForecastSession(current, {...next,...difference}), false);
   const expired = {...current, access_source:'subscription', valid_until:'2000-01-01T00:00:00Z'};
   assert.equal(sameForecastSession(expired, {...expired}), false);
+});
+
+test('forecast retry is limited to authorized same-owner transport and temporary server failures', () => {
+  const active = {...session, access_source:'invite', capabilities:{stellar_forecast:true}};
+  const loss = new TypeError('Failed to fetch');
+  for (const e of [loss, new TypeError('Load failed'), {name:'RequestTimeoutError'},
+    ...[408,500,502,503,504].map(status=>({status}))])
+    assert.equal(canRetryForecast(e,active,owner),true);
+  for (const e of [new Error('identity changed'), new TypeError('unexpected'),
+    ...[400,401,403,409,422,429,501].map(status=>({name:'TypeError',message:'Failed to fetch',status}))])
+    assert.equal(canRetryForecast(e,active,owner),false);
+  for (const current of [null,{...active,user_id:null},{...active,state:'checking'},{...active,capabilities:{}},
+    {...active,access_source:'subscription',valid_until:'2020-01-01T00:00:00Z'}])
+    assert.equal(canRetryForecast(loss,current,owner),false);
+  assert.equal(canRetryForecast(loss,active,'other'),false);
+});
+
+test('invalidating a forecast generation cancels a pending retry', async () => {
+  const controller = new AbortController();
+  const pending = waitForForecastRetry(controller.signal);
+  controller.abort();
+  assert.equal(await pending,false);
+  assert.equal(await waitForForecastRetry(controller.signal),false);
 });
