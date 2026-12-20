@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { watchForecastNavigation, dailyForecastRange, openTopic, startMoney, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
+import { watchForecastNavigation, dailyForecastRange, openDailyToday, restoreViewedMonth, openTopic, startMoney, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
 import { VERSION, checkForecast, profileContract } from "../v3/money-outlook.mjs";
 import { publicPeriod, strongest, graphPath, range } from "../v3/money-period.mjs";
 const read = file => readFileSync(new URL("../v3/"+file,import.meta.url),"utf8");
@@ -167,7 +167,29 @@ function simulatedHistory(t, initialState, path="/index.html#forecast") {
   return {states,events};
 }
 
-test("daily topic changes preserve the selected day or stay on money outside the six-day window", t=>{
+test("a view switch opens device today independently and restores only the monthly selection",t=>{
+  const {events}=simulatedHistory(t,{});
+  const today="2026-12-20";
+  for (const tab of ["all","money","love","work","general"]) {
+    for (const date of ["2026-12-13","2026-12-14","2026-12-21","2026-12-26","2026-12-27","2027-01-23"]) {
+      const monthly={tab,date,desired:Number(date.slice(-2)),series:"love",axis:2,zoom:false};
+      history.replaceState({monthly},"");
+      openDailyToday(true,today);
+      assert.deepEqual(history.state.forecastSelection,{view:"daily",date:today,topic:"overview"});
+      assert.equal(history.state.monthly,undefined);
+      assert.equal(history.state.followToday,true);
+      assert.equal(window.location.hash,"#forecast");
+      history.back();
+      assert.deepEqual(history.state,{monthly});
+      history.forward();
+      assert.equal(restoreViewedMonth(),true);
+      assert.deepEqual(history.state,{monthly});
+    }
+  }
+  assert.equal(events.filter(e=>e==="v3-forecast-navigation").length,60);
+});
+
+test("only explicitly requested daily dates use the six-day guard", t=>{
   const today = "2027-01-03";
   const {min,max} = dailyForecastRange(today);
   assert.deepEqual([min,max],["2026-12-28","2027-01-09"]);

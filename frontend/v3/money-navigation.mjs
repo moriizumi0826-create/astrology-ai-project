@@ -153,7 +153,31 @@ export function startMoney(view, date, topic) {
   history.pushState({ origin, moneySelection: { view, date } }, "", moneyLink(date));
   window.dispatchEvent(new Event(pushed));
 }
-// Other daily forecasts use the device calendar. Compare the literal date selected in Japan.
+// A view switch means today on the device. Only an explicit day link uses
+// the +/-6-day guard below. Do not hydrate the daily model from the month.
+export function openDailyToday(fromMonth, today = localDate()) {
+  const state = {
+    forecastSelection: {view:"daily", date:today, topic:"overview"},
+    followToday: true,
+    returnMonth: fromMonth ? history.state?.monthly : history.state?.returnMonth,
+  };
+  if (fromMonth) {
+    history.pushState(state, "", "/index.html#forecast");
+    window.dispatchEvent(new Event(pushed));
+  } else {
+    history.replaceState(state, "");
+  }
+}
+
+export function restoreViewedMonth() {
+  const saved = history.state?.returnMonth;
+  if (!validDay(saved?.date) || !monthlyTabs.includes(saved.tab)) return false;
+  history.replaceState({monthly:saved}, "");
+  window.dispatchEvent(new Event(pushed));
+  return true;
+}
+
+
 export function dailyForecastRange(today = localDate()) {
   const offset = days => {
     const d = new Date(today + "T00:00:00Z");
@@ -178,6 +202,7 @@ export function openTopic(view, date, topic, today) {
 }
 export function forecastSelection() {
   const s = history.state?.forecastSelection;
+  if (s?.view==="daily" && history.state.followToday) return {...s, date:localDate()};
   return validDay(s?.date) && Number(s.date.slice(0,4)) >= 1900 && Number(s.date.slice(0,4)) <= 2027 &&
     ["daily", "monthly", "annual"].includes(s.view) ? s : null;
 }

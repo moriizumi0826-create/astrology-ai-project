@@ -9,7 +9,12 @@ const direct = origin + "/index.html#money-forecast";
 const screens = path.resolve(__dirname,"../dist/check/screens");
 async function setup(t,width,role="invite") {
   const b = await chromium.launch({channel:"chrome",args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]});
-  t.after(()=>b.close());
+  t.after(async ()=>{
+    try {
+      // A calendar map can still be fetching when the daily card settles.
+      if(process.env.DAILY_REPLAY==="1") await Promise.all(dailyResponses.values());
+    } finally { await b.close(); }
+  });
   const p=await b.newPage({viewport:{width,height:844},isMobile:width<600,hasTouch:width<600,timezoneId:"America/Los_Angeles"});
   await p.context().addCookies([{url:origin,name:"demo_case",value:require("node:crypto").randomBytes(12).toString("hex")}]);
   p.setDefaultTimeout(40000);
@@ -217,23 +222,144 @@ test("direct link, entitlement, unknown, placeholder, real noon and expiry",asyn
   assert.deepEqual(failures,[]);
 });
 
-for (const width of widths) {
-  test("daily range and daily entry "+width,async t=>{
-    const {p,failures}=await setup(t,width);
-    await p.clock.setFixedTime(new Date("2027-01-17T04:00:00Z"));
-    await p.goto(direct+"?date=2027-01-23");await p.locator(".mo-aux").waitFor();
-    const daily=p.getByRole("button",{name:"日別",exact:true}).first();
-    await daily.click();
-    assert.match(await p.innerText("main"),/2027-01-10〜2027-01-22.*2027-01-23/);
-    assert.equal(await p.evaluate(()=>history.state.monthly.date),"2027-01-23");
-    await p.getByRole("button",{name:"前日",exact:true}).click();
-    await daily.click();
-    await p.waitForURL("**/index.html#forecast");
-    assert.equal(await p.evaluate(()=>history.state.forecastSelection.date),"2027-01-22");
-    await p.getByRole("group",{name:"日別の分野"}).getByText("お金").click();
-    await p.locator(".mo-focus").waitFor();
-    assert.equal(await p.evaluate(()=>history.state.monthly.date),"2027-01-22");
+const fixedToday="2026-12-20";
+// Optional in-process replay for repeated visits by the same fixed fixture
+// profile only. Session, access and profile endpoints always run live.
+const dailyResponses=new Map();
+async function repeatDailyFixture(p){
+  await p.route(origin+"/api/v3/**",async route=>{
+    const request=route.request();
+    if(request.method()!=="POST" || !/^\/api\/v3\/(paid-reading|readings\/deferred|yearly-forecast(?:\/detail)?)$/.test(new URL(request.url()).pathname))
+      return route.fallback();
+    const key=request.url()+" "+request.postData();
+    if(!dailyResponses.has(key)) dailyResponses.set(key,route.fetch({timeout:150000}).then(async r=>{
+      assert.equal(r.status(),200);
+      return r.body();
+    }));
+    await route.fulfill({status:200,contentType:"application/json",body:await dailyResponses.get(key)});
+  });
+}
+async function dailyCase(t,width){
+  const {p,failures}=await setup(t,width);
+  p.setDefaultTimeout(150000);
+  if(process.env.DAILY_REPLAY==="1") await repeatDailyFixture(p);
+  await p.clock.setFixedTime(new Date("2026-12-20T12:00:00Z"));
+  const view=name=>p.getByRole("button",{name,exact:true}).first();
+  const daily=p.locator('[aria-label="前の日の星の流れを表示"] + p');
+  const requests=[];
+  p.on("request",r=>{
+    const u=new URL(r.url());
+    if(!u.pathname.startsWith("/api/")) return;
+    const day=u.searchParams.get("date") || (r.method()==="POST" && r.postDataJSON()?.target_date);
+    if(day) requests.push([u.pathname,day]);
+  });
+  const waitDay=async date=>{
+    await daily.filter({hasText:date}).waitFor();
+    assert.equal(await view("日別").getAttribute("aria-pressed"),"true");
+    assert.equal(await p.locator('[aria-label="日別の分野"]').count(),0);
+    assert.equal(await p.getByRole("button",{name:"お金",exact:true}).count(),0);
+    assert.doesNotMatch(await p.innerText("main"),/他分野の日別予報の対象期間は/);
     assert.deepEqual(failures,[]);
+  };
+  const proof=async (name,anchor)=>{
+    if(!process.env.DAILY_PROOF) return;
+    await anchor.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    await p.screenshot({path:path.join(process.env.DAILY_PROOF,name+"-"+width+".png"),animations:"disabled"});
+  };
+  async function enterToday(name){
+    const selected=await p.evaluate(()=>history.state.monthly);
+    const start=requests.length;
+    await view("日別").click();
+    await waitDay(fixedToday);
+    await p.waitForFunction(()=>history.state.forecastSelection?.view==="daily");
+    const date=await p.evaluate(()=>history.state.forecastSelection.date);
+    assert.equal(date,fixedToday);
+    await proof(name,view("日別"));
+    const dated=requests.slice(start);
+    const targets=dated.filter(([url])=>url.endsWith("/paid-reading") || url.endsWith("/yearly-forecast/detail"));
+    assert.ok(!dated.some(([,d])=>d===selected.date),JSON.stringify(dated));
+    assert.ok(targets.length>0);
+    assert.ok(targets.every(([,d])=>d===fixedToday),JSON.stringify(targets));
+    if(process.env.DAILY_PROOF) require("node:fs").writeFileSync(
+      path.join(process.env.DAILY_PROOF,name+"-"+width+".json"),
+      JSON.stringify({width,selected,date,display:await daily.innerText(),targets,dated},null,2));
+  }
+  return {p,view,daily,waitDay,proof,enterToday,requests};
+}
+
+for (const width of widths) {
+  test("daily independent table and tab round trip "+width,async t=>{
+    const {p,view,waitDay,enterToday,proof,requests}=await dailyCase(t,width);
+    await p.goto(origin+"/index.html#forecast");
+    await waitDay(fixedToday);
+    await view("月間").click();
+    await p.locator(".mo-matrix [aria-label='27日']").click();
+    await p.locator("[data-peak-category=money]").waitFor();
+    assert.equal(await p.locator("[data-peak-category]").count(),4);
+    await proof("monthly-27",p.locator(".mo-plot"));
+    for(const tab of ["love","general","work","money","all"]){
+      await p.click("#month-"+tab);
+      if(tab==="money") await p.locator(".mo-aux").waitFor();
+      assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"27");
+    }
+    await enterToday("daily-from-27");
+    await view("次の日の星の流れを表示").click();
+    await waitDay("2026-12-21");
+    assert.ok(requests.some(([,day])=>day==="2026-12-21"));
+    await view("日別").click();
+    await waitDay(fixedToday);
+    await view("月間").click();
+    await p.locator(".mo-plot").waitFor();
+    assert.equal(await p.locator("#month-all").getAttribute("aria-selected"),"true");
+    assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"27");
+    await proof("monthly-return",p.locator(".mo-plot"));
+    const tab=width===1280?"work":width===390?"love":"general";
+    await p.click("#month-"+tab);
+    await p.locator(".mo-plot").press("ArrowLeft");
+    assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"26");
+    await enterToday("daily-from-26");
+  });
+  test("daily independent diagnosis and history "+width,async t=>{
+    const {p,view,enterToday,waitDay,proof}=await dailyCase(t,width);
+    await p.goto(origin+"/money.html");
+    await p.click("#unknown");
+    await p.click("#back");
+    await p.fill("#day","1990-06-15");
+    await p.fill("#clock","12:00");
+    await p.click("#submit");
+    await p.locator(".free-outlook input").press("ArrowRight");
+    const href=await p.locator(".free-outlook a").getAttribute("href");
+    await p.click(".free-outlook a");
+    await p.locator(".mo-aux").waitFor();
+    assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
+    assert.equal(await p.locator(".mo-plot [data-line]").count(),4);
+    assert.ok(href.endsWith("?date="+await p.evaluate(()=>history.state.monthly.date)));
+    // The public example is rolling. Pin the tested calendar date after arrival.
+    if(!/2026年/.test(await p.innerText(".mo-heading h2"))){
+      await p.getByRole("button",{name:/年の表示年を変更/}).click();
+      await view("2026年").click();
+      await p.locator(".mo-heading h2").filter({hasText:"2026年"}).waitFor();
+    }
+    await p.locator(".mo-months button").last().click();
+    await p.locator(".mo-matrix [aria-label='23日']").click();
+    await p.locator(".mo-aux").waitFor();
+    await proof("direct-money-23",p.locator(".mo-plot"));
+    await enterToday("daily-from-money");
+    await p.goBack();
+    await p.locator(".mo-aux").waitFor();
+    assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"23");
+    assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
+    await p.goForward();
+    await waitDay(fixedToday);
+    if(width===390){
+      await p.reload();
+      await waitDay(fixedToday);
+    }
+    await view("月間").click();
+    await p.locator(".mo-aux").waitFor();
+    assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"23");
+    assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
+    await proof("return-money-23",p.locator(".mo-plot"));
   });
   for (const path of ["/index.html?refresh=1#forecast","/index.html#forecast"]) {
     test("ordinary monthly and history "+width+" "+path,async t=>{
@@ -278,6 +404,46 @@ for (const width of widths) {
     });
   }
 }
+
+test("daily independent explicit day, reset and range guard",async t=>{
+  const {p,view,waitDay,proof}=await dailyCase(t,390);
+  await p.addInitScript(()=>{
+    const day=new URL(location.href).searchParams.get("testDay");
+    if(day) history.replaceState({forecastSelection:{view:"daily",date:day,topic:"overview"}},"");
+  });
+  const entry=day=>origin+"/index.html?testDay="+day+"#forecast";
+  await p.goto(entry("2026-12-14"));
+  await waitDay("2026-12-14");
+  assert.ok(await view("前の日の星の流れを表示").isDisabled());
+  await view("日別").click();
+  await waitDay(fixedToday);
+  await p.goto(entry("2026-12-27"));
+  await p.getByText(/他分野の日別予報の対象期間は2026-12-14〜2026-12-26/).waitFor();
+  await proof("explicit-range",view("今日の予報を見る"));
+  await view("今日の予報を見る").click();
+  await waitDay(fixedToday);
+});
+
+test("daily independent cross year and annual money",async t=>{
+  const {p,view,enterToday,waitDay,proof}=await dailyCase(t,320);
+  await p.goto(direct+"?date=2027-01-23");
+  await p.locator(".mo-aux").waitFor();
+  await enterToday("daily-next-year");
+  await p.reload();
+  await waitDay(fixedToday);
+  await view("月間").click();
+  await p.locator(".mo-aux").waitFor();
+  assert.equal(await p.evaluate(()=>history.state.monthly.date),"2027-01-23");
+  await view("年間").click();
+  const group=p.getByRole("group",{name:"年間の分野"}).first();
+  await group.getByRole("button",{name:"仕事",exact:true}).click();
+  await proof("annual-money",group);
+  await group.getByRole("button",{name:"お金",exact:true}).click();
+  await p.locator(".mo-aux").waitFor();
+  assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
+  await p.goBack();
+  await group.getByRole("button",{name:"仕事",pressed:true,exact:true}).waitFor();
+});
 
 test("late personal reply cannot survive a change in access",async t=>{
   const {p}=await setup(t,390);

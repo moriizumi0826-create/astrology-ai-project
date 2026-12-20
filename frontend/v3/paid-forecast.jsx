@@ -1,5 +1,5 @@
 import { calendarDays } from "./monthly-model.mjs";
-import { startMoney, isForecastGuest, validDay, monthlyOrigin, openTopic, dailyForecastRange, japanDay } from "./money-navigation.mjs";
+import { startMoney, isForecastGuest, validDay, monthlyOrigin, openTopic, openDailyToday, restoreViewedMonth, japanDay } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
 import { MoneyReasons, MonthlyChart, MoneyPeaks, useMonth } from "./money-detail.jsx";
 import { VERSION, reloadMessage, axes, measure, profileContract, checkForecast, supported } from "./money-outlook.mjs";
@@ -1266,24 +1266,23 @@ function ForecastCategories({
   const [monthlyTopic, setMonthlyTopic] = useState((origin?.view === "monthly" && origin.topic) || "overview");
   const [annualTopic, setAnnualTopic] = useState((origin?.view === "annual" && origin.topic) || "summary");
   const monthly=activeUnifiedView==="monthly";
-  const model=useMonth({session, origin, forecast, days:monthlyTransitDays, active:monthly && !!session.money_version,
+  const model=useMonth({session, origin:origin?.view==="daily" ? null : origin, forecast, days:monthlyTransitDays, active:monthly && !!session.money_version,
     series:selectedSeriesKey, topic:monthlyTopic, refresh, reset, onYear:onSelectYear, onMonth:setSelectedMonthlyMonthIndex});
-  const [rangeNotice,setRangeNotice]=useState("");
-  useEffect(()=>setRangeNotice(""),[model.date]);
   const selectedUnifiedMonthlyDayIndex=model.index;
   const setSelectedUnifiedMonthlyDayIndex=model.selectDay;
   const direct = origin?.direct;
   const standaloneMonth = !model.allowed || profileRevision()==null && !!session.money_version || activeYear>MAX_FORECAST_YEAR;
   const availableViews = standaloneMonth ? UNIFIED_FORECAST_TABS.slice(1,2) : UNIFIED_FORECAST_TABS;
   function selectView(view){
-    if (activeUnifiedView===view) return;
-    const day = monthly ? model.date : dailyOverviewDate;
-    if (view==="daily" && monthly) {
-      const warning=dailyForecastRange().notice(day);
-      if (warning) { setRangeNotice(warning+"選択日は変えていません。"); return; }
+    if (view==="daily") {
+      openDailyToday(monthly);
+      if (!monthly) onSelectUnifiedView("daily");
+      return;
     }
-    setRangeNotice("");
-    if (direct || monthly && view==="daily") {
+    if (activeUnifiedView===view) return;
+    if (view==="monthly" && activeUnifiedView==="daily" && restoreViewedMonth()) return;
+    const day = monthly ? model.date : dailyOverviewDate;
+    if (direct) {
       openTopic(view,day,view==="annual"?"summary":"overview");
     } else {
       if (view!=="monthly") history.replaceState({forecastSelection:{view,date:day,topic:annualTopic}}, "");
@@ -1437,15 +1436,11 @@ function ForecastCategories({
         </div>
       </div>
 
-      {rangeNotice && <p role="status" className="text-sm text-gold">{rangeNotice}</p>}
       {activeUnifiedView==="daily" && <div>
-        {supported(session) && <div role="group" aria-label="日別の分野" className="mb-3">
-          <button className="rounded-full border border-gold/50 px-4 py-2 text-sm text-gold" onClick={()=>startMoney("daily",dailyOverviewDate,"overview")}>お金</button>
-        </div>}
         <DashboardDailyDetailContentLayer
           key={`daily-${dailyViewResetKey}`}
           data={dailyDetailData}
-          initialDay={origin?.view === "daily" ? origin.date : null}
+          initialDay={dailyViewResetKey===0 && origin?.view === "daily" ? origin.date : null}
           onDisplayDateChange={onDailyDisplayDateChange}
           onOpenEventMap={openEventMap}
         />
@@ -3135,7 +3130,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
   const stats = useMemo(() => aggregateStats(data), [data]);
   const [selectedSeriesKey, setSelectedSeriesKey] = useState(resume?.series || "general");
   const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => resume ? Number(resume.date.slice(5,7))-1 : realtimeMonthIndex(data));
-  const [selectedMonthlyMonthIndex, setSelectedMonthlyMonthIndex] = useState(() => resume ? Number(resume.date.slice(5,7))-1 : workdayMonthIndex());
+  const [selectedMonthlyMonthIndex, setSelectedMonthlyMonthIndex] = useState(() => resume && resume.view !== "daily" ? Number(resume.date.slice(5,7))-1 : workdayMonthIndex());
   const [activeView, setActiveView] = useState(CAN_ACCESS_PREMIUM || money ? "unified" : "horoscope");
   const [activeUnifiedView, setActiveUnifiedView] = useState(resume?.view || "daily");
   const [dailyViewResetKey, setDailyViewResetKey] = useState(0);
