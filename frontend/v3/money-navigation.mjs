@@ -155,18 +155,21 @@ export function startMoney(view, date, topic) {
 }
 // A view switch means today on the device. Only an explicit day link uses
 // the +/-6-day guard below. Do not hydrate the daily model from the month.
-export function openDailyToday(fromMonth, today = localDate()) {
+export function openDailyToday({fromMonth, direct, year}, today = localDate()) {
   const state = {
     forecastSelection: {view:"daily", date:today, topic:"overview"},
     followToday: true,
     returnMonth: fromMonth ? history.state?.monthly : history.state?.returnMonth,
   };
-  if (fromMonth) {
+  // Only a real route/year change needs App.sync and a fresh session.
+  const navigate = fromMonth && (direct || year !== Number(today.slice(0,4)));
+  if (navigate) {
     history.pushState(state, "", "/index.html#forecast");
     window.dispatchEvent(new Event(pushed));
   } else {
     history.replaceState(state, "");
   }
+  return navigate;
 }
 
 export function restoreViewedMonth() {

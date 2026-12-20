@@ -266,7 +266,7 @@ async function dailyCase(t,width){
     await anchor.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
     await p.screenshot({path:path.join(process.env.DAILY_PROOF,name+"-"+width+".png"),animations:"disabled"});
   };
-  async function enterToday(name){
+  async function enterToday(name,{local=false}={}){
     const selected=await p.evaluate(()=>history.state.monthly);
     const start=requests.length;
     await view("日別").click();
@@ -278,7 +278,7 @@ async function dailyCase(t,width){
     const dated=requests.slice(start);
     const targets=dated.filter(([url])=>url.endsWith("/paid-reading") || url.endsWith("/yearly-forecast/detail"));
     assert.ok(!dated.some(([,d])=>d===selected.date),JSON.stringify(dated));
-    assert.ok(targets.length>0);
+    if(!local) assert.ok(targets.length>0);
     assert.ok(targets.every(([,d])=>d===fixedToday),JSON.stringify(targets));
     if(process.env.DAILY_PROOF) require("node:fs").writeFileSync(
       path.join(process.env.DAILY_PROOF,name+"-"+width+".json"),
@@ -287,12 +287,90 @@ async function dailyCase(t,width){
   return {p,view,daily,waitDay,proof,enterToday,requests};
 }
 
+async function verifyInPlace(p,view,waitDay,proof,width){
+  const startUrl=p.url();
+  await p.locator(".mo-matrix [aria-label='23日']").click();
+  await p.locator("[data-peak-category=money]").waitFor();
+  const calls=[];
+  const record=req=>{
+    const url=new URL(req.url());
+    if(url.pathname.startsWith("/api/")) calls.push({
+      path:url.pathname, scope:url.searchParams.get("scope"),
+      day:url.searchParams.get("date") || (req.method()==="POST" ? req.postDataJSON()?.target_date : null)
+    });
+  };
+  // Start between two normal permission polls. Keep the real timer active
+  // and count every session/profile request during the switches.
+  const poll=await p.waitForResponse(r=>r.url()===origin+"/api/v3/profile",{timeout:45000});
+  assert.ok(poll.ok());
+  await poll.finished();
+  const initial=await view("日別").evaluate(el=>{
+    const stats=window.roundTrip={nav:0,detached:false,loading:false};
+    window.addEventListener("v3-forecast-navigation",()=>stats.nav++);
+    window.viewTimes=[];
+    const controls=el.parentElement;
+    let click;
+    window.onViewClick=e=>{
+      const view=e.target.closest("button")?.textContent.trim();
+      if(view==="日別" || view==="月間") click={view,at:performance.now()};
+    };
+    controls.addEventListener("click",window.onViewClick,true);
+    window.tripObserver=new MutationObserver(changes=>{
+      if(!el.isConnected) stats.detached=true;
+      if(click){
+        const ready=click.view==="日別"
+          ? document.querySelector('[aria-label="前の日の星の流れを表示"] + p')?.textContent==="2026-12-20"
+          : document.querySelector(".mo-plot")?.getAttribute("aria-valuenow")==="23";
+        if(ready){
+          window.viewTimes.push({view:click.view,domMs:Math.round(performance.now()-click.at)});
+          click=null;
+        }
+      }
+      for(const change of changes) for(const node of change.addedNodes)
+        if(node.textContent?.includes("星の見通しの計算を開始しています")) stats.loading=true;
+    });
+    window.tripObserver.observe(document.body,{subtree:true,childList:true});
+    return history.length;
+  });
+  await proof("local-month-23",p.locator(".mo-plot"));
+  p.on("request",record);
+  for(let i=0;i<2;i++){
+    await view("日別").click();
+    await waitDay(fixedToday);
+    assert.equal(await p.evaluate(()=>history.state.forecastSelection.date),fixedToday);
+    if(!i) await proof("local-today",view("日別"));
+    await view("月間").click();
+    await p.locator("[data-peak-category=money]").waitFor();
+    assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"23");
+    assert.equal(await p.evaluate(()=>history.state.monthly.date),"2026-12-23");
+    assert.equal(await p.locator("[data-peak-category]").count(),4);
+  }
+  await proof("local-return-23",p.locator(".mo-plot"));
+  const times=await p.evaluate(()=>window.viewTimes);
+  const end=await view("日別").evaluate(el=>{
+    el.parentElement.removeEventListener("click",window.onViewClick,true);
+    window.tripObserver.disconnect();
+    return {...window.roundTrip,length:history.length};
+  });
+  p.off("request",record);
+  const full=calls.filter(c=>/\/(session|profile|paid-reading|yearly-forecast)$/.test(c.path));
+  const metrics={width,startUrl,initial,end,times,calls,full};
+  if(process.env.DAILY_PROOF) require("node:fs").writeFileSync(
+    path.join(process.env.DAILY_PROOF,"local-roundtrip-"+width+".json"),JSON.stringify(metrics,null,2));
+  assert.equal(p.url(),startUrl);
+  assert.deepEqual(end,{nav:0,detached:false,loading:false,length:initial});
+  assert.deepEqual(times.map(t=>t.view),["日別","月間","日別","月間"]);
+  assert.deepEqual(full,[]);
+  assert.ok(!calls.some(c=>c.day==="2026-12-23"));
+}
+
 for (const width of widths) {
   test("daily independent table and tab round trip "+width,async t=>{
     const {p,view,waitDay,enterToday,proof,requests}=await dailyCase(t,width);
     await p.goto(origin+"/index.html#forecast");
     await waitDay(fixedToday);
     await view("月間").click();
+    await verifyInPlace(p,view,waitDay,proof,width);
     await p.locator(".mo-matrix [aria-label='27日']").click();
     await p.locator("[data-peak-category=money]").waitFor();
     assert.equal(await p.locator("[data-peak-category]").count(),4);
@@ -302,7 +380,7 @@ for (const width of widths) {
       if(tab==="money") await p.locator(".mo-aux").waitFor();
       assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"27");
     }
-    await enterToday("daily-from-27");
+    await enterToday("daily-from-27",{local:true});
     await view("次の日の星の流れを表示").click();
     await waitDay("2026-12-21");
     assert.ok(requests.some(([,day])=>day==="2026-12-21"));
@@ -317,7 +395,7 @@ for (const width of widths) {
     await p.click("#month-"+tab);
     await p.locator(".mo-plot").press("ArrowLeft");
     assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"26");
-    await enterToday("daily-from-26");
+    await enterToday("daily-from-26",{local:true});
   });
   test("daily independent diagnosis and history "+width,async t=>{
     const {p,view,enterToday,waitDay,proof}=await dailyCase(t,width);

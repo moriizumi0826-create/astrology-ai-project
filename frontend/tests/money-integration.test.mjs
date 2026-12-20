@@ -174,7 +174,7 @@ test("a view switch opens device today independently and restores only the month
     for (const date of ["2026-12-13","2026-12-14","2026-12-21","2026-12-26","2026-12-27","2027-01-23"]) {
       const monthly={tab,date,desired:Number(date.slice(-2)),series:"love",axis:2,zoom:false};
       history.replaceState({monthly},"");
-      openDailyToday(true,today);
+      assert.equal(openDailyToday({fromMonth:true,direct:true,year:Number(date.slice(0,4))},today),true);
       assert.deepEqual(history.state.forecastSelection,{view:"daily",date:today,topic:"overview"});
       assert.equal(history.state.monthly,undefined);
       assert.equal(history.state.followToday,true);
@@ -187,6 +187,28 @@ test("a view switch opens device today independently and restores only the month
     }
   }
   assert.equal(events.filter(e=>e==="v3-forecast-navigation").length,60);
+});
+
+test("regular monthly switches replace the entry silently, but crossing years reopens today",t=>{
+  const {states,events}=simulatedHistory(t,{},"/index.html?refresh=1#forecast");
+  const today="2026-12-20";
+  for(const date of ["2026-12-23","2026-12-27","2026-03-31"]){
+    const monthly={date,tab:"work",desired:Number(date.slice(-2))};
+    history.replaceState({monthly},"");
+    assert.equal(openDailyToday({fromMonth:true,year:2026},today),false);
+    assert.equal(history.state.forecastSelection.date,today);
+    assert.deepEqual(history.state.returnMonth,monthly);
+    assert.deepEqual(events,[]);
+    assert.equal(states.length,1);
+    assert.equal(window.location.search,"?refresh=1");
+  }
+  const monthly={date:"2027-01-23",tab:"money"};
+  history.replaceState({monthly},"");
+  assert.equal(openDailyToday({fromMonth:true,year:2027},today),true);
+  assert.deepEqual(events,["v3-forecast-navigation"]);
+  assert.equal(states.length,2);
+  history.back();
+  assert.deepEqual(history.state.monthly,monthly);
 });
 
 test("only explicitly requested daily dates use the six-day guard", t=>{

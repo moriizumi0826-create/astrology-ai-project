@@ -2326,7 +2326,7 @@ export function DashboardV2HoroscopePage({ data, belowMetaContent = null }) {
   );
 }
 
-export function DashboardDailyDetailContentLayer({ initialDay, data = dashboardData, className = "", onDisplayDateChange = null, onOpenEventMap = null }) {
+export function DashboardDailyDetailContentLayer({ initialDay, todayReading, data = dashboardData, className = "", onDisplayDateChange = null, onOpenEventMap = null }) {
   // A previously valid history entry can expire at local midnight.
   const [useToday, setUseToday] = useState(false);
   const range = dailyForecastRange();
@@ -2345,6 +2345,7 @@ export function DashboardDailyDetailContentLayer({ initialDay, data = dashboardD
   return (
     <DashboardDailyDetailLayerBase
       initialDay={useToday ? null : initialDay}
+      todayReading={todayReading}
       dailyDateMin={range.min}
       dailyDateMax={range.max}
       data={data}
@@ -2357,6 +2358,7 @@ export function DashboardDailyDetailContentLayer({ initialDay, data = dashboardD
 
 function DashboardDailyDetailLayerBase({
   initialDay,
+  todayReading,
   dailyDateMin,
   dailyDateMax,
   data = dashboardData,
@@ -2405,19 +2407,26 @@ function DashboardDailyDetailLayerBase({
     dailyDateRequestIdRef.current = requestId;
     setIsDailyDateLoading(true);
     setDailyDateError("");
-    postDashboardJson("/api/readings", {
-      ...formPayload,
-      target_date: targetDate,
-    })
+    const load = () => postDashboardJson("/api/readings", {...formPayload, target_date:targetDate});
+    const reuse = todayReading && targetDate === currentLocalDate();
+    const request = reuse && todayReading.current?.date === targetDate
+      ? todayReading.current.request : load();
+    if (reuse) todayReading.current = {date:targetDate, request};
+    request
       .then((payload) => {
-        if (dailyDateRequestIdRef.current !== requestId) return;
         const nextData = dashboardDataFromReadingPayload(payload, data, targetDate);
+        if (todayReading?.current?.request === request &&
+            (!nextData || dashboardDataDate(nextData) !== targetDate || !hasWeeklyAspectFeed(nextData))) {
+          todayReading.current = null;
+        }
+        if (dailyDateRequestIdRef.current !== requestId) return;
         if (nextData) {
           dailyDataCacheRef.current.set(targetDate, nextData);
           setActiveDailyData(nextData);
         }
       })
       .catch((error) => {
+        if (todayReading?.current?.request === request) todayReading.current = null;
         if (dailyDateRequestIdRef.current !== requestId) return;
         setDailyDateError(error?.message || "直近1週間のアスペクト取得に失敗しました。");
       })

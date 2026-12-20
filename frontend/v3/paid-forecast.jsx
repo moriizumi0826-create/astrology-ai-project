@@ -1237,6 +1237,7 @@ function ForecastCategories({
   forecast,
   activeYear,
   dailyDetailData,
+  todayReading,
   selectedSeriesKey,
   setSelectedSeriesKey,
   selectedMonthlyMonthIndex,
@@ -1271,16 +1272,22 @@ function ForecastCategories({
   const selectedUnifiedMonthlyDayIndex=model.index;
   const setSelectedUnifiedMonthlyDayIndex=model.selectDay;
   const direct = origin?.direct;
+  const retainedMonth = React.useRef(false);
+  const [dailyMapIndex, setDailyMapIndex] = useState(null);
   const standaloneMonth = !model.allowed || profileRevision()==null && !!session.money_version || activeYear>MAX_FORECAST_YEAR;
   const availableViews = standaloneMonth ? UNIFIED_FORECAST_TABS.slice(1,2) : UNIFIED_FORECAST_TABS;
   function selectView(view){
     if (view==="daily") {
-      openDailyToday(monthly);
-      if (!monthly) onSelectUnifiedView("daily");
+      if (openDailyToday({fromMonth:monthly, direct, year:activeYear})) return;
+      if (monthly) retainedMonth.current = true;
+      setEventNavigation(null);
+      setEventNavigationError("");
+      setDailyMapIndex(realtimeDayIndex(annualTransitDays));
+      onSelectUnifiedView("daily");
       return;
     }
     if (activeUnifiedView===view) return;
-    if (view==="monthly" && activeUnifiedView==="daily" && restoreViewedMonth()) return;
+    if (view==="monthly" && activeUnifiedView==="daily" && !retainedMonth.current && restoreViewedMonth()) return;
     const day = monthly ? model.date : dailyOverviewDate;
     if (direct) {
       openTopic(view,day,view==="annual"?"summary":"overview");
@@ -1319,6 +1326,8 @@ function ForecastCategories({
     }
   }, [forecastYearSelectorOpen]);
   const unifiedMonthlyDayIndex = clamp(selectedUnifiedMonthlyDayIndex, 0, Math.max(0, monthlyTransitDays.length - 1));
+  const localDailyMap = activeUnifiedView === "daily" && dailyMapIndex != null;
+  const mapIndex = localDailyMap ? dailyMapIndex : annualTransitDayIndex;
   const mapConfig = activeUnifiedView === "monthly"
     ? {
       day: monthlyTransitDays[unifiedMonthlyDayIndex] || monthlyTransitDays[0],
@@ -1327,10 +1336,10 @@ function ForecastCategories({
       onSelectDayIndex: setSelectedUnifiedMonthlyDayIndex,
     }
     : {
-      day: annualTransitDays[annualTransitDayIndex] || data[clamp(selectedMonthIndex, 0, data.length - 1)] || data[0],
+      day: annualTransitDays[mapIndex] || data[clamp(selectedMonthIndex, 0, data.length - 1)] || data[0],
       availableDays: annualTransitDays,
-      selectedDayIndex: annualTransitDayIndex,
-      onSelectDayIndex: setSelectedAnnualDayIndex,
+      selectedDayIndex: mapIndex,
+      onSelectDayIndex: localDailyMap ? setDailyMapIndex : setSelectedAnnualDayIndex,
     };
   const mapDate = dateKey(mapConfig.day?.date);
   const selectedPeriod = String(activeYear)+"-"+String(1+(activeUnifiedView==="monthly" ? selectedMonthlyMonthIndex : selectedMonthIndex)).padStart(2,"0");
@@ -1440,6 +1449,7 @@ function ForecastCategories({
         <DashboardDailyDetailContentLayer
           key={`daily-${dailyViewResetKey}`}
           data={dailyDetailData}
+          todayReading={todayReading}
           initialDay={dailyViewResetKey===0 && origin?.view === "daily" ? origin.date : null}
           onDisplayDateChange={onDailyDisplayDateChange}
           onOpenEventMap={openEventMap}
@@ -3276,6 +3286,11 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
     setSelectedAnnualDayIndex(index < 0 ? realtimeDayIndex(annualTransitDays) : index);
   }, [annualTransitDateRange]);
   const annualTransitDayIndex = clamp(selectedAnnualDayIndex, 0, Math.max(0, annualTransitDays.length - 1));
+  // Session/profile changes remount this page. Deferred widgets and annual
+  // results replace the payload wrapper, but retain the same natal reading.
+  const todayReading = useMemo(() => ({current:null}), [
+    readingPayload.meta, readingPayload.chart_data, readingPayload.chartData, activeYear,
+  ]);
   const dailyDetailData = useMemo(() => {
     const storedPayload = readingPayload || {};
     const sourceDashboard = storedPayload.dashboard_data || storedPayload.dashboardData || {};
@@ -3486,6 +3501,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
             forecast={forecast}
             activeYear={activeYear}
             dailyDetailData={dailyDetailData}
+            todayReading={todayReading}
             selectedSeriesKey={selectedSeriesKey}
             setSelectedSeriesKey={setSelectedSeriesKey}
             selectedMonthlyMonthIndex={selectedMonthlyMonthIndex}
