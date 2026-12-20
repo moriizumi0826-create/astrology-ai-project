@@ -136,6 +136,7 @@ def _yearly_csv_paths() -> list[Path]:
             monthly_peak_service.SCORING_FILENAME,
             monthly_peak_service.PERIOD_FILENAME,
             monthly_peak_service.NARRATIVE_TEMPLATES_FILENAME,
+            *monthly_peak_service.actions.FILES,
         )
     )
     paths.extend(sorted(DATABASE_DIR.glob("M_Transit_Calendar_*.csv")))
@@ -1954,7 +1955,9 @@ def _generate_yearly_forecast_uncached(
         annual_mars_aspects.extend(day_forecast.get("mars_aspects", []))
         yearly_data.append(day_forecast)
         current += timedelta(days=1)
-    monthly_peak_periods = monthly_peak_service.build_monthly_peak_periods(yearly_data, exclude_money=exclude_money)
+    monthly_peak_periods = monthly_peak_service.build_monthly_peak_periods(
+        yearly_data, exclude_money=exclude_money, prepare_detail=True
+    )
     annual_themes = build_annual_themes(
         year=year,
         birth_input=birth_input,
@@ -2114,14 +2117,14 @@ def monthly_money_event_periods(birth_input: BirthInput, year: int, month: int) 
         for day in range(1, monthrange(year, month)[1] + 1):
             row = _build_day_forecast(date(year, month, day), birth_input, *natal)
             days.append({key: row[key] for key in ("date", "scores", "monthly_peak")})
-        periods = monthly_peak_service.build_monthly_peak_periods(days).get("money")
+        periods = monthly_peak_service.build_monthly_peak_periods(days, prepare_detail=True).get("money")
         if periods is None:
             return None
         fields = ("start_date", "end_date", "peak_date", "activation", "caution", "summary", "caution_text")
         return [
             {**{key: item.get(key) for key in fields},
              "factors": [{"label": f["label"], "tone": f["tone"]} for f in item["factors"][:4]]}
-            for item in periods
+            for item in map(monthly_peak_service.month_detail, periods)
         ]
 
 
@@ -2296,7 +2299,7 @@ def build_yearly_forecast_detail(
         ]
         monthly_peak_periods = {
             genre: [
-                item
+                monthly_peak_service.month_detail(item)
                 for item in items
                 if _date_range_overlaps_month(item.get("start_date"), item.get("end_date"), year, month)
             ]

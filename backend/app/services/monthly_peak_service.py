@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import monthly_peak_actions as actions
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DATABASE_DIR = PROJECT_ROOT / "database"
@@ -116,6 +117,7 @@ def load_monthly_peak_narrative_templates(database_dir: Path | None = None) -> t
 
 
 def clear_monthly_peak_caches() -> None:
+    actions.clear()
     _read_csv_rows.cache_clear()
     _default_monthly_peak_rule_index.cache_clear()
     _default_peak_aggregation_context.cache_clear()
@@ -891,10 +893,37 @@ def has_monthly_peak_rules(category: str) -> bool:
     )
 
 
+class _DisplayPeriod(dict):
+    """Keep alternate prose outside the JSON fields of the annual forecast."""
+    def __init__(self, period, copy):
+        super().__init__(period)
+        self.copy_for_month = copy
+
+
+def month_detail(period):
+    if not isinstance(period, _DisplayPeriod):
+        return period
+    text = period.copy_for_month
+    return dict(period, summary=text.summary, caution_text=text.caution)
+
+
+def _prepare_month_copy(category, periods, by_start, tables):
+    # Same stable order and tie break as monthlyPeakPeriodsForMonth in the UI.
+    index = max(range(len(periods)), key=lambda i: periods[i]["activation"] + periods[i]["caution"])
+    period = periods[index]
+    days = by_start[period["start_date"]]
+    peak = date.fromisoformat(period["peak_date"])
+    peak_day = next(d for d in days if d["date"] == peak)
+    text = actions.compose(category, period, _select_period_factors(days, peak),
+                           _select_period_factors([peak_day], peak), tables)
+    periods[index] = _DisplayPeriod(period, text)
+
+
 def build_monthly_peak_periods(
     yearly_data: Iterable[dict[str, Any]],
     *,
     exclude_money: bool = False,
+    prepare_detail: bool = False,
     period_rules: Iterable[dict[str, Any]] | None = None,
     narrative_templates: Iterable[dict[str, Any]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
@@ -909,6 +938,7 @@ def build_monthly_peak_periods(
     )
     categories = CATEGORY_KEYS[:3] if exclude_money else CATEGORY_KEYS
     result = {category: [] for category in categories}
+    tables = actions.catalog(DATABASE_DIR) if prepare_detail else None
     ordered_days = sorted(yearly_data, key=lambda item: str(item.get("date") or ""))
 
     for category in categories:
@@ -960,6 +990,7 @@ def build_monthly_peak_periods(
             segments.append(active_segment)
 
         periods = [_build_period(category, segment, period_rule, template_index) for segment in segments]
+        by_start = {segment[0]["date"].isoformat(): segment for segment in segments}
         by_month: dict[str, list[dict[str, Any]]] = {}
         for period in periods:
             by_month.setdefault(period["start_date"][:7], []).append(period)
@@ -968,6 +999,9 @@ def build_monthly_peak_periods(
                 key=lambda period: (period["graph_score"], period["activation"], period["peak_date"]),
                 reverse=True,
             )
-            result[category].extend(month_periods[:max_display_count])
+            visible = sorted(month_periods[:max_display_count], key=lambda p: (p["start_date"], p["peak_date"]))
+            if tables and visible:
+                _prepare_month_copy(category, visible, by_start, tables)
+            result[category].extend(visible)
         result[category].sort(key=lambda period: (period["start_date"], period["peak_date"]))
     return result

@@ -863,8 +863,8 @@ for(const width of widths) test("common monthly event rows "+width,async t=>{
   assert.match(text,/12\/10 - 12\/13\s+山場 12\/11/);
   assert.deepEqual(await money.locator("span[title]").allInnerTexts(),
     ["SATURN順行化","MARS MERCURY 90°","MERCURY MARS 120°","SUN VENUS 150°"]);
-  assert.ok(text.includes("これまでの予算実績と実際の収支を比較し、より精度の高い家計・財務計画を立てる時期です。"));
-  assert.ok(text.includes("無理のある目標設定を改め、ストレスなく継続できる予算枠を設定してください。"));
+  assert.ok(text.includes("更新の案内が来たら、返答の前に今の利用料と更新後の請求額を見比べて。"));
+  assert.ok(text.includes("回答期限と引落日を取り違えないように。"));
   assert.doesNotMatch(text,/非対応|代表日|総合金運/);
   await shot("event-rows","[data-peak-category=money]");
   if(process.env.PEAK_SCREENS){
