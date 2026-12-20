@@ -15,7 +15,60 @@ export function changeMoneyYear(date, year) {
   return validDay(next) ? next : String(year) + "-02-28";
 }
 
+export const monthlyTabs = ["all", "money", "love", "work", "general"];
+const seriesKeys = ["general", "work", "love", "money"];
+const monthlyPath = "#monthly-forecast";
+export const japanDay = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Tokyo"}).format(new Date());
+
+function displayChoice(value) {
+  if (!monthlyTabs.includes(value?.tab)) return {};
+  const choice = { tab: value.tab };
+  if (value.tab === "all" && seriesKeys.includes(value.series)) choice.series = value.series;
+  return choice;
+}
+
+// Only the fixed internal sign-in destination may carry tab/series. The
+// public diagnosis link still accepts exactly one date and nothing else.
+function monthlyRoute(hash) {
+  const match = /^#monthly-forecast\?date=([\d-]+)&tab=(all|money|love|work|general)(?:&series=(general|work|love|money))?$/.exec(hash);
+  if (!match || !validDay(match[1]) || (match[3] && match[2] !== "all")) return null;
+  return {date:match[1], ...displayChoice({tab:match[2],series:match[3]})};
+}
+
+export function monthlyOrigin(route, stored = history.state, today = japanDay()) {
+  const state = stored?.monthly;
+  const old = stored?.moneySelection;
+  const saved = validDay(state?.date) && monthlyTabs.includes(state.tab) ? state : null;
+  const legacy = validDay(old?.date) && ["daily","monthly","annual"].includes(old.view) ? old : null;
+  if (!route && !saved) return forecastSelection();
+  const source = saved || legacy || route;
+  const date = source.date || today;
+  return {
+    view:"monthly", date, tab:"money", ...displayChoice(source),
+    series:seriesKeys.includes(saved?.series) ? saved.series : displayChoice(source).series,
+    desired:Number.isInteger(saved?.desired) && saved.desired>=1 && saved.desired<=31 ? saved.desired : Number(date.slice(-2)),
+    axis:[0,1,2,3].includes(saved?.axis) ? saved.axis : null,
+    zoom:saved?.zoom !== false, topic:saved?.topic, direct:!!route,
+    implicit:!source.date, annual:!saved && legacy?.view==="annual",
+    representativeAxis:!saved && [0,1,2,3].includes(legacy?.axis) ? legacy.axis : 4,
+  };
+}
+
+export function saveMonthly(selection, direct) {
+  const {date,tab,series,desired,axis,zoom,topic} = selection;
+  if (!validDay(date) || !monthlyTabs.includes(tab)) return;
+  const monthly = {date,tab,series,desired,axis,zoom,topic};
+  const url = direct ? location.pathname + location.search + "#money-forecast?date=" + date : location.href;
+  history.replaceState({monthly}, "", url);
+}
+
+export function rememberViewedMonth() {
+  const choice = history.state?.monthly || moneyRoute();
+  rememberMoney(choice?.date, choice);
+}
+
 export function moneyRoute(hash = location.hash) {
+  if (hash.startsWith(monthlyPath)) return monthlyRoute(hash);
   if (hash === "#money-forecast") return { date: null };
   if (!hash.startsWith("#money-forecast?")) return null;
   const date = /^#money-forecast\?date=(.+)$/.exec(hash)?.[1];
@@ -24,9 +77,9 @@ export function moneyRoute(hash = location.hash) {
 
 export const moneyLink = date => base + (validDay(date) ? "?date=" + date : "");
 
-export function rememberMoney(date) {
+export function rememberMoney(date, selection) {
   try {
-    sessionStorage.setItem(key, JSON.stringify({ target: "money", date: validDay(date) ? date : null, until: Date.now() + lifetime }));
+    sessionStorage.setItem(key, JSON.stringify({ target: "money", ...displayChoice(selection), date: validDay(date) ? date : null, until: Date.now() + lifetime }));
   } catch { /* The completion screen also offers a fixed link. */ }
 }
 export function forgetMoney() {
@@ -37,8 +90,14 @@ export function moneyReturn(consume = false) {
     const value = JSON.parse(sessionStorage.getItem(key));
     if (consume) forgetMoney();
     const remaining = value?.until - Date.now();
-    if (value?.target === "money" && remaining > 0 && remaining <= lifetime)
+    if (value?.target === "money" && remaining > 0 && remaining <= lifetime) {
+      if (value.tab !== undefined) {
+        const {tab,series} = displayChoice(value);
+        if (!validDay(value.date) || !tab || (value.series !== undefined && !series)) { forgetMoney(); return null; }
+        return "/index.html" + monthlyPath + "?date=" + value.date + "&tab=" + tab + (series?"&series="+series:"");
+      }
       return moneyLink(value.date);
+    }
   } catch { /* Invalid or unavailable storage. */ }
   forgetMoney();
   return null;

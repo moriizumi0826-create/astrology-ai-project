@@ -46,12 +46,12 @@ let client;
     }
     const shortcut = document.createElement("a");
     shortcut.href = moneyLink();
-    shortcut.textContent = "星の見通しの「お金」を開く";
+    shortcut.textContent = "星の見通しの月間グラフを開く";
     $("#status").after(shortcut);
     if (!getStoredReadingForm()) {
       $("#heading").textContent = "出生データの登録";
       shortcut.hidden = true;
-      $("#status").textContent = moneyReturn() ? "出生情報を保存すると、星の見通しの「お金」に戻ります。" : "出生情報を保存した後、表示先を選べます。";
+      $("#status").textContent = moneyReturn() ? "出生情報を保存すると、星の見通しの月間グラフに戻ります。" : "出生情報を保存した後、表示先を選べます。";
       const container = $("#profile-editor");
       container.hidden = false;
       container.textContent = "入力フォームを読み込んでいます…";

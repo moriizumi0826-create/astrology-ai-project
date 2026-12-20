@@ -20,7 +20,7 @@ import { featurePolicy } from "./feature-policy.mjs";
 import { calendarMapNavigation } from "./calendar-map-navigation.mjs";
 import { prepareSession, profileRevision, profileEpoch } from "./profile.mjs";
 
-import { moneyRoute, forgetMoney, watchForecastNavigation } from "./money-navigation.mjs";
+import { japanDay, moneyRoute, forgetMoney, watchForecastNavigation } from "./money-navigation.mjs";
 import { supported } from "./money-outlook.mjs";
 
 const PaidForecast = lazy(() => import("./paid-forecast.jsx"));
@@ -104,7 +104,9 @@ function Horoscope({ onForecast, session }) {
 
 function Workspace({ session, money, refresh }) {
   const { stellarForecast } = featurePolicy(session);
-  const initialView = location.hash === "#horoscope" || !stellarForecast ? "horoscope" : "forecast";
+  const monthlyRoute = money || (location.hash==="#forecast" && session.money_version && (!stellarForecast || !getStoredReadingForm())
+    ? {tab:"all",date:japanDay()} : null);
+  const initialView = monthlyRoute ? "forecast" : location.hash === "#horoscope" || !stellarForecast ? "horoscope" : "forecast";
   const [view, setView] = useState(initialView);
   const [paidRequested, setPaidRequested] = useState(initialView === "forecast");
   const [paidReady, setPaidReady] = useState(false);
@@ -130,7 +132,7 @@ function Workspace({ session, money, refresh }) {
     return () => window.removeEventListener("hashchange", syncView);
   }, [stellarForecast, managedNavigation]);
   useEffect(() => {
-    if (money || !paidRequested || !stellarForecast || paidReady) return;
+    if (monthlyRoute || !paidRequested || !stellarForecast || paidReady) return;
     let active = true;
     setError("");
     postJson("/api/paid-reading?defer_widgets=true", getStoredReadingForm()).then(async result => {
@@ -140,18 +142,15 @@ function Workspace({ session, money, refresh }) {
     }).catch(failure => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [paidRequested, stellarForecast, retry, money]);
-  if (money) return <Suspense fallback={<p role="status">星の見通しを読み込んでいます…</p>}>
-    <PaidForecast money={money} refresh={refresh} onHoroscope={() => navigate("horoscope")} />
-  </Suspense>;
   return <>
-    <div hidden={view !== "horoscope"}>
+    {!monthlyRoute && <div hidden={view !== "horoscope"}>
       <Horoscope session={session} onForecast={() => navigate("forecast")} />
-    </div>
-    {stellarForecast && paidRequested && (!session.money_version || view === "forecast") && <div hidden={view !== "forecast"} className="min-h-screen min-h-[100svh]">
+    </div>}
+    {(monthlyRoute || stellarForecast) && paidRequested && (!session.money_version || view === "forecast") && <div hidden={view !== "forecast"} className="min-h-screen min-h-[100svh]">
       {error
         ? <section className="p-8"><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>再試行</button><button className="ml-5" onClick={() => navigate("horoscope")}>Horoscopeへ戻る</button></section>
-        : paidReady
-          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
+        : monthlyRoute || paidReady
+          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
           : <p className="p-8" role="status">星の見通しの計算を開始しています…</p>}
     </div>}
     <footer aria-label="法務情報" className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-slate-200/90 bg-[#f8fafc] px-4 py-5 text-center text-xs text-[#0A192F]/70">
@@ -207,14 +206,15 @@ function App() {
     refreshing.current = true;
     const started = generation.current;
     try {
-      const next = await prepareSession({refreshForecast:true, moneyOnly:!!moneyRoute(), current:() => started === generation.current});
+      const next = await prepareSession({refreshForecast:true, moneyOnly:!!moneyRoute() || location.hash==="#forecast", current:() => started === generation.current});
       if (started !== generation.current) return;
       configureStorage(next);
-      if (!moneyRoute() && !getStoredReadingForm() && !(location.hash === "#forecast" && !featurePolicy(next).stellarForecast)) {
+      if (!moneyRoute() && !getStoredReadingForm() && !(location.hash === "#forecast" && (!featurePolicy(next).stellarForecast || next.money_version))) {
         location.replace("/entry.html"); return;
       }
       if (currentSession.current && currentSession.current.user_id !== next.user_id) {
         history.replaceState(null, "");
+        setMoney(moneyRoute());
         forgetMoney();
       }
       currentSession.current = next;

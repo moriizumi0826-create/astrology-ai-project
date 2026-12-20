@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { monthlyOrigin, moneyRoute, moneyReturn, rememberMoney } from "../v3/money-navigation.mjs";
+import { alignMoney, calendarDays, exampleMonth, monthPeaks, segments, strongestAxes } from "../v3/monthly-model.mjs";
+import { publicPeriod } from "../v3/money-period.mjs";
+
+test("calendar slots, short months, leap years and strict monthly response boundaries",()=>{
+  const days = calendarDays(2028,1,[{date:"2028-02-29",scores:{work:4}}]);
+  assert.equal(days.length,29);
+  assert.equal(days[28].scores.work,4);
+  assert.deepEqual(days[27].axes,[null,null,null,null]);
+  const date="2027-01-23";
+  const response={view:"monthly",start:"2027-01-01",endExclusive:"2027-02-01",rows:[{date,axes:[1,2,null,3]}]};
+  assert.equal(alignMoney(response,date)[22].axes[1],2);
+  for (const changed of [{view:"daily"},{endExclusive:date},{rows:[...response.rows,...response.rows]},
+    {rows:[{date:"2027-02-01",axes:[1,2,3,4]}]}]) assert.throws(()=>alignMoney({...response,...changed},date));
+});
+
+test("strongest ignores gaps, ties use legend order, flat and single observations have no peak",()=>{
+  const rows=[[51,55,null,55],[53,55,null,48],[53,55,88,55]].map((axes,i)=>({axes,date:"d"+i}));
+  assert.deepEqual(strongestAxes(rows[0]),[1,3]);
+  assert.deepEqual(strongestAxes({axes:[null,null,null,null]}),[]);
+  assert.deepEqual(monthPeaks(rows).map(p=>p.dates),[["d1","d2"],[],[],["d0","d2"],[]]);
+  assert.equal(segments([44,45,null,47,48],i=>i,y=>y).length,2);
+});
+
+test("only public example A, no identity or profile data, all months match published scores",()=>{
+  const data=JSON.parse(readFileSync(new URL("../v3/monthly-public.json",import.meta.url),"utf8"));
+  assert.deepEqual(Object.keys(data).sort(),["days","reasons"]);
+  assert.equal(data.days.length,365);
+  for(const reason of data.reasons) assert.deepEqual(Object.keys(reason).sort(),["axis","label","positive","step"]);
+  for(let i=0;i<12;i++){
+    const rows=exampleMonth(2027,i);
+    const expected=publicPeriod("monthly",rows[0].date);
+    assert.deepEqual(rows.map(r=>r.axes),expected.rows.map(r=>r.axes));
+    assert.deepEqual(monthPeaks(rows).map(p=>p.dates),expected.money_peaks.map(p=>p.dates));
+    for (const row of rows) {
+      assert.equal(row.scores.money,Math.round((2*row.overall-100)*10)/10);
+      assert(row.reasons.flat().every(Boolean));
+    }
+  }
+  assert.equal(exampleMonth(2028,1)[28].overall,null);
+});
+
+test("return only the most recent calendar day and safe tab, including comparison emphasis",t=>{
+  let value;
+  const saved=Object.getOwnPropertyDescriptor(globalThis,"sessionStorage");
+  t.after(()=>saved?Object.defineProperty(globalThis,"sessionStorage",saved):delete globalThis.sessionStorage);
+  Object.defineProperty(globalThis,"sessionStorage",{configurable:true,value:{
+    setItem:(_,item)=>{value=item},getItem:()=>value,removeItem:()=>{value=null}
+  }});
+  const date="2027-04-21";
+  for(const tab of ["all","money","work","general","love"]){
+    rememberMoney(date,{tab,series:"work",axis:2,identity:"secret"});
+    assert(!/identity|secret|axis/.test(value));
+    const route=moneyRoute(new URL(moneyReturn(true),"https://local.invalid").hash);
+    assert.deepEqual(route,{date,tab,...(tab==="all"?{series:"work"}:{})});
+    assert.equal(moneyReturn(),null);
+  }
+  assert.equal(moneyRoute("#monthly-forecast?date="+date+"&tab=love&series=work"),null);
+  assert.equal(moneyRoute("#monthly-forecast?date="+date+"&tab=all&next=//example.org"),null);
+  assert.equal(moneyRoute("#money-forecast?date="+date+"&tab=all").date,null);
+});
+
+test("old links and stored display preferences normalize to the same monthly frame",()=>{
+  const date="2027-02-28";
+  for(const view of ["daily","monthly","annual"]){
+    const result=monthlyOrigin({date},{moneySelection:{view,date,axis:2}});
+    assert.equal(result.tab,"money");
+    assert.equal(result.view,"monthly");
+    assert.equal(result.date,date);
+    assert.equal(result.annual,view==="annual");
+    assert.equal(result.axis,null);
+  }
+  const saved=monthlyOrigin({date},{monthly:{date,desired:31,tab:"money",axis:0,zoom:false}});
+  assert.equal(saved.desired,31);assert.equal(saved.axis,0);assert.equal(saved.zoom,false);
+  assert.equal(monthlyOrigin({date:null},{},"2027-03-21").implicit,true);
+});

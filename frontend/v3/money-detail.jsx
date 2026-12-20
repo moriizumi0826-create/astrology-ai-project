@@ -1,18 +1,276 @@
-import { publicPeriod, range, strongest, graphPath } from "./money-period.mjs";
-import { changeMoneyYear, openTopic, rememberMoney, validDay, moneyLink } from "./money-navigation.mjs";
-
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { postJson } from "./api.mjs";
 import { featurePolicy } from "./feature-policy.mjs";
-import { memberCopy, registrationOpen } from "./member-copy.mjs";
 import { profileRevision } from "./profile.mjs";
-import { reloadMessage, axes, measure, initial, profileContract, checkForecast, supported } from "./money-outlook.mjs";
+import { registrationOpen } from "./member-copy.mjs";
+import { axes, measure, reloadMessage, profileContract, checkForecast, supported } from "./money-outlook.mjs";
+import { japanDay, monthlyTabs, saveMonthly, rememberViewedMonth } from "./money-navigation.mjs";
+import { alignMoney, exampleMonth, monthPeaks, strongestAxes, segments } from "./monthly-model.mjs";
+import { range } from "./money-period.mjs";
 import "./money-detail.css";
 
-const palette = ["#73e1d3","#ffd178","#9fbfff","#f5abd3"];
-const dash = ["none","5 2","2 2","8 2 2 2"];
-const views = { daily:"日別", monthly:"月間", annual:"年間" };
-const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone:"Asia/Tokyo" }).format(new Date());
+const colors = ["#73e1d3","#ffd178","#9fbfff","#f5abd3"];
+const marks = ["●","◆","■","▲"];
+const patterns = ["none","9 4","3 4","11 4 2 4"];
+const labels = ["全分野","金運","対人","仕事","全般"];
+const axisKeys = axes.map((label,i)=>({label,key:i,color:colors[i]}));
+const isoLabel = date => Number(date.slice(5,7))+"月"+Number(date.slice(-2))+"日";
+const signed = v => Number.isFinite(v) ? (v>0?"+":v===0?"±":"")+v : "—";
+
+export function useMonth({session,origin,forecast,days,active,series,topic,reset,refresh,onYear,onMonth}) {
+  const guest=session.state==="anonymous" && !session.user_id;
+  const allowed=featurePolicy(session).stellarForecast;
+  const revision=profileRevision();
+  const [tab,setTab]=useState(()=>origin?.view==="monthly" ?
+    origin.tab || (monthlyTabs.includes(origin.topic)?origin.topic:"all") : "all");
+  const [desired,setDesired]=useState(()=>origin?.desired || Number(origin?.date?.slice(-2)) || new Date().getDate());
+  const [manual,setManual]=useState(origin?.axis??null);
+  const [zoom,setZoom]=useState(origin?.zoom??true);
+  const [autoDate,setAutoDate]=useState(origin?.annual?"annual":origin?.implicit?"peak":null);
+  const [result,setResult]=useState(null);
+  const [retry,retryRequest]=useState(0);
+  const [warning,setWarning]=useState("");
+  const month=days[0].date.slice(0,7);
+  const year=Number(month.slice(0,4)), monthIndex=Number(month.slice(5))-1;
+  const sample=useMemo(()=>guest?exampleMonth(year,monthIndex):null,[guest,year,monthIndex]);
+  const basis=[session.user_id,revision,month,retry].join("/");
+  const current=result?.basis===basis ? result : null;
+  const data=current?.data;
+  const cash=tab==="money", solo=!cash&&tab!=="all";
+  const status=data?.money_status;
+  const ready=supported(session) && allowed;
+  const ask=active && cash && ready && !current;
+  const index=Math.min(desired,days.length)-1;
+  const date=days[index].date.slice(0,10);
+  const rows=sample || current?.rows;
+  const peaks=useMemo(()=>rows ? monthPeaks(rows) : [],[rows]);
+  const tied=strongestAxes(rows?.[index]);
+  const axis=manual??tied[0]??0;
+  const conflict=!!(data && forecast && (data.money_master!==forecast.money_master ||
+    data.money_status!==forecast.money_status || data.profile_revision!==forecast.profile_revision));
+  useEffect(()=>{
+    if (!ask) return;
+    let live=true;
+    postJson("/api/v3/money/forecast",{date,view:"monthly",...profileContract(revision)})
+      .then(value=>{
+        if (!live) return;
+        if (value.money_status==="profile_mismatch" || value.money_status==="ok" && value.profile_revision!==revision) {
+          reset(); return;
+        }
+        checkForecast(value,revision);
+        setResult({basis,data:value,rows:value.money_status==="ok"?alignMoney(value,date):null});
+      }).catch(error=>{
+        if (!live) return;
+        if (error.status===422 && error.message==="対象期間外です。" && month!==japanDay().slice(0,7)) {
+          const now=japanDay();
+          setWarning("対象期間外のため、今月を表示しています。");
+          setAutoDate("peak"); setDesired(Number(now.slice(-2))); onMonth(Number(now.slice(5,7))-1); onYear(Number(now.slice(0,4)));
+        } else if ([401,403,503].includes(error.status)) reset(error);
+        else setResult({basis,error});
+      });
+    return ()=>{live=false};
+    // Date, axis and zoom within one calendar month never start a second request.
+  },[ask,basis]);
+  useEffect(()=>{if(conflict)reset()},[conflict]);
+  useEffect(()=>{
+    if (!autoDate || !rows || !cash) return;
+    const first=rows.find(r=>Number.isFinite(r.overall));
+    const wanted=autoDate==="annual" ? peaks[origin?.representativeAxis??4]?.dates[0]
+      : peaks[0]?.dates[0] || rows.find(r=>r.date===japanDay() && Number.isFinite(r.overall))?.date;
+    setDesired(Number((wanted||first?.date||days[0].date).slice(-2)));
+    setAutoDate(null);
+  },[autoDate,rows,cash]);
+  React.useLayoutEffect(()=>{
+    if (active && (!autoDate || status && status!=="ok" || !allowed && !guest || current?.error))
+      saveMonthly({date,desired,series,tab,topic,axis:manual,zoom},origin?.direct);
+  },[active,date,desired,series,tab,topic,manual,zoom,autoDate,status,allowed,current?.error]);
+  const selectDay=i=>{setAutoDate(null);setDesired(Math.min(days.length,Math.max(1,i+1)))};
+  const switchTab=next=>{
+    if (next===tab) return;
+    setAutoDate(null);setManual(null);setTab(next);
+  };
+  const chooseMonth=i=>{setAutoDate(null);onMonth(i)};
+  const focusPeak=day=>{
+    switchTab("money");selectDay(Number(day.slice(-2))-1);
+    document.getElementById("monthly-graph")?.scrollIntoView({block:"start",behavior:"instant"});
+  };
+  const error=current?.error;
+  const accountLink=<a href="/account.html#profile-editor" onClick={rememberViewedMonth}>
+    {status==="profile_missing"?"出生情報を設定":status==="time_missing"?"出生時刻を設定":"出生情報を編集"}</a>;
+  let notice=null;
+  if (["checking","unavailable"].includes(session.state)) notice=<>利用状況を確認できませんでした。<button onClick={refresh}>再試行</button></>;
+  else if (!guest && !allowed) notice=<>{session.forecast_expired?"予報の利用期間が終了しました。":"現在のアカウントでは予報を利用できません。"}<a href="/billing.html">利用状況を確認する</a></>;
+  else if (!supported(session) || conflict || error?.status===409) notice=<>{reloadMessage}<button onClick={()=>location.reload()}>再読み込み</button></>;
+  else if (!guest && !cash && year>2027) notice="他分野は2027年までです。表示年を変更してください。";
+  else if (!guest && !cash && revision==null) notice=<>出生情報が未登録です。{accountLink}</>;
+  else if (cash && error) notice=<>{error.message}<button onClick={()=>retryRequest(n=>n+1)}>再試行</button></>;
+  else if (cash && status && status!=="ok") notice=<>{statuses[status]||reloadMessage}
+    {status==="calculation_failed"?<button onClick={()=>retryRequest(n=>n+1)}>再試行</button>:accountLink}</>;
+  else if (cash && !rows) notice="金運の推移を計算しています…";
+  else if (!cash && !guest && !forecast) notice="月間の予報を読み込んでいます…";
+  return {date,index,desired,tab,cash,solo,axis,manual,zoom,setZoom,setManual,selectDay,switchTab,
+    rows,peaks,guest,allowed,notice,warning,tied,focusPeak,chooseMonth,accountLink,
+    days:sample||days,yearLimit:data?.last_year, conflict};
+}
+
+function GuestInvitation() {
+  return <aside className="mo-login"><p><b>架空例を表示しています</b>　本人の予報では、登録した出生情報に合わせて日々の点や星の配置、金運のピークが変わります。表示中の日付と分野を引き継げます。対象の会員資格が必要です。</p>
+    <a href="/login.html" onClick={rememberViewedMonth}>ログイン</a>
+    {registrationOpen && <a href="/login.html#signup" onClick={rememberViewedMonth}>新規登録</a>}
+  </aside>;
+}
+
+function MonthTabs({tab,switchTab}) {
+  return <div className="mo-tabs" role="tablist" aria-label="月間グラフの表示">
+    {monthlyTabs.map((key,i)=><button type="button" key={key} id={"month-"+key} role="tab" aria-controls="monthly-content"
+      aria-selected={tab===key} tabIndex={tab===key?0:-1} onClick={()=>switchTab(key)}
+      onKeyDown={e=>{
+        const n={ArrowRight:(i+1)%5,ArrowLeft:(i+4)%5,Home:0,End:4}[e.key];
+        if (n!=null) { e.preventDefault(); switchTab(monthlyTabs[n]); e.currentTarget.parentElement.children[n].focus({preventScroll:true}); }
+      }}>{labels[i]}</button>)}
+  </div>;
+}
+
+function Plot({model,keys,selected,select,values,format}) {
+  const {index,cash,solo,zoom,peaks,selectDay,date}=model;
+  const ref=useRef(null);
+  const id=React.useId();
+  const [[w,h],resize]=useState([320,250]);
+  React.useLayoutEffect(()=>{
+    const observer=new ResizeObserver(([{contentRect:r}])=>{if (r.width>0) resize([r.width,r.height])});
+    observer.observe(ref.current);
+    return ()=>observer.disconnect();
+  },[]);
+  if(model.notice) return <div ref={ref} className="mo-status" role="status">{model.notice}</div>;
+  const end=values.length-1;
+  const [lo,hi,step]=cash?range(model.rows,zoom):[-100,100,50];
+  const x0=w<560?33:45;
+  const x=j=>x0+j*(w-x0-16)/end;
+  const y=v=>48+(hi-v)*(h-80)/(hi-lo);
+  const order=keys.map((_,i)=>i).filter(i=>i!==selected&&!solo).concat(selected);
+  const paths=order.map(i=>segments(values.map(row=>row[i]),x,y));
+  const color=keys[selected].color;
+  const value=values[index][selected];
+  const caption=isoLabel(date)+"　"+keys[selected].label+" "+format(value);
+  function hit(event){
+    const r=event.currentTarget.getBoundingClientRect();
+    const j=Math.max(0,Math.min(end,Math.round((event.clientX-r.left-x0)*end/(w-x0-16))));
+    let distance=18, near;
+    for(const i of order){
+      if(!Number.isFinite(values[j][i]))continue;
+      const dy=Math.abs(event.clientY-r.top-y(values[j][i]));
+      if (dy<=distance) {distance=dy;near=i}
+    }
+    selectDay(j);if(near!=null && !solo)select(near);
+  }
+  return <div className="mo-plot" tabIndex={0} role="slider" ref={ref} aria-label={keys[selected].label+"の選択日"}
+    aria-valuemin={1} aria-valuemax={values.length} aria-valuenow={index+1} aria-valuetext={caption}
+    onKeyDown={e=>{
+      const next={ArrowLeft:index-1,ArrowDown:index-1,ArrowRight:index+1,ArrowUp:index+1,Home:0,End:end}[e.key];
+      if(Number.isInteger(next)){e.preventDefault();selectDay(next)}
+    }}>
+    <svg viewBox={"0 0 "+w+" "+h} aria-hidden="true" onClick={hit}>
+      <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor={color} stopOpacity=".22"/><stop offset="1" stopColor={color} stopOpacity=".01"/></linearGradient></defs>
+      {Array.from({length:Math.floor((hi-lo)/step)+1},(_,k)=>lo+k*step).map(t=>{
+        const mid=t===(cash?50:0);
+        return <g key={t}><text x={x0-5} y={y(t)+4} textAnchor="end" fill={mid?"#fada86":"#cecddd"}>{cash?t:signed(t)}</text>
+          <path d={"M"+x0+" "+y(t)+"H"+x(end)} stroke={mid?"#f2cb7f99":"#ffffff26"} strokeDasharray={mid?"5 4":undefined}/></g>
+      })}
+      {values.map((_,j)=>j===0||(j+1)%5===0?<text key={j} x={x(j)} y={h-7} fill="#cecddd" textAnchor="middle">{j+1}</text>:null)}
+      {paths.at(-1).map(r=><path key={r.start} d={r.path+" V"+y(lo)+" H"+r.start+" Z"} fill={"url(#"+id+")"}/>)}
+      {order.map((i,k)=><g key={i}>
+        <path data-line={keys[i].key} d={paths[k].map(r=>r.path).join(" ")} fill="none" stroke={keys[i].color}
+          opacity={i===selected?1:.77} strokeLinecap="round" strokeDasharray={patterns[i]} strokeWidth={i===selected?(w<560?3:4.5):1.9}/>
+        {cash && peaks[i].dates.map(day=><text key={day} x={x(Number(day.slice(-2))-1)} y={y(peaks[i].value)+4}
+          textAnchor="middle" fill={keys[i].color} stroke="#101527" strokeWidth="2" paintOrder="stroke">{marks[i]}</text>)}
+      </g>)}
+      <path d={"M"+x(index)+" 42V"+y(lo)} stroke={color} strokeDasharray="4 5"/>
+      {Number.isFinite(value)&&<circle cx={x(index)} cy={y(value)} r="5" fill={color} stroke="white" strokeWidth="1.5"/>}
+    </svg>
+    <output style={{borderColor:color,left:Math.max(0,Math.min(w-216,x(index)-108))}}>{caption}</output>
+  </div>
+}
+
+function MoneyDay({model}) {
+  const {rows,index,axis,date,peaks,tied,selectDay,setManual,guest,accountLink}=model;
+  const row=rows[index];
+  return <>
+    <div className="mo-chips">{axes.map((name,i)=>{
+      const peak=peaks[i], first=peak.dates[0];
+      return <div key={name} style={{"--tone":colors[i]}} data-active={i===axis}>
+        <div><span>{marks[i]} {name}</span><b>{measure(row.axes[i])}</b></div>
+        <button disabled={!first} aria-label={name+"のピーク "+(first?isoLabel(first):"なし")}
+          onClick={()=>{setManual(i);selectDay(Number(first.slice(-2))-1)}}>ピーク　{first?Number(first.slice(-2))+"日"+(peak.dates.length>1?"ほか":"")+"　"+measure(peak.value)+" ›":"なし"}</button>
+      </div>
+    })}</div>
+    <div className="mo-focus" aria-live="polite">
+      <h3>{isoLabel(date)}の{axes[axis]}　{measure(row.axes[axis])}{peaks[axis].dates.includes(date)?" 〈ピーク〉":""}</h3>
+      <p>総合金運 {measure(row.overall)}　｜　4つの力の平均</p>
+      {tied.length>1 && <p>同率で高い力　{tied.map(i=>axes[i]).join("・")}</p>}
+      {!rows.some(r=>r.axes.some(Number.isFinite))?<p>この月は有効なデータがありません。</p>:
+        !Number.isFinite(row.axes[axis])?<p>この日の値は欠測です。</p>:
+        row.reasons?.[axis]?.length?<div className="mo-why"><MoneyReasons reasons={row.reasons[axis]}/></div>:<p>この力に目立つ星の配置はありません。</p>}
+      <small>日本時間の目安です。収入や運用成績を予測するものではありません。</small>
+      {!guest&&<p className="mo-aux">登録した出生情報を使用　{accountLink}</p>}
+    </div>
+  </>;
+}
+
+export function MonthlyChart({model,fields,series,setSeries}) {
+  const {cash,solo,index,tab,notice,guest,zoom,setZoom,date,days,rows}=model;
+  const keys=cash?axisKeys:fields;
+  const selected=cash?model.axis:Math.max(0,keys.findIndex(k=>k.key===(solo?tab:series)));
+  const select=i=>cash?model.setManual(i):setSeries(fields[i].key);
+  const format=cash?measure:signed;
+  const values=cash?rows?.map(r=>r.axes):days.map(r=>fields.map(k=>r.scores?.[k.key]));
+  return <section id="monthly-graph" className="mo-panel">
+    <div className="mo-heading"><h2>月間運勢グラフ <span>{date.slice(0,4)}年{Number(date.slice(5,7))}月</span></h2>
+      <b>{guest?"プレビュー・架空例（2027年の同月日）":model.allowed&&!notice?"あなたの予報":""}</b>
+    </div>
+    <MonthTabs {...model}/>
+    <div id="monthly-content" role="tabpanel" aria-labelledby={"month-"+tab}>
+      <div className="mo-legend" role="group" aria-label="強調する線">
+        {notice?"表示のご案内":solo?<b style={{color:keys[selected].color}}>{marks[selected]} {keys[selected].label}　日々の推移</b>:
+          keys.map(({label,color},i)=><button key={label} style={{"--tone":color}} aria-pressed={selected===i}
+            onClick={()=>select(i)}><span aria-hidden="true">{marks[i]}</span>{label}</button>)}
+      </div>
+      <div className="mo-meta"><div><strong>{cash?"お金の4つの力":solo?"分野別スコア":"4分野の比較"}</strong>
+        <span>{cash?"活性度 0〜100 ｜ 中立 50":"−100〜＋100 ｜ 基準 0"}</span></div>
+        <div><button disabled={!index} aria-label="前日" onClick={()=>model.selectDay(index-1)}>‹</button>
+          <b>{isoLabel(date)}</b><button disabled={index===days.length-1} aria-label="翌日" onClick={()=>model.selectDay(index+1)}>›</button></div>
+      </div>
+      {model.warning&&<p role="status">{model.warning}</p>}
+      <Plot {...{model,keys,selected,select,values,format}}/>
+      {!notice&&<>
+        <div className="mo-help">線を選択・左右キーで日付移動
+          {cash&&<button onClick={()=>setZoom(!zoom)}>{zoom?"拡大中・全範囲へ":"変化を拡大"}</button>}
+        </div>
+        {cash?<MoneyDay model={model}/>:<>
+          <h3>{isoLabel(date)}の{solo?keys[selected].label+"　"+format(values[index][selected]):"4分野"}</h3>
+          {!solo&&<><div className="mo-scores">{keys.map((k,i)=><span key={k.key} style={{color:k.color}}>{marks[i]} {k.label}　{format(values[index][i])}</span>)}</div>
+            <p>凡例で強調する線を選べます。「お金」は総合金運を分野比較用に換算した点です。</p></>}
+          {!values.some(v=>v.some(Number.isFinite))&&<p>この月は有効なデータがありません。</p>}
+        </>}
+      </>}
+      {guest&&<GuestInvitation/>}
+    </div>
+  </section>;
+}
+
+export function MoneyPeaks({model}) {
+  return <section className="mo-panel"><h3>ピーク一覧と総合金運の読み方</h3>
+    {model.peaks.map(({dates,value},i)=><p key={i}>{axes[i]||"総合金運"}　{dates.length?
+      <button onClick={()=>{if(i<4)model.setManual(i);model.selectDay(Number(dates[0].slice(-2))-1)}}>{dates.map(isoLabel).join("・")}　{measure(value)}</button>:"突出したピークなし"}</p>)}
+    <p>総合金運は4軸の平均です。分野比較の「お金」は総合金運を2倍して100を引いた点で、総合運とは別です。</p>
+    {model.peaks.map(({dates},i)=>{
+      const row=model.rows.find(r=>r.date===dates[0]);
+      return row && <details key={i}><summary>{axes[i]||"総合金運"}　{isoLabel(row.date)}の根拠</summary>
+        {row.reasons?.[i]?.length?<MoneyReasons reasons={row.reasons[i]}/>:<p>この日の根拠はありません。</p>}
+      </details>;
+    })}
+  </section>;
+}
+
 const statuses = {
   profile_missing: "出生情報が未登録です。アカウントで設定してください。",
   time_missing: "出生時刻が未登録です。",
@@ -23,315 +281,8 @@ const statuses = {
   calculation_failed: "予報の計算ができませんでした。",
 };
 
-async function loadMoney(view, date, revision) {
-  const data = await postJson("/api/v3/money/forecast", {date, view, ...profileContract(revision)});
-  checkForecast(data, revision);
-  if (data.money_status === "ok" &&
-      (data.view !== view || date < data.start || date >= data.endExclusive || !data.rows?.length))
-    throw new Error(reloadMessage);
-  return data;
-}
-
 export function MoneyReasons({ reasons }) {
   return reasons?.length ? <ul>{reasons.map(r => <li key={String(r.positive)} data-positive={r.positive}>
     <b>{r.positive ? "＋ 後押し" : "− 見直し"} · {axes[r.axis]}</b>　{r.label}。{(!r.positive && reasons.some(other=>other.positive && other.step===r.step)) ? null : r.step+"。"}
   </li>)}</ul> : null;
-}
-
-function shifted(iso, view, amount) {
-  const d = new Date(iso + "T00:00:00Z");
-  if (view === "daily") d.setUTCDate(d.getUTCDate() + amount);
-  if (view === "monthly") d.setUTCMonth(d.getUTCMonth() + amount, 1);
-  if (view === "annual") d.setUTCFullYear(d.getUTCFullYear() + amount, 0, 1);
-  return d.toISOString().slice(0,10);
-}
-
-const marks = ["●","◆","■","▲"];
-const monthOf = d => Number(d.slice(5,7));
-function label(date, annual, compact = false) {
-  if (!date) return "—";
-  return annual ? monthOf(date)+"月" : monthOf(date)+(compact?"/":"月")+Number(date.slice(-2))+(compact?"":"日");
-}
-
-function Plot({ rows, peaks, visible, day, axis, select, annual }) {
-  const [zoom,setZoom] = useState(true);
-  const [width,setWidth] = useState(320);
-  const ref = React.useRef(null);
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(230,entry.contentRect.width)));
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  },[]);
-  const [low,high,step] = range(rows,zoom);
-  const small = width < 490, height = small ? 185 : 242, end = rows.length-1;
-  const x = j => 30 + (width-45)*j/end, y = v => height-26-(height-58)*(v-low)/(high-low);
-  const j = rows.indexOf(day), color = palette[axis];
-  const lines = [...visible.filter(i=>i!==axis),axis];
-  const ticks = Array.from({length:Math.floor((high-low)/step)+1},(_,k)=>low+k*step);
-  const stride = annual ? (small?2:1) : (small?5:3);
-  const tag = Math.max(62,Math.min(width-46,x(j)));
-  return <>
-    <div className="mo-scale">活性度 0〜100　｜　50が中立
-      <button onClick={()=>setZoom(!zoom)}>{zoom?"⤢ 拡大中・全範囲へ":"変化を拡大"}</button>
-    </div>
-    <div ref={ref} className="mo-plot" role="slider" tabIndex={0} aria-label={axes[axis]+"の時期を選ぶ"}
-      aria-valuemin={1} aria-valuemax={rows.length} aria-valuenow={j+1}
-      aria-valuetext={label(day.date,annual)+" "+measure(day.axes[axis])}
-      onKeyDown={e=>{
-        const k = {ArrowLeft:j-1,ArrowDown:j-1,ArrowRight:j+1,ArrowUp:j+1,Home:0,End:end}[e.key];
-        if (Number.isInteger(k)) { e.preventDefault(); select(rows[Math.max(0,Math.min(k,end))],axis); }
-      }}>
-      <svg viewBox={"0 0 "+width+" "+height} aria-hidden="true" onClick={event=>{
-        const box = event.currentTarget.getBoundingClientRect();
-        const k = Math.max(0,Math.min(end,Math.round(((event.clientX-box.left)*width/box.width-30)*end/(width-45))));
-        const distance = i => Math.abs(y(rows[k].axes[i])-(event.clientY-box.top)*height/box.height);
-        const near = lines.reduce((a,b)=>distance(a)<=distance(b)?a:b,axis);
-        select(rows[k],distance(near)<15?near:axis);
-      }}>
-        {ticks.map(v=><g key={v}><text x="23" y={y(v)+4} textAnchor="end" fill={v===50?"#ffe199":"#c2cde0"}>{v}</text>
-          <path d={"M30 "+y(v)+"H"+(width-15)} stroke={v===50?"#dfc486":"#ffffff2e"} strokeDasharray={v===50?"5 5":undefined}/></g>)}
-        {rows.map((r,k)=> k===end || (k%stride===0 && (end-k>1 || stride===1)) ?
-          <text key={k} x={x(k)} y={height-5} textAnchor="middle" fill="#c2cde0">{k+1}{k===0&&(annual?"月":"日")}</text>:null)}
-        {lines.map(i=><g key={i}>
-          <path d={graphPath(rows,i,x,y)} fill="none" stroke={palette[i]} strokeWidth={i===axis?3:1.7}
-            strokeDasharray={i===axis?undefined:dash[i]} strokeLinejoin="round"/>
-          {rows.map((r,k)=>peaks[i].dates.includes(r.date) && <text key={k} fill={palette[i]} x={x(k)} y={y(r.axes[i])+4}
-            stroke="#0d182c" strokeWidth="2" paintOrder="stroke" textAnchor="middle">{marks[i]}</text>)}
-        </g>)}
-        <path d={"M"+x(j)+" 24V"+(height-26)} stroke={color} strokeDasharray="3 3"/>
-        <rect x={tag-42} y={1} width="84" height="21" rx="6" fill={color}/>
-        <text x={tag} y="16" textAnchor="middle" fontWeight="bold" fill="#071329">{label(day.date,annual,true)}　{measure(day.axes[axis])}</text>
-        {day.overall!=null && <circle cx={x(j)} cy={y(day.axes[axis])} r="5" fill={color} stroke="white"/>}
-      </svg>
-    </div>
-  </>;
-}
-
-export function MoneyResults({data, view, date, wanted, guest, go, selected, choose}) {
-  const {rows,money_peaks:peaks} = data;
-  const annual = view==="annual", daily = view==="daily";
-  const requested = rows.find(r=>annual?r.date.slice(0,7)===date.slice(0,7):r.date===date);
-  const day = requested || initial(rows,selected??0,peaks,today());
-  const top = strongest(day);
-  const axis = selected ?? top[0] ?? 0;
-  const [shown,setShown] = useState([0,1,2,3]);
-  const visible = shown.includes(axis) ? shown : [...shown,axis];
-  const select = (r,i) => {
-    if (!visible.includes(i)) setShown([...visible,i]);
-    choose(r.date,i);
-  };
-  function toggle(i) {
-    const next = visible.includes(i) ? visible.filter(v=>v!==i) : [...visible,i];
-    if (!next.length) return;
-    setShown(next);
-    if (!next.includes(axis)) choose(day.date,next[0]);
-  }
-  const peak = i => rows.find(r=>r.date===peaks[i]?.dates[0]);
-  const focus = label(day.date,annual);
-  const best = !daily && peaks[axis].dates.includes(day.date);
-  const reasons = day.reasons?.[axis] || [];
-  const representative = annual ? day.representatives[axis] : day.date;
-  const overallPeak = !daily && peak(4);
-  const guestTips = ["引き受けたい作業を一つ選び、見本を添えて提案してみましょう。","周りの人に、手を借りたいことを具体的に伝えてみましょう。","今ある道具で作業時間を短くできるか試してみましょう。","毎月の支出で見直せるものを一つ探してみましょう。"];
-  return <section className="mo-sheet" style={{"--accent":palette[axis]}}>
-    <div className="mo-layout">
-      <div className="mo-title"><div><small>MONEY FORECAST</small><h2>4つの力の{daily?"活性度":"推移"}</h2></div>
-        <strong>{guest?"プレビュー・架空例":"✓ あなたの予報"}</strong></div>
-      <div className="mo-chart">
-        {daily ? <><p className="mo-scale">活性度 0〜100　｜　50が中立</p>
-          {axes.map((a,i)=><button key={a} className="mo-bar" aria-pressed={axis===i} style={{color:palette[i]}} onClick={()=>select(day,i)}>
-            {marks[i]} {a}<span><i style={{width:(day.axes[i]??0)+"%",background:palette[i]}}/></span>{measure(day.axes[i])}
-          </button>)}</> : <>
-          <Plot {...{rows,peaks,visible,day,axis,select,annual}}/>
-          <div className="mo-chips">{axes.map((a,i)=><div key={a} style={{"--ink":palette[i]}} data-active={i===axis}>
-            <button onClick={()=>select(peak(i)||day,i)} aria-pressed={axis===i}>
-              <span>{marks[i]} {a}</span><b>{label(peak(i)?.date,annual,true)}{peaks[i].dates.length>1?"ほか":""}
-                <small>{measure(peaks[i].value)}</small></b></button>
-            <button aria-label={a+"の線を表示"} aria-pressed={visible.includes(i)} disabled={visible.length===1&&visible.includes(i)}
-              onClick={()=>toggle(i)}>{visible.includes(i)?"✓":"＋"}</button>
-          </div>)}</div>
-          <p className="mo-hint">名前を押すとピーク{annual?"月":"日"}へ。✓ で線を切り替えます。</p>
-        </>}
-      </div>
-      <aside>
-        <div className="mo-focus" aria-live="polite">
-          <h3>{focus}{best?"は":"の"}<b>{axes[axis]}</b>{best?"がピーク":""}</h3>
-          <p>{axes[axis]} <b>{measure(day.axes[axis])}</b>　総合金運 <strong>{measure(day.overall)}</strong></p>
-          {top.length>1 && <small>同率　{top.map(i=>axes[i]).join("・")}</small>}
-        </div>
-        <div className="mo-body">
-          <p>{day.overall==null?"この期間の有効なデータがありません。":guest?guestTips[axis]:
-            reasons.length ? (reasons[0].positive?"試すなら、":"見直すなら、")+reasons[0].step+"ところから。":"目立つ配置はありません。"}</p>
-          {guest ? <div className="mo-login">
-            <h3>あなたの力が高まる日は？</h3>
-            <p>ログイン後は「お金」に戻ります。対象の会員には登録した出生情報から力が高まる日とその理由を表示します。</p>
-            <div><a className="mo-primary" href="/login.html" onClick={()=>rememberMoney(wanted)}>ログインして見る →</a>
-              {registrationOpen && <a href="/login.html#signup" onClick={()=>rememberMoney(wanted)}>無料で新規登録</a>}</div>
-            {registrationOpen && <small>{memberCopy("campaignBody")} {memberCopy("campaignConditions")}</small>}
-          </div> : <>
-            {reasons.length>0 && <div className="mo-why"><h4>{label(representative,false)}{annual?"（代表日）":""}の星の配置</h4>
-              <MoneyReasons reasons={reasons}/></div>}
-            <button className="mo-primary" onClick={()=>go(view==="monthly"?"daily":"monthly",representative||day.date,axis)}>
-              {daily?"月間の推移":focus+"の"+(annual?"月間":"日別")}を見る →</button>
-            <div className="mo-aux">登録した出生情報を使用<a href="/account.html#profile-editor" onClick={()=>{choose(day.date,axis);rememberMoney(day.date);}}>出生情報を編集</a></div>
-          </>}
-        </div>
-      </aside>
-    </div>
-    <div className="mo-lower">
-      <details><summary>{daily?"この日":annual?"月別":"日別"}の数値{!daily&&"とピーク一覧"}</summary>
-        {!daily && peaks.map((p,i)=><p key={i}>{axes[i]||"総合金運"}　{p.dates.length ?
-          p.dates.map(d=>label(d,annual)).join("、")+"　"+measure(p.value):"突出したピークなし"}</p>)}
-        <div className="mo-table"><table><thead><tr><th>{annual?"月":"日"}</th><th>総合</th>
-          {axes.map(a=><th key={a}>{a}</th>)}{annual&&<th>有効日</th>}</tr></thead>
-          <tbody>{rows.map(r=><tr key={r.date} aria-current={r===day}><th>{label(r.date,annual,true)}</th><td>{measure(r.overall)}</td>
-            {r.axes.map((v,i)=><td key={i}><button onClick={()=>select(r,i)} aria-pressed={r===day&&i===axis}
-              aria-label={label(r.date,annual)+axes[i]+measure(v)}>{measure(v)}</button></td>)}
-            {annual&&<td>{r.valid}/{r.count}</td>}</tr>)}</tbody></table></div>
-      </details>
-      <details><summary>総合金運の{overallPeak?"ピーク　"+label(overallPeak.date,annual,true)+(peaks[4].dates.length>1?"ほか":"")+"　"+measure(overallPeak.overall):"読み方"}</summary>
-        <p>総合金運は4つの力の平均です。力ごとに山が来る時期は異なります。</p>
-        {overallPeak && <button onClick={()=>select(overallPeak,axis)}>{label(overallPeak.date,annual)}の値を見る</button>}
-        {!guest && <><p>{label(annual?(overallPeak||day).representatives[4]:(overallPeak||day).date,false)}{annual?"（代表日）":""}の星の配置</p>
-          <MoneyReasons reasons={(overallPeak||day).reasons?.[4]}/></>}
-      </details>
-    </div>
-  </section>;
-}
-
-export function MoneyPanel({ session, route, refresh }) {
-  const guest = session.state === "anonymous" && !session.user_id;
-  const eligible = featurePolicy(session).stellarForecast;
-  const compatible = supported(session);
-  const pending = ["checking","unavailable"].includes(session.state);
-  const [origin] = useState(()=>history.state?.origin);
-  const [start] = useState(()=>{
-    const selection = history.state?.moneySelection;
-    return !guest && validDay(selection?.date) && Object.hasOwn(views,selection.view) ? selection : null;
-  });
-  const [view,setView] = useState(start?.view || "monthly");
-  const [date,setDate] = useState(start?.date || (guest?"2027-01-23":route.date||today()));
-  const [selected,setSelected] = useState(axes[start?.axis] ? start.axis : null);
-  const [picked,pick] = useState(start?.date || (guest?"2027-01-23":route.date));
-  const [result,setResult] = useState(null);
-  const [failure,fail] = useState(null);
-  const [warning,warn] = useState("");
-  const [retry,again] = useState(0);
-  const revision = profileRevision();
-  const annual = view==="annual", daily = view==="daily";
-  const period = date.slice(0,annual?4:daily?10:7);
-  const year = Number(date.slice(0,4));
-  const basis = [view,period,revision,session.user_id,session.state].join(":");
-  const mismatch = React.useRef(false);
-  const data = result?.basis===basis ? result.data : null;
-  const ok = data?.money_status==="ok";
-  const remember = (view,date,axis) => {
-    if (!guest) history.replaceState({...history.state,moneySelection:{view,date,axis}}, "",
-      location.pathname + location.search + moneyLink(date).slice("/index.html".length));
-  };
-  function go(next,day,axis=selected,exact=true) {
-    if (warning.startsWith("他分野")) warn("");
-    setView(next); setDate(day); pick(exact?day:null); setSelected(axis);
-    remember(next,day,axis);
-  }
-  useEffect(()=>{
-    if (!compatible || pending || (!guest && !eligible)) return;
-    let active = true;
-    fail(null); setResult(null);
-    async function request() {
-      const value = guest ? publicPeriod(view,date) : await loadMoney(view,date,revision);
-      if (!active) return;
-      if (value.money_status==="profile_mismatch" && !mismatch.current) {
-        mismatch.current=true;
-        await refresh();
-        if (active) again(n=>n+1);
-        return;
-      }
-      if (value.money_status==="ok") {
-        mismatch.current=false;
-        if (!guest && !picked) {
-          const first = initial(value.rows, selected??0, value.money_peaks, annual ? today().slice(0,7)+"-01" : today());
-          pick(first.date);
-          setSelected(selected??0);
-          remember(view,first.date,selected??0);
-        }
-      }
-      setResult({basis,data:value});
-    }
-    request().catch(error=>{
-      if (!active) return;
-      if (error.status===422 && error.message==="対象期間外です。" && date!==today()) {
-        warn("対象期間外のため、今月を表示しています。");
-        go("monthly",today(),null,false);
-        return;
-      }
-      fail(error);
-      if ([401,403,503].includes(error.status)) refresh();
-    });
-    return ()=>{active=false;};
-  },[basis,revision,retry,eligible,guest,compatible,pending]);
-  const day = ok ? data.rows.find(r=>r.date===picked || (annual && picked?.slice(0,7)===r.date.slice(0,7))) ||
-    initial(data.rows,selected??0,data.money_peaks,today()) : null;
-  const focus = selected ?? strongest(day)[0] ?? 0;
-  const chosen = annual ? day?.representatives?.[focus] || day?.date : day?.date;
-  function step(amount) {
-    const target = shifted(date,view,amount);
-    const y = Number(target.slice(0,4));
-    return <button aria-label={amount<0?"前の期間":"次の期間"} disabled={!ok || y<data.first_year || y>data.last_year}
-      onClick={()=>go(view,target,focus,daily)}>{amount<0?"‹":"›"}</button>;
-  }
-  function content() {
-    if (session.state==="checking") return <>利用状況を確認しています… <button onClick={refresh}>再試行</button></>;
-    if (pending) return <>利用状況を確認できませんでした。<button onClick={refresh}>再試行</button></>;
-    if (!compatible || failure?.status===409 || failure?.message===reloadMessage)
-      return <>{reloadMessage} <button onClick={()=>location.reload()}>再読み込み</button></>;
-    if (!guest && !eligible) return <>{session.forecast_expired?"予報の利用期間が終了しました。":"現在のアカウントでは、4つの力の予報は利用できません。"}
-      <a href="/billing.html">利用状況を確認する</a><a href="/money.html">無料診断を開く</a></>;
-    if (failure?.status===403) return <>利用資格を確認してください。<a href="/billing.html">利用状況を確認する</a>
-      <a href="/money.html">無料診断を開く</a></>;
-    if (failure) return <>{failure.message} {failure.status===401?<a href="/login.html" onClick={()=>rememberMoney(date)}>ログイン</a>:
-      <button onClick={()=>again(n=>n+1)}>再試行</button>}</>;
-    if (!data) return "金運の推移を計算しています…";
-    const code = data.money_status;
-    if (code==="calculation_failed" || code==="profile_mismatch") return <>{statuses[code]}
-      <button onClick={async()=>{await refresh();again(n=>n+1);}}>再読み込み</button>
-      {code==="profile_mismatch" && <a href="/account.html#profile-editor" onClick={()=>rememberMoney(date)}>出生情報を編集</a>}</>;
-    return <>{statuses[code] || reloadMessage}
-      <a href="/account.html#profile-editor" onClick={()=>rememberMoney(date)}>{code==="profile_missing"?"出生情報を設定":code==="time_missing"?"出生時刻を設定":"出生情報を編集"}</a>
-      {["time_unknown","time_temporary"].includes(code) && <details><summary>4つの力の意味を読む</summary>
-        稼ぎ力は仕事を対価につなげる力。恵まれ度は周囲の助けを受け取る力。運用力は今あるものを生かす力。キープ力は手元に残す力です。</details>}
-    </>;
-  }
-  function switchTopic(topic) {
-    if (!eligible) { location.hash="forecast"; return; }
-    if (year>2027) { warn("他分野は2027年までです。表示年を変更してください。"); return; }
-    const message = openTopic(view,chosen||date,topic);
-    if (message) warn(message);
-  }
-  const topics = [["general","全般"],["love","恋愛・対人"],["work","仕事"]];
-  if (view==="monthly") topics.unshift(["overview","総評"],["theme","テーマ"],["lesson","アクション"]);
-  const back = origin ? <button onClick={()=>history.back()}>← 全分野に戻る</button> : <a href="/money.html">← 金運診断に戻る</a>;
-  return <div className="mo-panel">
-    <div className="mo-head">
-      <h1>☾ 星の見通し</h1>
-      <div className="mo-tabs">{Object.entries(views).map(([v,t])=><button key={v} disabled={!ok}
-        aria-pressed={v===view} onClick={()=>v!==view && go(v,chosen||date,focus)}>{t}</button>)}</div>
-      <div className="mo-period">{step(-1)}
-        {ok && !guest ? <select aria-label="表示年" value={year} onChange={e=>go(view,changeMoneyYear(picked||date,e.target.value),focus)}>
-          {Array.from({length:data.last_year-data.first_year+1},(_,i)=>data.first_year+i).map(y=><option key={y} value={y}>{y}年</option>)}
-        </select>:year+"年"}{!annual&&(daily?label(date,false):monthOf(date)+"月")}{step(1)}</div>
-    </div>
-    <nav aria-label="星の見通しの分野">
-      {view==="monthly" && <details className="mo-extras"><summary>総評ほか</summary>
-        <div>{topics.slice(0,3).map(([key,title])=><button key={key} onClick={()=>switchTopic(key)}>{title}</button>)}</div>
-      </details>}
-      {topics.map(([topic,title])=><button key={topic} className={["overview","theme","lesson"].includes(topic)?"mo-wide":""}
-        onClick={()=>switchTopic(topic)}>{title}</button>)}
-      <button aria-current="page">お金</button><span>{back}</span>
-    </nav>
-    {warning && <p role="status">{warning}</p>}
-    {ok && compatible && (eligible || guest) ? <MoneyResults {...{data,view,guest,go,selected}} date={day.date} wanted={route.date}
-      choose={(day,i)=>go(view,day,i)}/> : <section className="mo-sheet mo-status" role="status">{content()}</section>}
-    <footer>日本時間の目安です。活性度は収入や運用成績を予測するものではありません。<span>{back}</span></footer>
-  </div>;
 }

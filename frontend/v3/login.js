@@ -85,10 +85,10 @@ async function initialize() {
       else if (getStoredReadingForm()) {
         const shortcut = document.createElement("a");
         shortcut.href = moneyLink();
-        shortcut.textContent = "星の見通しの「お金」を開く";
+        shortcut.textContent = "星の見通しの月間グラフを開く";
         $("#continue").after(shortcut);
       }
-      $("#continue").textContent = direct ? "星の見通しの「お金」を開く" : getStoredReadingForm() ? "ホロスコープへ進む" : "出生データを入力して始める";
+      $("#continue").textContent = direct ? "星の見通しの月間グラフを開く" : getStoredReadingForm() ? "ホロスコープへ進む" : "出生データを入力して始める";
       const { data, error } = await client.auth.getUser();
       if (error) throw error;
       $("#account-email").textContent = data.user?.email || "メールアドレスを取得できませんでした。";
