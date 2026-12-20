@@ -8,6 +8,7 @@ stages of the monthly-peak implementation.
 from __future__ import annotations
 
 import csv
+import re
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -747,6 +748,9 @@ def _compose_period_narrative(
     }
 
 
+_MOON_ASPECT = re.compile(r"（(?:出生図|運行中)の月と[0-9]{1,3}度）")
+
+
 def validate_monthly_peak_narrative_quality(
     periods_by_category: dict[str, Iterable[dict[str, Any]]],
 ) -> list[str]:
@@ -784,7 +788,9 @@ def validate_monthly_peak_narrative_quality(
             except ValueError:
                 violations.append(f"{label}: invalid period date")
                 duration = 0
-            if duration and duration < 20 and "月" in text:
+            # Only the formatted aspect in the reading denotes the Moon.
+            # A short forecast must still reject calendar wording anywhere.
+            if duration and duration < 20 and "月" in _MOON_ASPECT.sub("", text):
                 violations.append(f"{label}: short period contains month wording")
 
             duplicate_key = (category, start_date[:7], *text_parts)

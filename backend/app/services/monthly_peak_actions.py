@@ -65,25 +65,26 @@ def read_catalog(root, rules):
         _insert(exact, (cat, r["State"], tuple(sources), tuple(timing)), r)
     for r in _rows(root / FILES[1], "Category Theme Planet Target Meaning"):
         _insert(roles, (r["Category"], r["Theme"], r["Planet"], r["Target"]), r["Meaning"])
+    action_keys = {}
     for r in _rows(root / FILES[2], "Category Main Sub Purpose Method State Timing Action Avoid"):
         key = tuple(r[x] for x in ("Category", "Main", "Sub", "State", "Purpose", "Method"))
         if r["State"] not in STATES or r["Timing"] not in {"*", "earlier", "same", "later"}:
             raise ValueError(key)
         for theme, role in ((r["Main"], r["Purpose"]), (r["Sub"], r["Method"])):
-            if role != "*" and not any(k[:2] == (r["Category"], theme) and v == role for k, v in roles.items()):
+            if not any(k[:2] == (r["Category"], theme) and v == role for k, v in roles.items()):
                 raise ValueError(key)
+        _insert(action_keys, r["Action"], key)
         _insert(pairs, (*key, r["Timing"]), (r["Action"], r["Avoid"]))
-    for r in _rows(root / FILES[3], "Category Theme Action Avoid"):
-        _insert(singles, (r["Category"], r["Theme"]), (r["Action"], r["Avoid"]))
-    themes = {key[:2] for key in roles}
-    if set(singles) != themes or any((c, t) not in themes for c, m, s, *_ in pairs for t in (m, s)):
-        raise ValueError("Unmapped action theme")
+    for r in _rows(root / FILES[3], "Category Theme Role Action Avoid"):
+        _insert(singles, (r["Category"], r["Theme"], r["Role"]), (r["Action"], r["Avoid"]))
+    if set(singles) != {(k[0], k[1], meaning) for k, meaning in roles.items()}:
+        raise ValueError("Unmapped single role")
     # Join only those fragments reviewed for the same scene and state.
     links = {}
-    for r in _rows(root / FILES[4], "Category Scene State Theme Lead Step Avoid"):
-        if r["State"] not in STATES or (r["Category"], r["Theme"]) not in themes:
+    for r in _rows(root / FILES[4], "Category Scene State Theme Lead Step Avoid Role"):
+        if r["State"] not in STATES or (r["Category"], r["Theme"], r["Role"]) not in singles:
             raise ValueError("Unmapped scene role")
-        _insert(links, (r["Category"], r["State"], r["Theme"]), r)
+        _insert(links, (r["Category"], r["State"], r["Theme"], r["Role"]), r)
     return exact, roles, pairs, singles, links
 
 
@@ -145,8 +146,9 @@ def _name(f):
     angle = str(f.get("aspect_angle"))
     if kind not in ("transit_to_natal", "transit_to_transit") or not target or not angle.isdigit():
         return None
-    if target == "月":  # The period validator rejects 月 even as a planet.
-        return f"{planet}の{angle}度の配置"
+    if target == "月":
+        origin = "出生図の" if kind == "transit_to_natal" else "運行中の"
+        return f"{planet}（{origin}月と{angle}度）"
     prefix = "出生の" if kind == "transit_to_natal" else ""
     return f"{planet}（{prefix}{target}と{angle}度）"
 
@@ -246,19 +248,19 @@ def compose(cat, period, selected, on_peak, tables):
         pair = cat, theme, sub["narrative_key"], state
         d1, d2 = main["period_date"], sub["period_date"]
         relative = "same" if d1 == d2 else "earlier" if d2 < d1 else "later"
-        for match in ((purpose, method), (purpose, "*"), ("*", method), ("*", "*")):
-            for timing in (relative, "*"):
-                key = (*pair, *match, timing)
-                if key in pairs:
-                    reading = _reading([(main, purpose), (sub, method)], peak, state)
-                    return emit("B", reading, *pairs[key], "/".join(key), [main, sub])
-        lead = links.get((cat, state, theme))
-        step = links.get((cat, state, sub["narrative_key"]))
+        # Theme alone cannot establish that the action uses both meanings.
+        for timing in (relative, "*"):
+            key = (*pair, purpose, method, timing)
+            if key in pairs:
+                reading = _reading([(main, purpose), (sub, method)], peak, state)
+                return emit("B", reading, *pairs[key], "/".join(key), [main, sub])
+        lead = links.get((cat, state, theme, purpose))
+        step = links.get((cat, state, sub["narrative_key"], method))
         if lead and step and lead != step and lead["Scene"] == step["Scene"]:
             reading = _reading([(main, purpose), (sub, method)], peak, state)
-            source = "/".join((*pair, lead["Scene"]))
+            source = "/".join((*pair, purpose, method, lead["Scene"]))
             return emit("B", reading, lead["Lead"] + step["Step"], lead["Avoid"], source, [main, sub])
-    action = singles.get((cat, theme))
+    action = singles.get((cat, theme, purpose))
     if action:
-        return emit("C", _reading([(main, purpose)], peak, state), *action, theme + "・適合する副素材なし", [main])
+        return emit("C", _reading([(main, purpose)], peak, state), *action, f"{theme}/{purpose}・適合する副素材なし", [main])
     return original("単独素材なし")

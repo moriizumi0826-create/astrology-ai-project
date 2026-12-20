@@ -11,6 +11,7 @@ general_health,self_pace,JUPITER,*,活動範囲の広げ方
 general_health,routine,*,*,身近な習慣
 general_health,routine,SUN,MOON,生活のリズム
 general_health,routine,SUN,SATURN,毎日の区切り
+general_health,routine,MERCURY,SATURN,連絡の期限管理
 general_health,routine,MERCURY,direct,連絡手順の再開
 general_health,routine,MERCURY,*,日々の連絡
 general_health,routine,MARS,MOON,気分と行動の切り替え
@@ -70,6 +71,7 @@ love,attraction,SUN,5H,自分の楽しみの表現
 love,attraction,SUN,1H,素直な自己表現
 love,contact,*,*,仲間との接点
 love,conversation,*,*,声のかけ方
+love,conversation,MARS,3H,自分から話しかける勢い
 love,boundary,*,*,心地よい距離
 love,boundary,MARS,*,誘うペース
 love,boundary,MERCURY,*,言葉の受け取り方の違い
