@@ -111,6 +111,20 @@ test("money session loads only entitled profiles and drops stale generations and
   assert.equal(profileRevision(),3);
   assert.equal(getStoredReadingForm().birth_time,"12:00");
   assert.equal(getStoredReadingResult({allowStale:true}),null);
+  const verified=profileEpoch();
+  await storeReadingResult({meta:{test:true}});
+  saved.profile=Object.fromEntries(Object.entries(saved.profile).reverse());
+  await load();
+  assert.equal(profileEpoch(),verified);
+  assert.equal(getStoredReadingResult({allowStale:true}).meta.test,true);
+  // A real edit invalidates the reading even if the revision is unchanged.
+  saved.profile.birth_time="12:01";
+  await load();
+  assert.equal(profileEpoch(),verified+1);
+  assert.equal(getStoredReadingResult({allowStale:true}),null);
+  saved.revision++;
+  await load();
+  assert.equal(profileEpoch(),verified+2);
   session={...user,user_id:"supabase:two"};saved=null;
   await load();
   assert.equal(getStoredReadingForm(),null);

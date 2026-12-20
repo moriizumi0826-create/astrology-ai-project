@@ -567,6 +567,56 @@ test("all missing shows gaps and no neutral or peak claim",async t=>{
   assert.deepEqual(failures,[]);
 });
 
+test("forecast resume keeps the same graph but rechecks access once for overlapping signals", async t=>{
+  const {p,calls,failures}=await setup(t,320);
+  await p.goto(direct+"?date=2027-01-23");
+  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-matrix [aria-label='23日']").click();
+  const chart=p.locator(".mo-plot");
+  await chart.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  const anchor=await chart.elementHandle();
+  const before=await p.evaluate(()=>[scrollY,history.length,location.href]);
+  // A transport that changes only the field order must not invalidate a reading.
+  await p.route("**/api/v3/profile",async route=>{
+    const response=await route.fetch(),json=await response.json();
+    json.saved.profile=Object.fromEntries(Object.entries(json.saved.profile).reverse());
+    await route.fulfill({response,json});
+  });
+  const start=calls.length;
+  const checked=p.waitForResponse(r=>r.url().endsWith("/api/v3/profile"));
+  await p.evaluate(()=>{
+    document.dispatchEvent(new Event("visibilitychange"));
+    for(const signal of ["focus","online","focus"]) window.dispatchEvent(new Event(signal));
+  });
+  await (await checked).finished();
+  await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  assert.deepEqual(calls.slice(start),["/api/v3/session","/api/v3/profile"]);
+  assert.ok(await anchor.evaluate(el=>el.isConnected));
+  assert.equal(await chart.getAttribute("aria-valuenow"),"23");
+  assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
+  assert.deepEqual(await p.evaluate(()=>[scrollY,history.length,location.href]),before);
+  assert.deepEqual(failures,[]);
+  await p.route("**/api/v3/session",route=>route.fulfill({status:503,json:{detail:"確認できません"}}));
+  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await p.getByRole("alert").waitFor();
+  assert.equal(await p.locator(".mo-plot,.mo-why,.mo-focus").count(),0);
+});
+
+test("forecast resume clears the previous account and its selection",async t=>{
+  const {p}=await setup(t,390);
+  await p.goto(direct+"?date=2027-01-23");
+  await p.locator(".mo-aux").waitFor();
+  const anchor=await p.locator(".mo-plot").elementHandle();
+  await p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":"missing"});
+  await p.context().addCookies([{url:origin,name:"demo_case",value:require("node:crypto").randomBytes(12).toString("hex")}]);
+  await p.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await p.locator(".mo-status").getByText("出生情報を設定").waitFor();
+  assert.equal(await anchor.evaluate(el=>el.isConnected),false);
+  assert.equal(await p.locator(".mo-matrix,.mo-why,.mo-focus").count(),0);
+  await p.evaluate(()=>window.dispatchEvent(new Event("v3-auth-changed")));
+  await p.waitForURL("**/login.html");
+});
+
 test("other tab profile revision preserves day and axis, deletion removes the forecast",async t=>{
   const {p,failures}=await setup(t,390);
   const profile=async name=>p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":name});

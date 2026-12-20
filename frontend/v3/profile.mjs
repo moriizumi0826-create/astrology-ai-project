@@ -1,3 +1,4 @@
+import { sameFields } from "./session-refresh.mjs";
 import { supported } from "./money-outlook.mjs";
 import { initializeAuth } from "./auth-client.mjs";
 import { deleteJson, getJson, putJson } from "./api.mjs";
@@ -33,7 +34,7 @@ export async function prepareSession({ refreshForecast = false, moneyOnly = fals
     const form = profile && (!profile.birth_time || profile.birth_time_unknown ||
       ["unknown", "temporary"].includes(profile.birth_time_source))
       ? { ...profile, birth_time: null, birth_time_unknown: true, birth_time_fold: null } : profile;
-    if (!hydrated || revision !== (saved?.revision ?? null) || JSON.stringify(getStoredReadingForm()) !== JSON.stringify(form)) {
+    if (!hydrated || revision !== (saved?.revision ?? null) || !sameFields(getStoredReadingForm(), form)) {
       profileGeneration++;
       storeReadingForm(form);
       clearReadingResult();

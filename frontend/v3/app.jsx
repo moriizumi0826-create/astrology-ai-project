@@ -13,7 +13,7 @@ import { ForecastPreview } from "./forecast-preview.jsx";
 import { Horoscope3DMap } from "./horoscope-map.jsx";
 import { DeviceTimeBoundary } from "../src/device-time-boundary.jsx";
 import { configureStorage, storageOwner, freeResult, getStoredReadingForm, getStoredReadingResult, storeReadingResult } from "./reading-storage.js";
-import { canRetainSession } from "./session-refresh.mjs";
+import { canRetainSession, sameForecastSession } from "./session-refresh.mjs";
 import { getJson, postJson, searchBirthLocations } from "./api.mjs";
 import background from "../src/assets/daily-detail-galaxy-bg.jpg";
 import { featurePolicy } from "./feature-policy.mjs";
@@ -199,6 +199,7 @@ function App() {
   const [error, setError] = useState("");
   const [connectionWarning, setConnectionWarning] = useState(false);
   const currentSession = useRef(null);
+  const displayedProfile = useRef(null);
   const refreshing = useRef(false);
   const generation = useRef(0);
   const refresh = async () => {
@@ -217,8 +218,15 @@ function App() {
         setMoney(moneyRoute());
         forgetMoney();
       }
+      const epoch = profileEpoch();
+      const keepForecast = (location.hash === "#forecast" || !!moneyRoute()) &&
+        displayedProfile.current === epoch;
+      displayedProfile.current = epoch;
       currentSession.current = next;
-      setSession(next); setError(""); setConnectionWarning(false);
+      // A real navigation clears the previous state, so even the same member
+      // must mount the destination. Background checks keep the existing tree.
+      setSession(previous => keepForecast && sameForecastSession(previous, next) ? previous : next);
+      setError(""); setConnectionWarning(false);
     } catch (failure) {
       if (started !== generation.current) return;
       if (!moneyRoute() && !currentSession.current?.money_version && canRetainSession(failure, currentSession.current, storageOwner())) {
