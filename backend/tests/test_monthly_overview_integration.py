@@ -209,6 +209,60 @@ class MonthlyOverviewIntegrationTestCase(unittest.TestCase):
         self.assertIn("本人の事情を話さなくても", body)
         self.assertNotRegex(body, "日取り|人数")
 
+    def test_early_conjunction_uses_the_same_personal_reading_in_body_and_notes(self):
+        forecast = self.forecasts[2]
+        for month, day, aspect, label, scene, link in (
+            (10, 7, "MERCURY-VENUS:0", "水星と逆行中の金星", "考え方を変えた本", "ひとりで書いて"),
+            (11, 4, "SUN-MERCURY:0", "太陽と逆行中の水星", "余白に自分で書いた疑問", "自分の歩幅"),
+        ):
+            with self.subTest(month=month):
+                key = f"2026-{month:02d}"
+                source = forecast["monthly_overviews"][key][day - 1]["aspect_clusters"]
+                cluster = next(row for row in source if row["Aspect_Signature"] == aspect)
+                article = yearly_forecast_service.build_yearly_forecast_detail(
+                    forecast, scope="month", year=2026, month=month,
+                )["monthly_reading"]
+                early = article["sections"][0]
+                note = next(row["body"] for row in article["notes"] if row["title"] == "上旬")
+                self.assertEqual(cluster["Anchor_Natal_House"], "9")
+                self.assertEqual(cluster["Peak_At"][:10], f"{key}-{day:02d}")
+                self.assertTrue(early["body"].startswith(f"{day}日頃、"))
+                for text in (f"{day}日頃", label, "合（0度）", "第9ハウス", cluster["Title"]):
+                    self.assertIn(text, note)
+                for text in (scene, link):
+                    self.assertIn(text, early["body"])
+                self.assertNotRegex(early["body"], "朝のうちに済ませたい|準備だけで|切り抜いた写真")
+                self.assertNotIn("2日頃", note)
+
+    def test_early_conjunction_needs_a_supported_reading_and_verified_motion(self):
+        reading = yearly_forecast_service.monthly_reading
+        source = self.forecasts[2]["monthly_overviews"]["2026-11"][3]["aspect_clusters"]
+        event = next(row for row in source if row["Aspect_Signature"] == "SUN-MERCURY:0")
+        # Move the event, change the foreground and keep its natal setting.
+        shifted = dict(event, Peak_At="2030-03-06", Valid_From="2030-03-05", Valid_To="2030-03-07",
+                       Anchor_Solar_House="3", Title="以前の学びと身近な言葉")
+        def choose(motion=True, **changes):
+            return reading._early_conjunction(
+                3, [{"aspect_clusters": [dict(shifted, **changes)]}], "2030-03",
+                lambda key: motion if key[1] == "MERCURY" else False,
+            )
+
+        _, body, note = choose()
+        self.assertIn("6日頃", body)
+        self.assertIn("6日頃", note)
+        self.assertIn("ノート", body)
+        self.assertIn("いつもの連絡", body)
+        _, other, evidence = choose(Anchor_Natal_House="6", Title="仕事の手順を振り返る")
+        self.assertIn("仕事", other)
+        self.assertNotIn("ノート", other)
+        self.assertIn("第6ハウス", evidence)
+        self.assertIsNone(choose(False))
+        self.assertIsNone(choose(None))
+        for change in ({"Aspect_Signature": "SUN-MERCURY:90"}, {"Anchor_Natal_House": ""},
+                       {"Active_Flag": "0"}, {"Valid_To": "2030-03-05"}, {"Title": ""},
+                       {"Participating_Planets": "SUN|VENUS"}, {"Anchor_Planet": "MERCURY"}):
+            self.assertIsNone(choose(**change))
+
     def test_monthly_article_only_for_supported_month_with_houses(self):
         forecast = self.forecasts[0]
         detail = yearly_forecast_service.build_yearly_forecast_detail

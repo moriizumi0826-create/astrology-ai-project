@@ -2,7 +2,10 @@
 
 from datetime import date
 
-from .monthly_reading_copy import ARCS, CONTACT_READINGS, EARLY_SCENES, HOUSE_NAMES, SCENES, TURNS
+from .monthly_reading_copy import (
+    ARCS, CONTACT_READINGS, EARLY_SCENES, HOUSE_NAMES, MERCURY_REVISIT,
+    RETURN_TO_THEME, SCENES, TURNS, VENUS_REVISIT,
+)
 
 HOUSE_IDS = frozenset(map(str, HOUSE_NAMES))
 SIGNS = dict(zip(
@@ -84,9 +87,9 @@ def _event_note(key, event, backwards):
     return f"{day}日頃、{motion}{NAMES[planet]}が" + "、".join(parts) + "へ。"
 
 
-def _combination(rows, month, first, last, retrograde):
+def _cluster_candidates(rows, month, first, last):
     # Use the selected cluster's anchor, not the houses of all participants.
-    clusters = {}
+    clusters = []
     for row in rows:
         for item in row.get("aspect_clusters") or []:
             peak = str(item.get("Peak_At"))[:10]
@@ -97,11 +100,41 @@ def _combination(rows, month, first, last, retrograde):
             if (day and first <= day <= last and item.get("Active_Flag") == "1"
                     and (item.get("Valid_From") or "")[:10] <= peak <= (item.get("Valid_To") or "")[:10]
                     and anchor in planets and all(p in NAMES for p in planets) and house):
-                clusters.setdefault((day, anchor), (house, planets, item.get("Aspect_Signature")))
-    if not clusters:
+                clusters.append((day, anchor, house, planets, item))
+    # Preserve the first source row on ties, as in the middle-of-month reading.
+    yield from sorted(clusters, key=lambda candidate: candidate[:2])
+
+
+def _early_conjunction(solar, rows, month, retrograde):
+    # Do not attach an unrelated cluster's date to a generic early scene.
+    # Read only conjunctions with a supported interpretation and known direction.
+    for day, anchor, house, planets, item in _cluster_candidates(rows, month, 1, 10):
+        signature = item.get("Aspect_Signature")
+        if signature == "MERCURY-VENUS:0" and anchor == "VENUS" and set(planets) == {"MERCURY", "VENUS"}:
+            direct, reverse, scenes = "MERCURY", "VENUS", VENUS_REVISIT
+        elif signature == "SUN-MERCURY:0" and anchor == "SUN" and set(planets) == {"SUN", "MERCURY"}:
+            direct, reverse, scenes = "SUN", "MERCURY", MERCURY_REVISIT
+        else:
+            continue
+        if retrograde((day, reverse)) is not True or retrograde((day, direct)) is not False:
+            continue
+        focus = str(item.get("Title") or "").strip()
+        if not focus:
+            continue
+        heading, scene = scenes[house]
+        note = (f"{day}日頃、{NAMES[direct]}と逆行中の{NAMES[reverse]}が合（0度）。"
+                f"{NAMES[anchor]}は出生図の第{house}ハウス（{HOUSE_NAMES[house]}）を通ります。"
+                f"今回の着眼点は「{focus}」です。")
+        return heading, f"{day}日頃、{scene}{RETURN_TO_THEME[solar]}", note
+    return None
+
+
+def _combination(rows, month, first, last, retrograde):
+    candidate = next(_cluster_candidates(rows, month, first, last), None)
+    if not candidate:
         return None
-    day, anchor = min(clusters)
-    house, planets, angles = clusters[day, anchor]
+    day, anchor, house, planets, item = candidate
+    angles = item.get("Aspect_Signature")
     names = "・".join(("逆行中の" if retrograde((day, p)) else "") + NAMES[p] for p in planets)
     note = (f"{day}日頃の{names}の配置。{NAMES[anchor]}が通る出生図の第{house}ハウス"
             f"（{HOUSE_NAMES[house]}）を手がかりにしました。")
@@ -256,10 +289,9 @@ def compose(month, overviews, days, calendar_state):
             lead = span + "頃、以前のやりとりに立ち返ると、当時は気に留めなかったことにも目が向きそうです。"
         notes.append(("上旬", "".join(_event_note(k, events[k], retrograde(k)) for k in keys)))
     else:
-        cluster = _combination(rows, month, 1, 10, retrograde)
+        cluster = _early_conjunction(solar, rows, month, retrograde)
         if cluster:
-            day, _, note = cluster
-            lead = f"{day}日頃、"
+            early_title, early_body, note = cluster
             notes.append(("上旬", note))
 
     title, middle, mid_note = _middle(solar, natal, events, rows, month, retrograde)
