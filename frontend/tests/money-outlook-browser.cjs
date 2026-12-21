@@ -671,33 +671,50 @@ for (const width of widths) {
       assert.equal(calls.filter(c=>c.endsWith("/yearly-forecast")).length,1);
       assert.equal(await p.evaluate(()=>location.search),path.includes("?")?"?refresh=1":"");
       await p.reload();await p.locator(".mo-aux").waitFor();
+      await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
+      const loadedMonth=await p.evaluate(()=>history.state.monthly.date.slice(0,7));
       assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"1");
       await p.getByRole("button",{name:"年間",exact:true}).first().click();
       const group=p.getByRole("group",{name:"年間の分野"}).first();
       await group.getByRole("button",{name:"仕事",exact:true}).click();
       await group.getByRole("button",{name:"お金",exact:true}).click();
       await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
+      const rows=p.getByRole("button",{name:/ネイタル.*現行/});
+      const first=rows.first();
+      await first.click();
+      const label=await first.innerText(),count=await rows.count();
+      assert.equal(await first.getAttribute("aria-expanded"),"true");
+      await observeRecovery(p,first);
+      const start=calls.length;
       await p.getByRole("button",{name:"月間の金運4軸を見る"}).click();
       await p.locator(".mo-aux").waitFor();
+      await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
+      assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
       const date=await p.evaluate(()=>history.state.monthly.date);
+      assert.ok(p.url().endsWith("#money-forecast?date="+date));
       const n=calls.length;
-      const navigationStart=Date.now();
-      const checks=[];
-      p.on("request",r=>{
-        if (new URL(r.url()).pathname==="/api/v3/session") checks.push(Date.now()-navigationStart);
-      });
       await p.goBack();
       await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
       assert.equal(p.url(),origin+path);
-      // The regular 30 s access poll is independent of navigation. Match the
-      // immediate revalidation and also count the actual forecast loads, so a
-      // slow year calculation cannot mask an extra traversal or fail on a poll.
-      assert.equal(checks.filter(ms=>ms<5000).length,1,JSON.stringify(checks));
-      assert.equal(calls.slice(n).filter(c=>c.endsWith("/yearly-forecast")).length,1);
-      assert.equal(calls.slice(n).filter(c=>c.endsWith("/paid-reading")).length,1);
-      await p.goForward();await p.locator(".mo-aux").waitFor();
+      assert.equal(await rows.count(),count);
+      assert.equal(await first.innerText(),label);
+      assert.equal(await first.getAttribute("aria-expanded"),"true");
+      await p.goForward();
+      await p.locator(".mo-aux").waitFor();
+      await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
       assert.equal(await p.evaluate(()=>history.state.monthly.date),date);
-      assert.equal(calls.slice(n).filter(c=>c.endsWith("/money/forecast")).length,1);
+      assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
+      // Initial month detail and axes may be cold. A traversal within the
+      // same verified year must not restart any part of the forecast.
+      assert.deepEqual(calls.slice(start).filter(c=>/\/(session|profile|yearly-forecast|paid-reading)$/.test(c)),[]);
+      const firstOpen=calls.slice(start,n);
+      const limit=date.slice(0,7)===loadedMonth ? 0 : 1;
+      for(const endpoint of ["/money/forecast","/yearly-forecast/detail"])
+        assert.ok(firstOpen.filter(c=>c.endsWith(endpoint)).length<=limit,JSON.stringify(firstOpen));
+      assert.deepEqual(calls.slice(n).filter(c=>/\/(money\/forecast|yearly-forecast\/detail)$/.test(c)),[]);
+      const after=await position(p);
+      assert.equal(after.retained,true);
+      assert.equal(after.unsafe,false);
       assert.deepEqual(failures,[]);
     });
   }
@@ -1411,8 +1428,21 @@ for(const [width,hidden] of [[1280,false],[390,true]]) test("forecast window exa
   });
   await p.goto(direct+"?date=2026-12-23");
   await p.locator(".mo-aux").waitFor();
-  await p.waitForLoadState("networkidle");
-  await p.waitForTimeout(450);
+  // The axes may arrive before the taller monthly interpretation. Wait for
+  // both and a stable plot position before freezing the test clock.
+  await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
+  await p.evaluate(async()=>{
+    await document.fonts.ready;
+    let previous,stable=0;
+    for(let frame=0;frame<180 && stable<3;frame++){
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      const plot=document.querySelector(".mo-plot").getBoundingClientRect();
+      const size=[plot.top,plot.height,document.documentElement.scrollHeight].join(":");
+      stable=size===previous ? stable+1 : 0;
+      previous=size;
+    }
+    if(stable<3)throw Error("monthly plot did not settle");
+  });
   const epoch=await p.evaluate(()=>window.confirmed);
   assert.ok(Number.isFinite(epoch));
   await p.clock.pauseAt(new Date(epoch+60000));

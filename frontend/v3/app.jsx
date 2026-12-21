@@ -108,7 +108,7 @@ function Horoscope({ onForecast, session }) {
   </div>;
 }
 
-function Workspace({ session, money, refresh, horoscope, entry }) {
+function Workspace({ session, money, refresh, horoscope, entry, annualNavigation }) {
   const { stellarForecast } = featurePolicy(session);
   const monthlyRoute = money || (location.hash==="#forecast" && session.money_version && (!stellarForecast || !getStoredReadingForm())
     ? {tab:"all",date:japanDay()} : null);
@@ -184,7 +184,7 @@ function Workspace({ session, money, refresh, horoscope, entry }) {
       {error
         ? <section className="p-8"><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>再試行</button><button className="ml-5" onClick={() => navigate("horoscope")}>Horoscopeへ戻る</button></section>
         : monthlyRoute || paidReady
-          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
+          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast annualNavigation={annualNavigation} money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
           : <p className="p-8" role="status">星の見通しの計算を開始しています…</p>}
     </div>}
     <footer aria-label="法務情報" className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-slate-200/90 bg-[#f8fafc] px-4 py-5 text-center text-xs text-[#0A192F]/70">
@@ -202,6 +202,7 @@ function App() {
   const [horoscope, setHoroscope] = useState(location.hash === "#horoscope");
   const [routeKey, remount] = useState(0);
   const entry = useRef(null);
+  const annualNavigation = useRef(null);
   const chartActive = useRef(horoscope);
   const directActive = useRef(!!money);
   const visit = useRef(null);
@@ -237,7 +238,12 @@ function App() {
           JSON.stringify(retained.state) === JSON.stringify(forecastEntry(location.href, history.state).state));
         const resume = toggle && getStoredReadingForm() && (chart ||
           (sameEntry && (retained || !directActive.current && !route)));
-        if (!resume) {
+        // Keep the verified, loaded year in its own tree. Unknown entries
+        // and year changes still go through the regular route initializer.
+        const annualSwitch = !toggle && !chart && !directActive.current &&
+          annualNavigation.current?.(route, history.state);
+        if (annualSwitch) entry.current = null;
+        if (!resume && !annualSwitch) {
           // An explicit topic/year/deep link has its own initial selection.
           entry.current = null;
           directActive.current = !!route;
@@ -584,7 +590,7 @@ function App() {
   const scope = [session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast, routeKey].join(":");
   if (!money && session.money_version && !supported(session) && featurePolicy(session).stellarForecast && location.hash !== "#horoscope")
     return <p role="alert">予報が更新されました。ページを再読み込みしてください。</p>;
-  const workspace = <Workspace key={scope} session={session} money={money} refresh={refresh} horoscope={horoscope} entry={entry} />;
+  const workspace = <Workspace key={scope} session={session} money={money} refresh={refresh} horoscope={horoscope} entry={entry} annualNavigation={annualNavigation} />;
   return <AccessContext.Provider value={{ session }}>
     {connectionWarning && <div role="status" className="fixed bottom-3 left-1/2 z-[8000] w-[min(92vw,36rem)] -translate-x-1/2 rounded-xl border border-gold/30 bg-midnight px-4 py-3 text-sm text-starlight shadow-lg">通信が不安定なため、接続を再確認しています。<button type="button" className="ml-3 text-gold underline" onClick={refresh}>再試行</button></div>}
     <CalendarWorkspace key={session.user_id || 'anonymous'}>

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { watchForecastNavigation, dailyForecastRange, openDailyToday, restoreViewedMonth, openTopic, startMoney, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
+import { annualMoneyDestination, saveMonthly, watchForecastNavigation, dailyForecastRange, openDailyToday, restoreViewedMonth, openTopic, startMoney, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
 import { VERSION, checkForecast, profileContract } from "../v3/money-outlook.mjs";
 import { publicPeriod, strongest, graphPath, range } from "../v3/money-period.mjs";
 const read = file => readFileSync(new URL("../v3/"+file,import.meta.url),"utf8");
@@ -315,4 +315,28 @@ test("hash-only changes work, stale hashes are ignored and same-URL history stat
   history.forward();
   assert.equal(count,3);
   stop();
+});
+
+for(const query of ["","?refresh=1"]) test("annual axes pair is local to one year and visit "+query,t=>{
+  simulatedHistory(t,{}, "/index.html"+query+"#forecast");
+  const previous=globalThis.location;
+  globalThis.location=window.location;
+  t.after(()=>{if(previous===undefined)delete globalThis.location;else globalThis.location=previous;});
+  const view=(key="pair",year=2026)=>annualMoneyDestination(key,year,moneyRoute(),history.state);
+  assert.equal(view(),null);
+  startMoney("annual","2026-12-23","money","pair");
+  assert.equal(view(),"open");
+  assert.equal(view("other"),null);
+  assert.equal(view("pair",2027),null);
+  saveMonthly({date:"2026-12-17",tab:"money"},true);
+  assert.equal(view(),"forward");
+  assert.equal(annualMoneyDestination("pair",2026,{date:"2026-12-18"},history.state),null);
+  history.back();
+  assert.equal(view(),"annual");
+  assert.equal(view("other"),null);
+  assert.equal(location.search,query);
+  history.forward();
+  assert.equal(view(),"forward");
+  saveMonthly({date:"2027-01-17",tab:"money"},true);
+  assert.equal(view(),null);
 });

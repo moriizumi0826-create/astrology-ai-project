@@ -90,6 +90,12 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
     if (next===tab) return;
     setAutoDate(null);setManual(null);setTab(next);
   };
+  const openAnnualPeak=date=>{
+    setFallbackMonth(null);
+    onMonth(Number(date.slice(5,7))-1);
+    setTab("money"); setManual(null); setZoom("standard");
+    setDesired(Number(date.slice(-2))); setAutoDate("annual");
+  };
   const chooseMonth=i=>{setFallbackMonth(null);setAutoDate(null);onMonth(i)};
   const error=current?.error;
   const accountLink=<a href="/account.html#profile-editor" onClick={rememberViewedMonth}>
@@ -106,7 +112,7 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
   else if (cash && !rows) notice="金運の推移を計算しています…";
   else if (!cash && !guest && !forecast) notice="月間の予報を読み込んでいます…";
   return {date,index,desired,tab,cash,solo,axis,manual,zoom,setZoom,setManual,selectDay,switchTab,
-    rows,peaks,guest,allowed,notice,warning,tied,chooseMonth,accountLink,
+    rows,peaks,guest,allowed,notice,warning,tied,chooseMonth,openAnnualPeak,accountLink,
     days:sample||days,yearLimit:data?.last_year, conflict};
 }
 
