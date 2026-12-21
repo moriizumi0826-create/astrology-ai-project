@@ -25,6 +25,8 @@ import { calendarMapNavigation } from "./calendar-map-navigation.mjs";
 import { prepareSession, profileRevision, profileEpoch } from "./profile.mjs";
 
 import { japanDay, moneyRoute, forgetMoney, watchForecastNavigation } from "./money-navigation.mjs";
+import { authSnapshot, isMemberMode } from "./auth-client.mjs";
+import { canResumeVisit, forecastClock, forecastEntry, visitKey, visitStamp } from "./forecast-visit.mjs";
 import { supported } from "./money-outlook.mjs";
 
 const PaidForecast = lazy(() => import("./paid-forecast.jsx"));
@@ -106,20 +108,47 @@ function Horoscope({ onForecast, session }) {
   </div>;
 }
 
-function Workspace({ session, money, refresh }) {
+function Workspace({ session, money, refresh, horoscope, entry }) {
   const { stellarForecast } = featurePolicy(session);
   const monthlyRoute = money || (location.hash==="#forecast" && session.money_version && (!stellarForecast || !getStoredReadingForm())
     ? {tab:"all",date:japanDay()} : null);
-  const initialView = monthlyRoute ? "forecast" : location.hash === "#horoscope" || !stellarForecast ? "horoscope" : "forecast";
-  const [view, setView] = useState(initialView);
+  const initialView = horoscope || (!monthlyRoute && !stellarForecast) ? "horoscope" : "forecast";
+  const [legacyView, setView] = useState(initialView);
   const [paidRequested, setPaidRequested] = useState(initialView === "forecast");
   const [paidReady, setPaidReady] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  // With money enabled App revalidates the session and remounts the destination.
-  // Leave the in-place view switch only for the legacy workspace.
   const managedNavigation = Boolean(session.money_version || money);
+  const view = managedNavigation ? initialView : legacyView;
+  const positions = useRef({});
+  const lastView = useRef(view);
+  React.useLayoutEffect(() => {
+    if (!managedNavigation || lastView.current === view) return;
+    lastView.current = view;
+    if (view === "forecast") setPaidRequested(true);
+    // A traversal can restore native scroll after popstate. Restore once
+    // before paint as well, without relying on the other page's height.
+    const top = positions.current[view] || 0;
+    const restore = () => window.scrollTo({top, behavior:"instant"});
+    restore();
+    const frame = requestAnimationFrame(restore);
+    return () => cancelAnimationFrame(frame);
+  }, [view, managedNavigation]);
+  React.useLayoutEffect(() => {
+    if (!managedNavigation) return;
+    const remember = () => { positions.current[view] = window.scrollY; };
+    window.addEventListener("scroll", remember);
+    return () => window.removeEventListener("scroll", remember);
+  }, [view, managedNavigation]);
   const navigate = next => {
+    if (managedNavigation && stellarForecast && getStoredReadingForm()) {
+      positions.current[view] = window.scrollY;
+      if (next === "horoscope") entry.current = forecastEntry(location.href, history.state);
+      const target = next === "forecast" ? entry.current : null;
+      history.pushState(target?.state || null, "", target?.url || "#" + next);
+      window.dispatchEvent(new Event("v3-forecast-navigation"));
+      return;
+    }
     location.hash = next;
     if (managedNavigation) return;
     if (next === "forecast" && stellarForecast) setPaidRequested(true);
@@ -146,11 +175,12 @@ function Workspace({ session, money, refresh }) {
     }).catch(failure => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [paidRequested, stellarForecast, retry, money]);
+  const chart = <Horoscope session={session} onForecast={() => navigate("forecast")} />;
   return <>
-    {!monthlyRoute && <div hidden={view !== "horoscope"}>
-      <Horoscope session={session} onForecast={() => navigate("forecast")} />
+    {(!monthlyRoute || horoscope) && <div hidden={view !== "horoscope"}>
+      {money ? <DeviceTimeBoundary refreshReading={postJson}>{chart}</DeviceTimeBoundary> : chart}
     </div>}
-    {(monthlyRoute || stellarForecast) && paidRequested && (!session.money_version || view === "forecast") && <div hidden={view !== "forecast"} className="min-h-screen min-h-[100svh]">
+    {(monthlyRoute || stellarForecast) && paidRequested && <div hidden={view !== "forecast"} className="min-h-screen min-h-[100svh]">
       {error
         ? <section className="p-8"><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>再試行</button><button className="ml-5" onClick={() => navigate("horoscope")}>Horoscopeへ戻る</button></section>
         : monthlyRoute || paidReady
@@ -169,31 +199,123 @@ function Workspace({ session, money, refresh }) {
 
 function App() {
   const [money, setMoney] = useState(moneyRoute);
+  const [horoscope, setHoroscope] = useState(location.hash === "#horoscope");
+  const [routeKey, remount] = useState(0);
+  const entry = useRef(null);
+  const chartActive = useRef(horoscope);
+  const directActive = useRef(!!money);
+  const visit = useRef(null);
+  const frozen = useRef(false);
+  const [restores, reveal] = useState(0);
+  React.useLayoutEffect(() => {
+    if (!restores || frozen.current) return;
+    const root = document.getElementById("forecast-detail-root");
+    root.inert = false;
+    root.style.visibility = "";
+  }, [restores]);
+
   useEffect(() => {
-    function sync() {
+    let frozenEntry;
+    function sync(force = false) {
+      if (frozen.current) return;
+      // Traversing to a cached document can also emit popstate immediately
+      // after pageshow. A different history entry must still be processed.
+      if (!force && frozenEntry && frozenEntry === JSON.stringify([location.href, history.state])) {
+        frozenEntry = null;
+        return;
+      }
       const route = moneyRoute();
+      const chart = location.hash === "#horoscope";
+      const toggle = chartActive.current !== chart;
+      chartActive.current = chart;
+      setHoroscope(chart);
+      const member = currentSession.current;
+      if (!force && verifiedAt.current !== null && !blocked.current &&
+          canResumeVisit(visit.current, member, storageOwner(), profileEpoch(), visitStamp(), forecastClock())) {
+        const retained = entry.current;
+        const sameEntry = !retained || (retained.url === location.href &&
+          JSON.stringify(retained.state) === JSON.stringify(forecastEntry(location.href, history.state).state));
+        const resume = toggle && getStoredReadingForm() && (chart ||
+          (sameEntry && (retained || !directActive.current && !route)));
+        if (!resume) {
+          // An explicit topic/year/deep link has its own initial selection.
+          entry.current = null;
+          directActive.current = !!route;
+          setMoney(route);
+          remount(key => key + 1);
+        }
+        refresh(true);
+        return;
+      }
+      entry.current = null;
+      directActive.current = !!route;
       setMoney(route);
-      if (!currentSession.current || currentSession.current.money_version || route) {
+      if (force || !member || member.money_version || route) {
         invalidate();
         setSession(null);
         refresh();
         return;
       }
-      if (!moneyRoute() && currentSession.current && !getStoredReadingForm()) location.replace("/entry.html");
+      if (!getStoredReadingForm()) location.replace("/entry.html");
     }
-    function restore(e) { if (e.persisted) location.reload(); }
-    function hide() {
-      stopNavigation(); // a persisted pageshow already reloads the document
-      if (currentSession.current?.user_id) {
-        invalidate(true);
-        document.getElementById("forecast-detail-root").hidden = true;
+    async function restore(e) {
+      if (!e.persisted) return;
+      const previous = currentSession.current;
+      const snapshot = generation.current;
+      let safe = verifiedAt.current !== null &&
+        canResumeVisit(visit.current, previous, storageOwner(), profileEpoch(), visitStamp(), forecastClock());
+      // A frozen document can miss auth events. Consult the existing client
+      // before making the retained DOM visible, even inside five minutes.
+      if (safe && isMemberMode()) {
+        let timeout;
+        try {
+          const {subject} = await Promise.race([
+            authSnapshot(),
+            new Promise(resolve => { timeout = setTimeout(() => resolve({}), recoveryLimitMs); })
+          ]);
+          safe = !!subject && previous.user_id.split(":").at(-1) === subject;
+        } catch { safe = false; }
+        finally { clearTimeout(timeout); }
       }
+      if (snapshot !== generation.current || previous !== currentSession.current) safe = false;
+      frozen.current = false;
+      const changedEntry = frozenEntry && frozenEntry !== JSON.stringify([location.href, history.state]);
+      setTimeout(() => { frozenEntry = null; }, 0);
+      if (!blocked.current) {
+        if (safe && visit.current?.stamp === visitStamp()) {
+          if (changedEntry) sync();
+          else refresh(true);
+        } else sync(true);
+      }
+      reveal(n => n + 1);
     }
+    function hide(e) {
+      frozen.current = true;
+      frozenEntry = JSON.stringify([location.href, history.state]);
+      if (!e.persisted) invalidate(true);
+      const root = document.getElementById("forecast-detail-root");
+      root.inert = true;
+      root.style.visibility = "hidden";
+    }
+    const changed = event => {
+      if (!frozen.current && (event.key === visitKey || event.key === null) &&
+          currentSession.current?.user_id && visit.current?.stamp !== visitStamp()) sync(true);
+    };
+    // A calendar edit replaces the live entry. Capture it before a later
+    // browser Back changes location and history.state to the destination.
+    const selected = event => {
+      if (event.navigationType === "replace" && !chartActive.current && visit.current)
+        entry.current = forecastEntry(location.href, history.state);
+    };
+    window.navigation?.addEventListener("currententrychange", selected);
     const stopNavigation = watchForecastNavigation(sync);
+    window.addEventListener("storage",changed);
     window.addEventListener("pagehide",hide);
     window.addEventListener("pageshow",restore);
     return () => {
       stopNavigation();
+      window.navigation?.removeEventListener("currententrychange", selected);
+      window.removeEventListener("storage",changed);
       window.removeEventListener("pagehide",hide);
       window.removeEventListener("pageshow",restore);
     };
@@ -212,6 +334,8 @@ function App() {
 
   function invalidate(leaving = false) {
     generation.current++;
+    visit.current = null;
+    entry.current = null;
     clearTimeout(dueTimer.current);
     verifiedAt.current = null;
     clearTimeout(recovery.current?.timer);
@@ -248,7 +372,8 @@ function App() {
   const refresh = async (background = false) => {
     const forecast = !!moneyRoute() || location.hash === "#forecast";
     const previous = currentSession.current;
-    const memberView = forecast || (!location.hash && featurePolicy(previous).stellarForecast);
+    const memberView = forecast || verifiedAt.current !== null ||
+      (!location.hash && featurePolicy(previous).stellarForecast);
     // Check hard limits on wake as well as via timers: the browser may have
     // suspended every timer while the tab was hidden.
     if (recovery.current && recovery.current.overdue()) return protect();
@@ -256,10 +381,11 @@ function App() {
       return expire(previous);
     // A detected profile conflict must not join a check started before the change.
     if (background !== true && recovery.current) invalidate();
-    if (refreshing.current || blocked.current) return;
+    if (refreshing.current || blocked.current || frozen.current) return;
     const backgroundForecast = memberView && background === true &&
       verifiedAt.current !== null && verifiedMember(previous, storageOwner());
     if (backgroundForecast && (document.hidden || !forecastCheckDue(verifiedAt.current))) return;
+    const stamp = visitStamp();
 
     refreshing.current = true;
     const started = generation.current;
@@ -339,17 +465,25 @@ function App() {
         forgetMoney();
       }
       const epoch = profileEpoch();
-      const keepForecast = memberView && displayedProfile.current === epoch;
+      const clock = forecastClock();
+      const keepForecast = memberView && displayedProfile.current === epoch && visit.current?.clock === clock;
+      if (!keepForecast) {
+        entry.current = null;
+        directActive.current = !!moneyRoute();
+        setMoney(moneyRoute());
+      }
       clearTimeout(dueTimer.current);
       verifiedAt.current = null;
-      if ((forecast || !location.hash) && verifiedMember(next, storageOwner())) {
+      visit.current = null;
+      if ((forecast || !location.hash || (location.hash === "#horoscope" && supported(next))) &&
+          verifiedMember(next, storageOwner())) {
+        visit.current = {stamp, clock, epoch};
         verifiedAt.current = Date.now();
         dueTimer.current = setTimeout(() => refresh(true), forecastIntervalMs);
       }
       displayedProfile.current = epoch;
       currentSession.current = next;
-      // A real navigation clears the previous state, so even the same member
-      // must mount the destination. Background checks keep the existing tree.
+      // A matching background response must not replace the active workspace.
       setSession(previous => keepForecast && sameForecastSession(previous, next) ? previous : next);
       setError(null); setConnectionWarning(false);
     } catch (failure) {
@@ -380,7 +514,22 @@ function App() {
     }
   };
   useEffect(() => {
-    const revalidate = () => refresh(true);
+    const revalidate = () => {
+      if (frozen.current) return;
+      if (visit.current && visit.current.stamp !== visitStamp()) {
+        invalidate();
+        setSession(null);
+        refresh();
+        return;
+      }
+      if (visit.current && visit.current.clock !== forecastClock()) {
+        entry.current = null;
+        visit.current.clock = forecastClock();
+        setMoney(moneyRoute());
+        remount(key => key + 1);
+      }
+      refresh(true);
+    };
     const onVisibility = () => {
       if (!document.hidden && (moneyRoute() || location.hash === "#forecast" ||
           verifiedAt.current !== null)) revalidate();
@@ -432,10 +581,10 @@ function App() {
     {error.signIn && <a className="ml-5 underline" href="/login.html">ログイン画面へ</a>}
   </section>;
   if (!session) return <p className="p-8" role="status">利用状態を確認しています…</p>;
-  const scope = [session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast].join(":");
+  const scope = [session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast, routeKey].join(":");
   if (!money && session.money_version && !supported(session) && featurePolicy(session).stellarForecast && location.hash !== "#horoscope")
     return <p role="alert">予報が更新されました。ページを再読み込みしてください。</p>;
-  const workspace = <Workspace key={scope} session={session} money={money} refresh={refresh} />;
+  const workspace = <Workspace key={scope} session={session} money={money} refresh={refresh} horoscope={horoscope} entry={entry} />;
   return <AccessContext.Provider value={{ session }}>
     {connectionWarning && <div role="status" className="fixed bottom-3 left-1/2 z-[8000] w-[min(92vw,36rem)] -translate-x-1/2 rounded-xl border border-gold/30 bg-midnight px-4 py-3 text-sm text-starlight shadow-lg">通信が不安定なため、接続を再確認しています。<button type="button" className="ml-3 text-gold underline" onClick={refresh}>再試行</button></div>}
     <CalendarWorkspace key={session.user_id || 'anonymous'}>

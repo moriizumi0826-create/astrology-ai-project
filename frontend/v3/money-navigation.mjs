@@ -75,6 +75,8 @@ export function monthlyOrigin(route, stored = history.state, today = japanDay(),
 export function saveMonthly(selection, direct) {
   const {date,tab,series,desired,axis,zoom,topic} = selection;
   if (!validDay(date) || !monthlyTabs.includes(tab)) return;
+  // A retained monthly request can finish behind Horoscope.
+  if (location.hash === "#horoscope") return;
   const monthly = {date,tab,series,desired,axis,zoom,topic};
   const url = direct ? location.pathname + location.search + "#money-forecast?date=" + date : location.href;
   history.replaceState({monthly}, "", url);

@@ -1,3 +1,4 @@
+import { notifyVisitChange } from "./forecast-visit.mjs";
 import { requestJsonWithTimeout } from "../src/request-timeout.mjs";
 import { apiUrl } from "./api-origin.mjs";
 
@@ -20,6 +21,7 @@ export function initializeAuth() {
       } });
       client.auth.onAuthStateChange((_event, session) => {
         const next = session?.user?.id || null;
+        if (_event === "SIGNED_OUT") notifyVisitChange();
         if (subject !== undefined && next !== subject) {
           epoch += 1;
           window.dispatchEvent(new CustomEvent("v3-auth-changed"));

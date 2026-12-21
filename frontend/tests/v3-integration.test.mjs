@@ -21,7 +21,7 @@ test("one map implementation is shared and paid entry is lazy", () => {
   assert.match(app, /money \? workspace : <DeviceTimeBoundary key=\{scope\}/);
   assert.match(app, /watchForecastNavigation\(sync\)/);
   assert.match(app, /const \[paidRequested, setPaidRequested\] = useState\(initialView === "forecast"\)/);
-  assert.match(app, /if \(money \|\| !paidRequested \|\| !stellarForecast \|\| paidReady\) return/);
+  assert.match(app, /if \(monthlyRoute \|\| !paidRequested \|\| !stellarForecast \|\| paidReady\) return/);
   assert.match(app, /<div hidden=\{view !== "horoscope"\}>/);
   assert.match(app, /<div hidden=\{view !== "forecast"\}[^>]*>/);
   assert.doesNotMatch(app, /const navigate = next => \{ setPaidReady\(false\)/);

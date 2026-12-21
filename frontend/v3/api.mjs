@@ -1,3 +1,4 @@
+import { notifyVisitChange } from "./forecast-visit.mjs";
 import { normalizeReadingRequest } from "./reading-storage.js";
 import { requestJsonWithTimeout } from "../src/request-timeout.mjs";
 import { authSnapshot, assertSameIdentity } from "./auth-client.mjs";
@@ -22,6 +23,9 @@ export async function requestJson(path, payload, method = "POST", timeoutMs = 18
     method, headers: { "Content-Type": "application/json", ...identity.headers }, cache: "no-store",
     body: method === "GET" || normalized === undefined ? undefined : JSON.stringify(normalized),
   }, timeoutMs);
+  if (response.ok && method !== "GET" &&
+      ["/api/v3/profile", "/api/v3/test-auth/login", "/api/v3/test-auth/logout"].includes(path))
+    notifyVisitChange();
   await assertSameIdentity(identity);
   // A forecast action can discover revoked access inside the five-minute window.
   if ((response.status === 401 || response.status === 403) && typeof window !== "undefined" &&

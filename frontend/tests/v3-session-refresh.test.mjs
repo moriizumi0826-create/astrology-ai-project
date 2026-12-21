@@ -91,3 +91,24 @@ test("only a verified member of this forecast gets a five minute interval",()=>{
   assert.equal(forecastCheckDue(100,300101),true);
   assert.equal(recoveryLimitMs,12000);
 });
+
+test("retained workspace requires a current owner, entitlement, profile, clock and unchanged cross-document stamp",async()=>{
+  const {canResumeVisit,forecastEntry}=await import("../v3/forecast-visit.mjs");
+  const member={user_id:"supabase:A",state:"paid",access_source:"invite",capabilities:{stellar_forecast:true}};
+  const visit={epoch:3,stamp:"a",clock:"today"};
+  const resume=(session=member,owner="supabase%3AA",epoch=3,stamp="a",clock="today")=>
+    canResumeVisit(visit,session,owner,epoch,stamp,clock);
+  assert.ok(resume());
+  for(const updated of [null,{...member,state:"free"},{...member,user_id:"B"},
+    {...member,capabilities:{}},{...member,forecast_expired:true},
+    {...member,access_source:"subscription",valid_until:"2000-01-01"}])
+    assert.equal(resume(updated),false);
+  assert.equal(resume(member,"anonymous"),false);
+  assert.equal(resume(member,undefined,4),false);
+  for(const stamp of ["b",null])assert.equal(resume(member,undefined,3,stamp),false);
+  assert.equal(resume(member,undefined,3,"a","tomorrow"),false);
+  assert.equal(canResumeVisit(null,member,"supabase%3AA",3,"a","today"),false);
+  const monthly={date:"2026-12-17",tab:"money"};
+  const saved=forecastEntry("#forecast",{monthly,user_id:"A",reading:"private"});
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.state)),{monthly});
+});

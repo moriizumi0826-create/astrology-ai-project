@@ -1561,3 +1561,111 @@ test("forecast window protects immediately on logout within five minutes",async 
   assert.equal(await p.locator(".mo-plot,.mo-matrix").count(),0);
   assert.equal(checks(calls).length,count);
 });
+
+// Also run this scenario in the isolated, locally built app when Chrome
+// cannot be launched by Playwright. Observe real requests and React nodes.
+async function checkForecastVisit() {
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+  const until=async(fn,label)=>{
+    for(let i=0;i<1000;i++){const el=fn();if(el)return el;await sleep(100)}
+    throw Error("timeout "+label);
+  };
+  const visible=sel=>[...document.querySelectorAll(sel)].find(el=>el.getClientRects().length);
+  const button=label=>[...document.querySelectorAll("button")].find(el=>el.getClientRects().length&&el.textContent.trim()===label);
+  const menu=async(id,index)=>{
+    (await until(()=>visible('[aria-controls="'+id+'"]'),id)).click();
+    const item=await until(()=>visible("#"+id+" button:nth-of-type("+index+")"),"menu");
+    item.click();
+  };
+  const check=(v,msg)=>{if(!v)throw Error(msg)};
+  if(location.hash==="#forecast"){
+    (await until(()=>button("月間"),"monthly")).click();
+    (await until(()=>visible("#month-money"),"money")).click();
+  }
+  await until(()=>visible(".mo-aux"),"axes");
+  const plot=await until(()=>visible(".mo-plot"),"plot");
+  const day=visible('.mo-calendar select');
+  day.value="16";day.dispatchEvent(new Event("change",{bubbles:true}));
+  await until(()=>plot.getAttribute("aria-valuenow")==="17","17th");
+  await until(()=>performance.getEntriesByType("resource").some(r=>r.name.includes("/yearly-forecast/detail?")&&r.name.includes("scope=month")),"month detail");
+  await sleep(750);
+  plot.scrollIntoView({block:"center",behavior:"instant"});
+  await sleep(250);
+  const y=scrollY,url=location.href;
+  const calls=()=>performance.getEntriesByType("resource").map(r=>new URL(r.name).pathname)
+    .filter(p=>/\/api\/v3\/(session|profile|paid-reading|yearly-forecast|money\/forecast)/.test(p));
+  const before=calls();
+  check(before.filter(p=>p.endsWith("/yearly-forecast")).length===1,"one year");
+  const requests=[];
+  const originalFetch=window.fetch;
+  window.fetch=(input,...args)=>{
+    const path=new URL(input.url||input,location.href).pathname;
+    if (/\/api\/v3\/(session|profile|paid-reading|yearly-forecast|money\/forecast)/.test(path))requests.push(path);
+    return originalFetch(input,...args);
+  };
+  const waits=[];
+  const observer=new MutationObserver(records=>{
+    for(const record of records)for(const node of record.addedNodes)
+      if(/利用状態を確認しています|星の見通しの計算を開始しています/.test(node.textContent))waits.push(node.textContent.slice(0,60));
+  });
+  observer.observe(document.body,{subtree:true,childList:true});
+  const positions=[];
+  const retained=async label=>{
+    await until(()=>visible(".mo-plot"),label);
+    await sleep(300);
+    positions.push([label,scrollY]);
+    check(plot===visible(".mo-plot")&&plot.getAttribute("aria-valuenow")==="17",label+" replaced plot");
+    check(visible("#month-money")?.getAttribute("aria-selected")==="true",label+" tab");
+    check(Math.abs(scrollY-y)<=2,label+" scroll "+scrollY+" vs "+y);
+    check(location.href===url,label+" URL");
+    check(!waits.length,label+" waits");
+  };
+  await menu("forecast-mobile-nav",2);
+  await until(()=>visible('[aria-controls="v3-workspace-nav"]'),"chart");
+  await menu("v3-workspace-nav",1);
+  await retained("menu");
+  // A selection made after returning replaces this history entry.
+  day.value="17";day.dispatchEvent(new Event("change",{bubbles:true}));
+  await until(()=>plot.getAttribute("aria-valuenow")==="18","18th");
+  history.back();
+  await until(()=>visible('[aria-controls="v3-workspace-nav"]'),"back");
+  history.forward();
+  await until(()=>visible(".mo-plot"),"forward to edited day");
+  check(visible(".mo-plot")===plot&&plot.getAttribute("aria-valuenow")==="18","edited entry");
+  day.value="16";day.dispatchEvent(new Event("change",{bubbles:true}));
+  await until(()=>plot.getAttribute("aria-valuenow")==="17","17th again");
+  await retained("forward");
+  await menu("forecast-mobile-nav",2);
+  await until(()=>visible('[aria-controls="v3-workspace-nav"]'),"chart2");
+  history.back();
+  await retained("back");
+  const root=document.getElementById("forecast-detail-root");
+  window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:true}));
+  check(root.inert&&getComputedStyle(root).visibility==="hidden","not protected");
+  window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true}));
+  window.dispatchEvent(new Event("focus"));
+  window.dispatchEvent(new PopStateEvent("popstate",{state:history.state}));
+  await retained("pageshow");
+  check(!root.inert,"not restored");
+  const added=requests.slice();
+  check(!added.length,"repeated "+added.join(","));
+  const now=Date.now;
+  try {
+    Date.now=()=>now()+300001;
+    for(const e of ["focus","online","focus"])window.dispatchEvent(new Event(e));
+    await until(()=>calls().slice(before.length).includes("/api/v3/profile"),"background");
+    await retained("after5min");
+    const extra=requests.slice();
+    check(extra.join(",")==="/api/v3/session,/api/v3/profile","5min "+extra.join(","));
+    return {width:innerWidth,url,y,positions,before,added,waits,extra};
+  } finally {Date.now=now;window.fetch=originalFetch;observer.disconnect()}
+}
+
+for(const width of [1280,390]) test("forecast visit menu, traversal and persisted restore "+width,async t=>{
+  const {p,failures}=await setup(t,width);
+  await p.goto(width===1280 ? origin+"/index.html#forecast" : direct+"?date=2026-12-23");
+  const result=await p.evaluate(checkForecastVisit);
+  assert.deepEqual(result.waits,[]);
+  assert.deepEqual(result.added,[]);
+  assert.deepEqual(failures,[]);
+});
