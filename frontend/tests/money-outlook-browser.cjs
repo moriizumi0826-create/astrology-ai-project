@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 const { mkdirSync } = require("node:fs");
 const path = require("node:path");
-const origin = "http://127.0.0.1:15193";
+const origin = "http://127.0.0.1:" + Number(process.env.OUTLOOK_FIXTURE_PORT || 15193);
 const direct = origin + "/index.html#money-forecast";
 const screens = path.resolve(__dirname,"../dist/check/screens");
 async function setup(t,width,role="invite") {
@@ -33,6 +33,62 @@ async function setup(t,width,role="invite") {
   };
   return {p,shot,calls,failures};
 }
+
+for (const width of [1280,320]) test("money aspects in annual, month and four axes "+width,async t=>{
+  const {p,failures}=await setup(t,width);
+  p.setDefaultTimeout(90000);
+  const rows=p.getByRole("button",{name:/ネイタル.*現行/});
+  const topic=scope=>p.getByRole("group",{name:scope+"の分野"}).getByRole("button",{name:"お金",exact:true});
+  async function check(count,first,body) {
+    await rows.first().waitFor();
+    assert.equal(await rows.count(),count);
+    assert.match(await rows.first().innerText(),first);
+    await rows.first().click();
+    assert.equal(await rows.first().getAttribute("aria-expanded"),"true");
+    assert.match(await rows.first().locator("..").innerText(),body);
+    await rows.first().click();
+    assert.equal(await rows.first().getAttribute("aria-expanded"),"false");
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  const december=()=>check(3,/12\/14-12\/31\s*ネイタル冥王星 × 現行金星 0°/,/将来の経済基盤/);
+  const annual=()=>check(42,/1\/1-5\/30\s*ネイタル木星 × 現行木星 0°/,/社会的な成果/);
+  await p.goto(direct+"?date=2026-12-23");
+  await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
+  await december();
+  await p.click("#month-all");
+  await p.getByText("月間ピーク詳細",{exact:true}).waitFor();
+  assert.equal(await p.locator("[data-peak-category]").count(),4);
+  await topic("月間").click();
+  await december();
+  await p.getByRole("button",{name:"年間",exact:true}).first().click();
+  await topic("年間").click();
+  await annual();
+  await p.getByRole("button",{name:"月間",exact:true}).first().click();
+  await p.getByRole("button",{name:"12月",exact:true}).click();
+  await p.click("#month-all");
+  await topic("月間").click();
+  await december();
+  assert.deepEqual(failures,[]);
+});
+
+test("money aspects distinguish no match and missing projection",async t=>{
+  const {p}=await setup(t,390);
+  await p.route("**/yearly-forecast/detail?*scope=month*",async route=>{
+    const response=await route.fetch();
+    const data=await response.json();
+    assert.equal(data.money_status,"ok");
+    if(data.detail_month===12) data.money_aspects=[];
+    else delete data.money_aspects;
+    await route.fulfill({response,json:data});
+  });
+  await p.goto(direct+"?date=2026-12-23");
+  await p.click("#month-all");
+  await p.locator(".mo-topics").getByText("お金",{exact:true}).click();
+  await p.getByText("該当なし",{exact:true}).waitFor();
+  await p.getByRole("button",{name:"11月",exact:true}).click();
+  await p.getByText(/お金のアスペクトを表示できません/).waitFor();
+  assert.equal(await p.getByRole("button",{name:/ネイタル.*現行/}).count(),0);
+});
 
 for(const width of [1280,390,320]) test("outlook navigation "+width,async t=>{
   const {p,shot,calls,failures}=await setup(t,width);
@@ -620,6 +676,8 @@ for (const width of widths) {
       const group=p.getByRole("group",{name:"年間の分野"}).first();
       await group.getByRole("button",{name:"仕事",exact:true}).click();
       await group.getByRole("button",{name:"お金",exact:true}).click();
+      await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
+      await p.getByRole("button",{name:"月間の金運4軸を見る"}).click();
       await p.locator(".mo-aux").waitFor();
       const date=await p.evaluate(()=>history.state.monthly.date);
       const n=calls.length;
@@ -629,7 +687,7 @@ for (const width of widths) {
         if (new URL(r.url()).pathname==="/api/v3/session") checks.push(Date.now()-navigationStart);
       });
       await p.goBack();
-      await group.getByRole("button",{name:"仕事",pressed:true,exact:true}).waitFor();
+      await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
       assert.equal(p.url(),origin+path);
       // The regular 30 s access poll is independent of navigation. Match the
       // immediate revalidation and also count the actual forecast loads, so a
@@ -679,10 +737,11 @@ test("daily independent cross year and annual money",async t=>{
   await group.getByRole("button",{name:"仕事",exact:true}).click();
   await proof("annual-money",group);
   await group.getByRole("button",{name:"お金",exact:true}).click();
+  await p.getByRole("button",{name:"月間の金運4軸を見る"}).click();
   await p.locator(".mo-aux").waitFor();
   assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
   await p.goBack();
-  await group.getByRole("button",{name:"仕事",pressed:true,exact:true}).waitFor();
+  await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
 });
 
 test("late personal reply cannot survive a change in access",async t=>{

@@ -175,7 +175,8 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
         subset={d["date"]:d["overall"] for d in month["rows"]}
         assert all(subset[d["date"]]==d["overall"] for d in outlook["daily"] if d["date"].startswith(key))
     summary=post(YEAR,dict(PROFILE,**YES))
-    assert "monthly_peak_periods" not in summary
+    assert "monthly_peak_periods" not in summary and "money_aspects" not in summary
+    money_lists = {}
     assert "cache_key" not in summary["cache"] and len(summary["yearly_data"])==365
     for data,month in zip(summary["money_months"],annual["rows"],strict=True):
         assert data["scores"]["money"] == month["money"]
@@ -187,9 +188,14 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
         if scope=="month":
             post_v2_peaks=d["monthly_peak_periods"]
             post_v2_text=d["monthly_overviews"]
-        if scope=="annual":
-            assert all("money" not in (a.get("genre_descriptions") or {}) for a in d["annual_category_aspects"])
+        if scope in ("annual", "month"):
+            money_lists[scope] = d["money_aspects"]
+            assert money_lists[scope]
+            for aspect in d["annual_category_aspects"]:
+                assert all("money" not in v for k,v in aspect.items() if k.startswith("genre_") and isinstance(v,dict))
+                assert "money" not in aspect["genre_applicability"]["genres"]
         if scope=="day":
+            assert "money_aspects" not in d
             assert d["yearly_data"][0]["scores"] == summary["yearly_data"][-13]["scores"]
             assert d["yearly_data"][0]["scores"]["money"] == post(DETAIL,QUERY)["rows"][0]["money"]
     for body,reason in [(dict(PROFILE,**YES)|{"profile_revision":2},"profile_mismatch"),
@@ -203,6 +209,18 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
     old=post(YEAR,PROFILE)
     assert "money_version" not in old and old["yearly_overview"] == summary["yearly_overview"]
     legacy=post(YEAR+"/detail?scope=month&month=12",PROFILE)
+    for scope, source in (("month", legacy), ("annual", post(YEAR+"/detail?scope=annual", PROFILE))):
+        expected_aspects = []
+        for row in source["annual_category_aspects"]:
+            if "money" not in row["genre_applicability"]["genres"]:
+                continue
+            if max(v or 0 for v in row["genre_score_components"]["money"].values()) < 55:
+                continue
+            item = {k: row[k] for k in ("key", "t_planet", "n_planet", "aspect_angle", "start_date", "end_date")}
+            text = (row["genre_descriptions"].get("money") or "").strip()
+            item["description"] = text if text and text != "-" else row["description"]
+            expected_aspects.append(item)
+        assert money_lists[scope] == expected_aspects
     assert legacy["monthly_overviews"]==post_v2_text
     for field in ("general_health","work","love"):
         assert legacy["monthly_peak_periods"][field]==post_v2_peaks[field]
@@ -222,8 +240,22 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
         assert b==m.graph_scores(a,b["money"])
 
 
-def test_month_event_periods_require_eligible_matching_profile(client, monkeypatch):
-    url = YEAR + "/detail?scope=month&month=12"
+def test_money_aspect_threshold_and_missing_text():
+    row = dict(key="x", t_planet="SUN", n_planet="MC", aspect_angle=0,
+               start_date="2026-01-01", end_date="2026-01-01", description="共通",
+               genre_applicability={"genres": ["money"]}, genre_descriptions={"money": "-"})
+    assert api._money_aspects([row]) == []
+    row["genre_score_components"] = {"money": {"positive": 54, "negative": None}}
+    assert api._money_aspects([row]) == []
+    row["genre_score_components"]["money"]["negative"] = 55
+    assert api._money_aspects([row])[0]["description"] == "共通"
+    row["genre_applicability"]["genres"] = []
+    assert api._money_aspects([row]) == []
+
+
+@pytest.mark.parametrize("scope", ["annual", "month"])
+def test_month_event_periods_require_eligible_matching_profile(client, monkeypatch, scope):
+    url = YEAR + f"/detail?scope={scope}&month=12"
     body = dict(PROFILE, **YES)
     for role, code in [("anonymous", 401), ("none", 403), ("expired", 403)]:
         assert client.post(url, json=body, headers={"x-fixture": role}).status_code == code
@@ -237,7 +269,13 @@ def test_month_event_periods_require_eligible_matching_profile(client, monkeypat
         assert response.status_code == 200
         data = response.json()
         assert data["money_status"] == status and not data["money_peaks"]
-        assert set(data["monthly_peak_periods"]) == {"general_health", "work", "love"}
+        assert "money_aspects" not in data
+        for item in data["annual_category_aspects"]:
+            assert "money" not in item["genre_descriptions"]
+            assert "money" not in item["genre_score_components"]
+            assert "money" not in item["genre_applicability"]["genres"]
+        if scope == "month":
+            assert set(data["monthly_peak_periods"]) == {"general_health", "work", "love"}
 
 
 def test_missing_period_rules_do_not_claim_quiet_month(client, monkeypatch):

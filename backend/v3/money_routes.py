@@ -105,6 +105,34 @@ def outlook(payload: ForecastRequest, request: Request, access=Depends(authorize
     return result
 
 
+def _money_aspects(periods):
+    """Apply the original genre list threshold here, without sending any scores."""
+    rows = []
+    for item in periods:
+        if "money" not in (item.get("genre_applicability") or {}).get("genres", []):
+            continue
+        pair = (item.get("genre_score_components") or {}).get("money") or {}
+        if not any(isinstance(v, (int, float)) and 55 <= v <= 100
+                   for v in (pair.get("positive"), pair.get("negative"))):
+            continue
+        text = ((item.get("genre_descriptions") or {}).get("money") or "").strip()
+        rows.append({
+            **{k: item[k] for k in ("key", "t_planet", "n_planet", "aspect_angle", "start_date", "end_date")},
+            "description": text if text and text != "-" else item.get("description") or "",
+        })
+    return rows
+
+
+def _without_money(aspect):
+    # Never mutate nested genre data shared with the cached forecast.
+    clean = dict(aspect)
+    for key, value in aspect.items():
+        if key.startswith("genre_") and isinstance(value, dict):
+            clean[key] = {k: [g for g in v if g != "money"] if isinstance(v, list) else v
+                          for k, v in value.items() if k != "money"}
+    return clean
+
+
 def annual_response(request, payload, year, scope=None, day_date=None, month=None):
     if not calc.enabled():
         if scope:
@@ -128,10 +156,10 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
             for key in yearly.YEARLY_FORECAST_SUMMARY_KEYS:
                 if key.startswith("money_"):
                     result[key] = forecast[key]
-            for aspect in result.get("annual_category_aspects", []):
-                for key, value in aspect.items():
-                    if key.startswith("genre_") and isinstance(value, dict):
-                        aspect[key] = {k: v for k, v in value.items() if k != "money"}
+            if scope in ("annual", "month") and chart and status == "ok":
+                result["money_aspects"] = _money_aspects(result["annual_category_aspects"])
+            if "annual_category_aspects" in result:
+                result["annual_category_aspects"] = [_without_money(item) for item in result["annual_category_aspects"]]
         version = legacy._master_version_payload()["masterVersion"]
         result.update(masterVersion=version, master_version=version, money_profile_mode=PROFILE_MODE,
                       profile_revision=payload.profile_revision if chart else None)

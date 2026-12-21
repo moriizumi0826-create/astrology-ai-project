@@ -525,6 +525,22 @@ function categorizedAnnualAspectItemsFromForecast(forecast) {
   return categories;
 }
 
+// A month clips crossing periods at its boundaries. Never merge them with
+// the complete annual list or reuse a different month's response.
+function moneyAspectItems(forecast, month) {
+  const rows = month == null ? forecast.money_aspects : forecast.monthMoneyAspects?.[month + 1];
+  if (forecast.money_status !== "ok" || forecast.profile_revision == null ||
+      forecast.profile_revision !== profileRevision() || !Array.isArray(rows)) return null;
+  const period = String(forecastYear(forecast)) + (month == null ? "-" : "-" + String(month+1).padStart(2,"0") + "-");
+  if (!rows.every(row => row?.key && row.t_planet && row.n_planet && Number.isFinite(row.aspect_angle)
+    && [row.start_date,row.end_date].every(d => validDay(d) && d.startsWith(period))
+    && row.start_date <= row.end_date && typeof row.description === "string")) return null;
+  return rows.map(row => ({
+    key: row.key, startDate: row.start_date, endDate: row.end_date, description: row.description,
+    label: `ネイタル${planetLabel(row.n_planet)} × 現行${planetLabel(row.t_planet)} ${row.aspect_angle}°`,
+  })).sort((a,b) => a.startDate.localeCompare(b.startDate) || a.key.localeCompare(b.key));
+}
+
 function mergeUniqueForecastItems(existing, incoming, keyBuilder) {
   const merged = new Map();
   [...(Array.isArray(existing) ? existing : []), ...(Array.isArray(incoming) ? incoming : [])]
@@ -578,7 +594,10 @@ function mergeYearlyForecastDetail(forecast, detail) {
       ...current,
       monthly_overviews: { ...currentMonthlyOverviews, ...incomingMonthlyOverviews },
       monthly_peak_periods: mergedPeaks,
-      ...(current.money_version && {moneyEventPeriods: {
+      ...(current.money_version && {monthMoneyAspects: {
+        ...current.monthMoneyAspects,
+        [detailMonth]: detail.money_status === "ok" ? detail.money_aspects : null,
+      }, moneyEventPeriods: {
         ...current.moneyEventPeriods,
         [detailMonth]: detail.money_status==="ok" && Array.isArray(incomingPeaks.money)
           ? incomingPeaks.money : null,
@@ -1747,8 +1766,8 @@ function OraclePanel({ stats, forecast, moneyDate, analysisMode, setAnalysisMode
     general: categorizedAspectItems.general ?? categorizedAspectItems.general_health,
     love: categorizedAspectItems.love,
     work: categorizedAspectItems.work,
-    money: categorizedAspectItems.money,
-  }[analysisMode] || [];
+    money: forecast?.money_version ? moneyAspectItems(forecast) : categorizedAspectItems.money,
+  }[analysisMode];
   const analysisTitle = {
     theme: "拡大と発展",
     themeSupplement: "補足",
@@ -1810,7 +1829,7 @@ function OraclePanel({ stats, forecast, moneyDate, analysisMode, setAnalysisMode
                 key={value}
                 type="button"
                 aria-pressed={analysisMode === value}
-                onClick={() => value === "money" && forecast?.money_version ? startMoney("annual", moneyDate || String(activeYear)+"-01-01", analysisMode) : setAnalysisMode(value)}
+                onClick={() => setAnalysisMode(value)}
                 className={cx(
                   "shrink-0 rounded-full px-2 py-1.5 transition sm:px-3",
                   analysisMode === value ? "bg-gold text-[#241a00]" : "hover:bg-white/10 hover:text-starlight"
@@ -1874,7 +1893,7 @@ function OraclePanel({ stats, forecast, moneyDate, analysisMode, setAnalysisMode
                 key={value}
                 type="button"
                 aria-pressed={analysisMode === value}
-                onClick={() => value === "money" && forecast?.money_version ? startMoney("annual", moneyDate || String(activeYear)+"-01-01", analysisMode) : setAnalysisMode(value)}
+                onClick={() => setAnalysisMode(value)}
                 className={cx(
                   "shrink-0 rounded-full px-2 py-1.5 transition sm:px-3",
                   analysisMode === value ? "bg-gold text-[#241a00]" : "hover:bg-white/10 hover:text-starlight"
@@ -1950,9 +1969,16 @@ function OraclePanel({ stats, forecast, moneyDate, analysisMode, setAnalysisMode
             準備中
           </div>
         ) : null}
-        {forecast?.money_version && analysisMode==="money" ? <MoneyPeak forecast={forecast}/> : ["general", "love", "work", "money"].includes(analysisMode) ? (
+        {forecast?.money_version && analysisMode==="money" && (
+          <div className="mt-3 flex flex-wrap items-start justify-between gap-2 text-xs text-gold">
+            <MoneyPeak forecast={forecast}/>
+            <button type="button" className="rounded-full border border-gold/40 px-3 py-2"
+              onClick={() => startMoney("annual", moneyDate, analysisMode)}>月間の金運4軸を見る</button>
+          </div>
+        )}
+        {["general", "love", "work", "money"].includes(analysisMode) ? (
           <div className="mt-6 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-2 [scrollbar-color:#e9c349_rgba(255,255,255,0.08)] [scrollbar-width:thin] sm:mt-8">
-            {activeCategoryAspectItems.length ? (
+            {activeCategoryAspectItems == null ? <MissingMoneyAspects/> : activeCategoryAspectItems.length ? (
               activeCategoryAspectItems.map((item) => {
                 const itemKey = `${analysisMode}-${item.key}-${item.startDate}`;
                 const isOpen = openTransitAspectKeys.has(itemKey);
@@ -2312,9 +2338,12 @@ function MoneyPeak({forecast, month}) {
   const score=!peak?"—":fact?measure(peak.value):"突出したピークなし";
   const note=month == null && <small className="block text-mist">金運の活性度・注意度メーターと主要期間は非対応です。</small>;
   const reasons=<MoneyReasons reasons={peak?.reasons}/>;
-  return <section className="my-4 min-h-0 space-y-2 overflow-y-auto text-sm leading-7 text-starlight">
+  return <details className="max-h-36 overflow-y-auto py-2 text-xs text-gold">
+    <summary className="cursor-pointer">総合金運のピーク</summary>
+    <section className="mt-2 space-y-2 text-sm leading-7 text-starlight">
     <h3 className="font-bold text-gold">総合金運のピーク（0〜100）　{score}</h3>{fact}{reasons}{note}
-  </section>;
+    </section>
+  </details>;
 }
 
 function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth, model }) {
@@ -2535,7 +2564,8 @@ function Matrix({
     general: monthlyItems(categorizedAspectItems.general ?? categorizedAspectItems.general_health, activeYear, selectedMonth),
     love: monthlyItems(categorizedAspectItems.love, activeYear, selectedMonth),
     work: monthlyItems(categorizedAspectItems.work, activeYear, selectedMonth),
-    money: monthlyItems(categorizedAspectItems.money, activeYear, selectedMonth),
+    money: forecast?.money_version ? moneyAspectItems(forecast, selectedMonth)
+      : monthlyItems(categorizedAspectItems.money, activeYear, selectedMonth),
   };
   const monthlyOverview = useMemo(
     () => monthlyOverviewForDay(
@@ -2649,9 +2679,10 @@ function Matrix({
         {activeAnalysisMode === "lesson" ? (
           <MonthlyArticleList items={marsThemeItems.length ? marsThemeItems : fallbackItems} />
         ) : null}
-        {forecast?.money_version && activeAnalysisMode==="money" ? <MoneyPeak forecast={forecast} month={selectedMonth}/> : ["general", "love", "work", "money"].includes(activeAnalysisMode) ? (
+        {forecast?.money_version && activeAnalysisMode==="money" && <MoneyPeak forecast={forecast} month={selectedMonth}/>}
+        {["general", "love", "work", "money"].includes(activeAnalysisMode) ? (
           <TransitAspectList
-            items={monthlyCategoryAspectItems[activeAnalysisMode] || []}
+            items={monthlyCategoryAspectItems[activeAnalysisMode]}
             openKeys={openMonthlyAspectKeys}
             onToggle={toggleMonthlyAspect}
             prefix={`monthly-${activeAnalysisMode}`}
@@ -2686,6 +2717,11 @@ function Matrix({
             </article>):<p>この月に該当する配置はありません。</p>}
         </GlassPanel>}
         <MonthlyScoreMatrix model={model} v2={modern} selectedSeriesKey={selectedSeriesKey} setSelectedSeriesKey={setSelectedSeriesKey} />
+        {model.cash && !limited && !pending && !model.guest && <GlassPanel className="flex max-h-[520px] flex-col p-4">
+          <h3 className="font-serif text-xl text-gold">お金のアスペクト</h3>
+          <TransitAspectList items={monthlyCategoryAspectItems.money} openKeys={openMonthlyAspectKeys}
+            onToggle={toggleMonthlyAspect} prefix="chart-money"/>
+        </GlassPanel>}
         {model.cash?<details className="mo-peak-list"><summary>ピーク一覧と各日の根拠</summary><MoneyPeaks model={model}/></details>:!limited && !pending &&
           <MonthlyPeakDetailTable model={model} forecast={forecast} activeYear={activeYear} selectedMonth={selectedMonth}/>}
       </>}
@@ -2746,7 +2782,12 @@ function MonthlyArticleList({ items, compact = false, emptyText = "" }) {
   );
 }
 
+function MissingMoneyAspects() {
+  return <p className="mt-4 text-sm text-mist">お金のアスペクトを表示できません。登録情報と予報の取得状況をご確認ください。</p>;
+}
+
 function TransitAspectList({ items, openKeys, onToggle, prefix }) {
+  if (items == null) return <MissingMoneyAspects/>;
   return (
     <div className="mt-6 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-2 [scrollbar-color:#e9c349_rgba(255,255,255,0.08)] [scrollbar-width:thin] sm:mt-8">
       {items.length ? (
