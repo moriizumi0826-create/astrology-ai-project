@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 
-from backend.app.services import monthly_overview_service, monthly_peak_service, reading_service, transit_ephemeris, yearly_overview_service
+from backend.app.services import monthly_overview_service, monthly_peak_service, monthly_reading, reading_service, transit_ephemeris, yearly_overview_service
 from backend.app.services.chart_calculator import BirthInput, get_angle_diff, get_aspect, get_house
 
 try:
@@ -2305,8 +2305,15 @@ def build_yearly_forecast_detail(
             ]
             for genre, items in forecast.get("monthly_peak_periods", {}).items()
         }
+        article = None
+        if any(point.get("planet") == "MC" for point in forecast.get("natal_points", [])):
+            article = monthly_reading.compose(
+                month_key, forecast.get("monthly_overviews", {}).get(month_key),
+                month_yearly_data, _calendar_transit_state,
+            )
         return {
             "detail_scope": "month",
+            **({"monthly_reading": article} if article else {}),
             "detail_month": month,
             "monthly_overviews": {
                 month_key: forecast.get("monthly_overviews", {}).get(month_key, [])

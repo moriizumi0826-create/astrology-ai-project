@@ -127,6 +127,56 @@ class MonthlyOverviewIntegrationTestCase(unittest.TestCase):
             for row in monthly_overview_service.load_monthly_overview_aspect_clusters("2026_11")
         }
 
+    def test_monthly_article_is_personal_and_keeps_original_daily_rows(self):
+        articles = {}
+        for index, forecast in enumerate(self.forecasts):
+            sentences = set()
+            for key, rows in forecast["monthly_overviews"].items():
+                year, month = map(int, key.split("-"))
+                detail = yearly_forecast_service.build_yearly_forecast_detail(
+                    forecast, scope="month", year=year, month=month,
+                )
+                self.assertEqual(detail["monthly_overviews"], {key: rows})
+                article = detail["monthly_reading"]
+                articles[index, month] = article
+                sections = article["sections"]
+                self.assertEqual([s["label"] for s in sections], ["上旬", "中旬", "下旬", "今月の指針"])
+                text = "".join(article["intro"] + [s["body"] for s in sections])
+                self.assertTrue(600 <= len(text) <= 900, (index, month, len(text)))
+                self.assertNotRegex(text, TOKEN_PATTERN)
+                for sentence in re.split("[。？]", text):
+                    if len(sentence) > 16:
+                        self.assertNotIn(sentence, sentences, (index, month, sentence))
+                        sentences.add(sentence)
+                notes = "".join(n["body"] for n in article["notes"])
+                for part, (lo, hi) in zip(sections, [(1, 10), (11, 20), (21, len(rows))]):
+                    days = [int(day) for day in re.findall(r"(\d+)日", part["body"])]
+                    self.assertEqual(sorted(days), days)
+                    for day in days:
+                        self.assertTrue(lo <= day <= hi)
+                        self.assertIn(f"{day}日", notes)
+        for month in range(8, 13):
+            self.assertEqual(len({articles[i, month]["title"] for i in range(3)}), 3)
+        approved = articles[0, 12]
+        self.assertEqual(approved["title"], "家で温めたアイデアを、誰かに見せる月")
+        self.assertIn("17日頃", approved["sections"][1]["body"])
+        for fragment in ("22日の太陽と出生図のMCは合から0.99°", "25日の水星と出生図のMCは合から0.07°",
+                         "26日の水星と出生図の木星は合から1.99°"):
+            self.assertIn(fragment, approved["notes"][-1]["body"])
+        self.assertIn("逆行中の金星", str(articles[0, 10]["notes"]))
+
+    def test_monthly_article_only_for_supported_month_with_houses(self):
+        forecast = self.forecasts[0]
+        detail = yearly_forecast_service.build_yearly_forecast_detail
+        self.assertNotIn("monthly_reading", detail(forecast, scope="month", year=2026, month=7))
+        self.assertNotIn("monthly_reading", detail(forecast, scope="day", year=2026, day_date="2026-12-22"))
+        self.assertNotIn("monthly_reading", detail(forecast, scope="annual", year=2026))
+        self.assertNotIn("monthly_reading", detail(dict(forecast, natal_points=[]), scope="month", year=2026, month=12))
+        reduced = dict(forecast, yearly_data=[])
+        article = detail(reduced, scope="month", year=2026, month=12)["monthly_reading"]
+        self.assertNotIn("合から", str(article))
+        self.assertNotIn("完成の約束", str(article))
+
     def test_three_birth_records_preserve_scores_and_select_distinct_editorials(self):
         months = (
             ("2026-08", 8, 31, "2026_LEO"),

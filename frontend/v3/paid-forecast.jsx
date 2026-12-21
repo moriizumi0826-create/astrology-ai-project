@@ -39,6 +39,7 @@ import { readableErrorMessage } from "../src/error-message.mjs";
 
 import { createSingleFlightRequester, retryTransientRequest } from "../src/request-control.mjs";
 
+import { MonthlyReading } from "./monthly-reading.jsx";
 import { MonthlyOverviewContent } from "../src/monthly-overview-content.jsx";
 
 import { hasMonthlyOverviewMonth, monthlyOverviewForDay } from "../src/monthly-overview.mjs";
@@ -593,6 +594,7 @@ function mergeYearlyForecastDetail(forecast, detail) {
     return {
       ...current,
       monthly_overviews: { ...currentMonthlyOverviews, ...incomingMonthlyOverviews },
+      monthlyReadings: { ...current.monthlyReadings, [detailMonth]: detail.monthly_reading },
       monthly_peak_periods: mergedPeaks,
       ...(current.money_version && {monthMoneyAspects: {
         ...current.monthMoneyAspects,
@@ -2545,6 +2547,7 @@ function Matrix({
     ),
     [forecast, activeYear, selectedMonth, dailyData, safeSelectedDayIndex]
   );
+  const monthlyReading = forecast?.monthlyReadings?.[selectedMonth + 1];
   const activeAnalysisMode = analysisMode === "overview" && !monthlyOverview && !pending ? "theme" : analysisMode;
   const modeTitle = {
     overview: "今月の総評",
@@ -2640,7 +2643,9 @@ function Matrix({
         <div className="mt-3 h-px bg-white/10 sm:mt-5" />
         {pending ? <p className="mt-4 text-sm text-mist">月別詳細を読込中</p> : <>
         {activeAnalysisMode === "overview" ? (
-          <MonthlyOverviewContent overview={monthlyOverview} />
+          monthlyReading && monthlyOverview ? (
+            <MonthlyReading key={monthlyOverview.month_id} article={monthlyReading} overview={monthlyOverview} />
+          ) : <MonthlyOverviewContent overview={monthlyOverview} />
         ) : null}
         {activeAnalysisMode === "theme" ? (
           <MonthlyArticleList items={sunThemeItems.length ? sunThemeItems : fallbackItems} />
