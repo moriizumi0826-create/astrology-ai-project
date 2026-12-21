@@ -7,7 +7,7 @@
 .mo-panel button:disabled{cursor:default}
 .mo-calendar button:disabled{opacity:.4}
 .mo-panel button:not(:disabled):hover,.mo-matrix button:hover{background-color:#ffffff18}
-.mo-heading,.mo-legend,.mo-calendar,.mo-calendar button,.mo-bar,.mo-units,.mo-readtitle,.mo-val,.mo-high{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mo-heading,.mo-legend,.mo-calendar,.mo-calendar button,.mo-bar,.mo-units,.mo-val,.mo-high{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .mo-heading h2,.mo-panel h3,.mo-sheet h2{font:600 32px/1.35 Georgia,"Yu Mincho",serif;letter-spacing:.015em}
 .mo-panel h3{font-size:21px;margin:0}
 .mo-panel a,.mo-status button,.mo-panel p button{color:#f0cc6b;text-decoration:underline}
@@ -46,20 +46,12 @@
 .mo-cards.mo-single{grid-template-columns:1fr}
 .mo-single>div{display:flex}
 .mo-single .mo-high{border:0;justify-content:flex-end}
-.mo-focus{margin-top:13px;padding-top:12px;border-top:1px solid #ffffff22}
-.mo-readtitle{justify-content:flex-start;gap:20px}
-.mo-readtitle span,.mo-panel small,.mo-aux{font-size:13px;color:#d8dae5}
-.mo-focus>p:not(.mo-aux),.mo-note{font-size:15px;margin:6px 0 4px}
-.mo-focus small{display:block;margin-top:6px}
+.mo-panel small{font-size:13px;color:#d8dae5}
+.mo-note{font-size:15px;margin:6px 0 4px}
 .mo-panel details summary,.mo-peak-list summary{cursor:pointer;color:#f0cc6b;padding:5px 0}
 .mo-help{border-top:1px solid #ffffff18;padding-top:5px;margin-top:10px}
 .mo-peak-list{padding:14px 24px}
-.mo-peak-list .mo-panel{background:none;border:0;padding:8px 0;box-shadow:none;backdrop-filter:none}
 .mo-login{margin-top:16px;border:1px solid var(--edge);border-radius:12px;background:#0c0f1855}
-.mo-why ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0}
-.mo-why li{border-left:2px solid #73e1d3;padding-left:14px}
-.mo-why li[data-positive=false]{border-color:#f5abd3}
-.mo-why b{display:block;color:#73e1d3}.mo-why li[data-positive=false] b{color:#f5abd3}
 .mo-login{padding:15px;border-color:#ffdc8555;color:#eef1f7}
 .mo-login a{display:inline-block;border:1px solid #e9c34999;border-radius:24px;margin:10px 10px 0 0;padding:7px 14px;text-decoration:none}
 .mo-login a:first-of-type{color:#261b01;background:#f0cc6b}
@@ -113,12 +105,9 @@
   .mo-val b{font-size:19px}
   .mo-high{font-size:12px;min-height:36px}
   .mo-high button{min-height:30px;padding:2px 3px}
-  .mo-readtitle{gap:5px;justify-content:space-between}
   .mo-panel h3{font-size:17px}
-  .mo-readtitle span,.mo-aux{font-size:12px}
   .mo-single>div{display:block}
   .mo-single .mo-high{justify-content:space-between}
-  .mo-why ul{grid-template-columns:1fr}
   .mo-sheet,.mo-peak-list{padding:14px 6px}
   .mo-sheet h2{font-size:20px;padding-left:5px}
   .mo-matrix th:first-child{width:91px;padding:0 5px;font-size:13px}
@@ -141,4 +130,52 @@
   .mo-high button{padding:1px 2px}
   .mo-legend button{font-size:11.5px}
   .mo-units{font-size:11px}
+}
+
+/* Monthly money scores, definitions and peak dates */
+.mo-scoreline{display:grid;grid-template-columns:max-content 34px 1fr;align-items:center;padding:0 12px;position:relative}
+.mo-cards .mo-scoreline .mo-val{grid-column:1;grid-row:1;display:flex;gap:0;padding:0;white-space:nowrap}
+.mo-scoreline b{position:absolute;right:0;top:0;bottom:0;padding:0 12px;display:flex;align-items:center}
+.mo-scoreline .mo-val:focus-visible b{outline:2px solid #87e8ff;outline-offset:-3px}
+.mo-scoreline .mo-info{grid-column:2;grid-row:1;position:relative;display:grid;place-items:center;align-self:center;width:100%;height:36px;color:var(--tone);border-radius:9px;font:normal 20px/1 "Segoe UI Symbol",sans-serif}
+.mo-info[aria-expanded=true]{background:#ffffff22;box-shadow:inset 0 0 0 1px var(--tone)}
+.mo-definition{position:fixed;z-index:80;color:#f5f4fb;width:min(280px,calc(100vw - 20px));border:1px solid var(--tone);border-radius:13px;background:#151e34;box-shadow:0 9px 32px #0009;padding:12px 16px;font-size:14px;line-height:1.65}
+.mo-definition b{color:var(--tone)}
+.mo-definition p{margin:3px 0 0;color:#fff}
+.mo-definition:after{content:"";width:11px;height:11px;transform:rotate(45deg);position:absolute;left:calc(var(--tip) - 6px);top:-6px;border-left:1px solid var(--tone);border-top:1px solid var(--tone);background:#151e34}
+.mo-definition[data-above=true]:after{top:auto;bottom:-6px;transform:rotate(225deg)}
+.mo-readtitle span{white-space:nowrap}
+.mo-peaks>div{display:grid;grid-template-columns:116px 1fr 62px;align-items:center;border-top:1px solid #ffffff1f;gap:10px;min-height:48px}
+.mo-peaks span{font-weight:600}
+.mo-peaks b{text-align:right;font:600 21px Georgia}
+.mo-peaks button{padding:6px 10px;text-decoration:underline;text-decoration-color:#ffffff55;text-underline-offset:4px}
+.mo-peaks button:hover{background:#ffffff15;border-radius:6px}
+@media(min-width:1051px) and (max-width:1150px){.mo-scoreline{padding:0 7px}}
+@media(max-width:760px){
+ .mo-scoreline b{padding:0 6px}
+.mo-scoreline{padding:0 6px;grid-template-columns:max-content 32px 1fr}
+ .mo-scoreline .mo-info{height:34px;font-size:19px}
+ .mo-peaks>div{grid-template-columns:82px 1fr 42px;gap:3px;font-size:13px;padding:4px 2px}
+ .mo-peaks button{padding:6px 4px}
+.mo-peaks b{font-size:18px}
+}
+@media(max-width:369px){
+ .mo-scoreline b{padding:0 4px}
+.mo-scoreline{padding:0 4px;grid-template-columns:max-content 30px 1fr}
+ .mo-scoreline .mo-info{font-size:18px}
+.mo-scoreline .mo-val b{font-size:18px}
+}
+
+.mo-focus{border:0;padding:0 2px;margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 20px}
+.mo-focus .mo-readtitle{display:flex;align-items:center;flex-wrap:wrap;gap:4px 20px}
+.mo-focus .mo-readtitle span{color:#f4d78c;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600}
+.mo-focus .mo-readtitle b{color:#fff;font:600 24px/1.25 Georgia,serif;font-variant-numeric:tabular-nums}
+.mo-focus .mo-readtitle p{font-size:14px;color:#e7e9f1}
+.mo-focus small{margin:0;color:#c6ccda}
+@media(max-width:760px){
+ .mo-focus{margin-top:10px;gap:4px}
+ .mo-focus .mo-readtitle{gap:2px 12px}
+ .mo-focus .mo-readtitle span{font-size:14px;gap:8px}
+ .mo-focus .mo-readtitle b{font-size:21px}
+ .mo-focus .mo-readtitle p,.mo-focus small{font-size:12px;line-height:1.65}
 }

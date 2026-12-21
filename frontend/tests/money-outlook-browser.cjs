@@ -39,7 +39,7 @@ async function noExtras(p) {
 }
 
 async function axesReady(p) {
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   await p.locator(".mo-topics").waitFor();
   await p.getByText("月別詳細を読込中",{exact:true}).waitFor({state:"hidden"});
   await p.locator(".mo-sheet + .mo-peak-list > summary").waitFor();
@@ -102,8 +102,8 @@ for (const width of [1280,320]) test("money aspects in annual, month and four ax
   await december();
   assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
   await p.locator(".mo-peak-list > summary").click();
-  await p.locator(".mo-peak-list details summary").first().click();
-  await p.locator(".mo-peak-list details[open]").waitFor();
+  await p.locator(".mo-peaks button").first().waitFor();
+  assert.equal(await p.locator(".mo-peak-list details").count(),0);
   await p.click("#month-all");
   await p.getByText("月間ピーク詳細",{exact:true}).waitFor();
   assert.equal(await p.locator("[data-peak-category]").count(),4);
@@ -177,7 +177,7 @@ for(const width of [1280,390,320]) test("outlook navigation "+width,async t=>{
   await p.goBack(); await p.locator("#intro").waitFor();
   assert.equal(await p.inputValue("#day"),"");
   assert.equal(await p.locator(".free-outlook").count(),0);
-  await p.goForward();await p.locator(".mo-aux").waitFor();
+  await p.goForward();await p.locator(".mo-focus[data-member=true]").waitFor();
   assert.equal(await p.evaluate(()=>history.state.monthly.date),chosen);
   assert.deepEqual(failures,[]);
 });
@@ -217,7 +217,7 @@ for (const width of widths) test("guest range correction before preview and auth
   const request=p.waitForRequest(r=>r.url().endsWith("/money/forecast"));
   await p.click("#login-form button[type=submit]");
   assert.equal((await request).postDataJSON().date,expected);
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   assert.equal(await p.evaluate(()=>history.state.monthly.date),expected);
   assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),expected.slice(-2));
   assert.match(await p.innerText("#monthly-graph"),/あなたの予報/);
@@ -236,7 +236,8 @@ for (const width of widths) for (const action of ["ログイン","新規登録"]
     assert.equal(await p.locator(".mo-plot [data-line]").count(),["all","money"].includes(tab)?4:1);
     assert.match(await p.innerText("#monthly-graph"),/架空例/);
   }
-  await p.locator(".mo-cards>div").nth(1).locator(".mo-high button").first().click();
+  await p.locator(".mo-peak-list > summary").click();
+  await p.locator(".mo-peaks>div").nth(1).locator("button").first().click();
   if(action==="新規登録") await p.click("#month-work");
   assert(!calls.some(c=>c.endsWith("/forecast")||c.endsWith("/profile")||c.endsWith("/readings")||c.includes("yearly")));
   await p.locator(".mo-login a").filter({hasText:action}).click();
@@ -257,7 +258,7 @@ for(const width of widths) test("shared monthly graph, independent analysis and 
   await p.goto(origin+"/demo/invite/example");
   await p.locator(".mo-focus").waitFor();
   assert.match(await p.locator(".mo-plot").getAttribute("aria-valuetext"),/1月23日.*運用力.*62\.2/);
-  assert.match(await p.innerText(".mo-focus"),/総合金運 56\.0/);
+  assert.match(await p.innerText(".mo-focus"),/総合金運\s*56\.0/);
   await p.click("#month-all");
   await p.getByText("月間ピーク詳細",{exact:true}).waitFor();
   assert.deepEqual(await p.locator(".mo-matrix tbody th").allInnerTexts(),["全般・健康","仕事","恋愛・対人","お金","総合運"]);
@@ -650,7 +651,7 @@ for (const width of widths) {
     await proof("monthly-27",p.locator(".mo-plot"));
     for(const tab of ["love","general","work","money","all"]){
       await p.click("#month-"+tab);
-      if(tab==="money") await p.locator(".mo-aux").waitFor();
+      if(tab==="money") await p.locator(".mo-focus[data-member=true]").waitFor();
       assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"27");
     }
     await enterToday("daily-from-27",{local:true});
@@ -681,7 +682,7 @@ for (const width of widths) {
     await p.locator(".free-outlook input").press("ArrowRight");
     const href=await p.locator(".free-outlook a").getAttribute("href");
     await p.click(".free-outlook a");
-    await p.locator(".mo-aux").waitFor();
+    await p.locator(".mo-focus[data-member=true]").waitFor();
     assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
     assert.equal(await p.locator(".mo-plot [data-line]").count(),4);
     assert.ok(href.endsWith("?date="+await p.evaluate(()=>history.state.monthly.date)));
@@ -693,11 +694,11 @@ for (const width of widths) {
     }
     await p.locator(".mo-months button").last().click();
     await p.locator(".mo-matrix [aria-label='23日']").click();
-    await p.locator(".mo-aux").waitFor();
+    await p.locator(".mo-focus[data-member=true]").waitFor();
     await proof("direct-money-23",p.locator(".mo-plot"));
     await enterToday("daily-from-money");
     await p.goBack();
-    await p.locator(".mo-aux").waitFor();
+    await p.locator(".mo-focus[data-member=true]").waitFor();
     assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"23");
     assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
     await p.goForward();
@@ -707,7 +708,7 @@ for (const width of widths) {
       await waitDay(fixedToday);
     }
     await view("月間").click();
-    await p.locator(".mo-aux").waitFor();
+    await p.locator(".mo-focus[data-member=true]").waitFor();
     assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"23");
     assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
     await proof("return-money-23",p.locator(".mo-plot"));
@@ -721,7 +722,7 @@ for (const width of widths) {
       assert.equal(await p.locator("#month-all").getAttribute("aria-selected"),"true");
       await p.click("#month-work");
       await p.locator(".mo-plot").press("Home");
-      await p.click("#month-money");await p.locator(".mo-aux").waitFor();
+      await p.click("#month-money");await p.locator(".mo-focus[data-member=true]").waitFor();
       assert.equal(calls.filter(c=>c.endsWith("/money/forecast")).length,1);
       assert.equal(calls.filter(c=>c.endsWith("/yearly-forecast")).length,1);
       assert.equal(await p.evaluate(()=>location.search),path.includes("?")?"?refresh=1":"");
@@ -806,12 +807,12 @@ test("daily independent explicit day, reset and range guard",async t=>{
 test("daily independent cross year and annual money",async t=>{
   const {p,view,enterToday,waitDay,proof}=await dailyCase(t,320);
   await p.goto(direct+"?date=2027-01-23");
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   await enterToday("daily-next-year");
   await p.reload();
   await waitDay(fixedToday);
   await view("月間").click();
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   assert.equal(await p.evaluate(()=>history.state.monthly.date),"2027-01-23");
   await view("年間").click();
   const group=p.getByRole("group",{name:"年間の分野"}).first();
@@ -867,7 +868,7 @@ test("all missing shows gaps and no neutral or peak claim",async t=>{
   });
   await p.goto(direct);
   await p.locator(".mo-focus").waitFor();
-  assert.match(await p.innerText(".mo-focus"),/総合金運 —/);
+  assert.match(await p.innerText(".mo-focus"),/総合金運\s*—/);
   assert.equal(await p.locator(".mo-plot circle").count(),0);
   assert.match(await p.innerText(".mo-focus"),/有効なデータがありません/);
   assert.deepEqual(failures,[]);
@@ -876,7 +877,7 @@ test("all missing shows gaps and no neutral or peak claim",async t=>{
 test("forecast resume keeps the same graph but rechecks access once for overlapping signals", async t=>{
   const {p,calls,failures}=await setup(t,320);
   await p.goto(direct+"?date=2027-01-23");
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   await p.locator(".mo-matrix [aria-label='23日']").click();
   const chart=p.locator(".mo-plot");
   await chart.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
@@ -906,20 +907,20 @@ test("forecast resume keeps the same graph but rechecks access once for overlapp
   await p.route("**/api/v3/session",route=>route.fulfill({status:503,json:{detail:"確認できません"}}));
   await signalFocus(p);
   await p.getByRole("alert").waitFor();
-  assert.equal(await p.locator(".mo-plot,.mo-why,.mo-focus").count(),0);
+  assert.equal(await p.locator(".mo-plot,.mo-definition,.mo-focus").count(),0);
 });
 
 test("forecast resume clears the previous account and its selection",async t=>{
   const {p}=await setup(t,390);
   await p.goto(direct+"?date=2027-01-23");
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   const anchor=await p.locator(".mo-plot").elementHandle();
   await p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":"missing"});
   await p.context().addCookies([{url:origin,name:"demo_case",value:require("node:crypto").randomBytes(12).toString("hex")}]);
   await signalFocus(p);
   await p.locator(".mo-status").getByText("出生情報を設定").waitFor();
   assert.equal(await anchor.evaluate(el=>el.isConnected),false);
-  assert.equal(await p.locator(".mo-matrix,.mo-why,.mo-focus").count(),0);
+  assert.equal(await p.locator(".mo-matrix,.mo-definition,.mo-focus").count(),0);
   await p.evaluate(()=>window.dispatchEvent(new Event("v3-auth-changed")));
   await p.waitForURL("**/login.html");
 });
@@ -929,8 +930,9 @@ test("other tab profile revision preserves day and axis, deletion removes the fo
   const profile=async name=>p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":name});
   await profile("example");
   await p.goto(direct+"?date=2027-01-23");
-  await p.locator(".mo-aux").waitFor();
-  await p.locator(".mo-cards>div").nth(1).locator(".mo-high button").first().click();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
+  await p.locator(".mo-peak-list > summary").click();
+  await p.locator(".mo-peaks>div").nth(1).locator("button").first().click();
   const before=await p.locator(".mo-plot").getAttribute("aria-valuetext");
   assert.match(before,/1月6日.*恵まれ度/);
   await profile("updated");
@@ -942,7 +944,7 @@ test("other tab profile revision preserves day and axis, deletion removes the fo
   await profile("missing");
   await signalFocus(p);
   await p.locator(".mo-status").getByText("出生情報を設定").waitFor();
-  assert.equal(await p.locator(".mo-focus,.mo-matrix,.mo-why,.mo-login").count(),0);
+  assert.equal(await p.locator(".mo-focus,.mo-matrix,.mo-definition,.mo-login").count(),0);
   assert.deepEqual(failures,[]);
 });
 
@@ -959,14 +961,14 @@ test("forced refresh, explicit year selection retains the date and requests one 
   await p.locator(".mo-months button").first().click();
   await p.locator(".mo-plot").press("End");
   await p.click("#month-money");
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   const from=await p.evaluate(()=>history.state.monthly.date);
   const year=from.startsWith("2027")?"2026":"2027";
   const count=calls.filter(c=>c.endsWith("/money/forecast")).length;
   await p.getByRole("button",{name:/年の表示年を変更/}).click();
   await p.getByRole("button",{name:year+"年",exact:true}).click();
   await p.waitForFunction(y=>history.state?.monthly?.date===y+"-01-31",year,{timeout:40000});
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
   assert.equal(summaries.filter(x=>x===year).length,1);
   assert.equal(calls.filter(c=>c.endsWith("/money/forecast")).length,count+1);
@@ -1023,7 +1025,7 @@ for(const width of widths) test("common monthly event rows "+width,async t=>{
   const day=await p.locator(".mo-plot").getAttribute("aria-valuenow");
   for(const tab of ["work","love","general","money","all"]){
     await p.click("#month-"+tab);
-    if(tab==="money") await p.locator(".mo-aux").waitFor();
+    if(tab==="money") await p.locator(".mo-focus[data-member=true]").waitFor();
     assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),day);
     assert.equal(await p.locator("[data-peak-category]").count(),tab==="money"?0:tab==="all"?4:1);
     if(tab==="money") assert.equal(await p.locator(".mo-plot [data-line]").count(),4);
@@ -1070,7 +1072,7 @@ for (const width of widths) test("monthly C chart and matrix "+width,async t=>{
   await p.setExtraHTTPHeaders({"x-fixture":"invite","x-profile":"example"});
   await p.goto(direct+"?date=2026-12-23");
   const plot=p.locator(".mo-plot");
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   const table=p.locator(".mo-matrix");
   const day=async()=>Number(await plot.getAttribute("aria-valuenow"));
   const output=process.env.MONTHLY_C_PROOF;
@@ -1128,18 +1130,45 @@ for (const width of widths) test("monthly C chart and matrix "+width,async t=>{
     await scale.selectOption(mode);
     assert.equal(await day(),23);
   }
+  const cards=p.locator(".mo-cards");
+  const infos=cards.locator(".mo-info");
+  const definitions=["自分の能力や行動で収入を生み出す力","周囲からの支援や恩恵を受け取る力",
+    "手持ちの資産や資源を活用して増やす力","得たお金を管理し、守る力"];
+  const select=locator=>width<600?locator.tap():locator.click();
+  assert.equal(await infos.count(),4);
+  assert.equal(await p.locator("#monthly-graph .mo-help,.mo-high,.mo-focus details,.mo-focus a").count(),0);
+  assert.doesNotMatch(await p.innerText("#monthly-graph"),/日の(?:稼ぎ力|恵まれ度|運用力|キープ力)|算出根拠|星の配置|出生情報を編集|ピーク/);
+  await cards.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  const position=()=>p.evaluate(()=>[scrollY,document.querySelector(".mo-scroll").scrollLeft,
+    document.querySelector(".mo-plot").getAttribute("aria-valuetext")]);
+  const beforeInfo=await position();
+  const tip=p.locator(".mo-definition");
+  for(let i=0;i<4;i++){
+    await select(infos.nth(i));
+    await tip.waitFor();
+    assert.equal(await tip.locator("p").innerText(),definitions[i]);
+    assert.equal(await infos.nth(i).getAttribute("aria-expanded"),"true");
+    const box=await tip.boundingBox();
+    assert(box.x>=0 && box.x+box.width<=width && box.y>=0 && box.y+box.height<=844);
+    assert.deepEqual(await position(),beforeInfo);
+    await select(infos.nth(i));
+    await tip.waitFor({state:"detached"});
+    assert.deepEqual(await position(),beforeInfo);
+  }
+  await infos.first().press("Enter");
+  await tip.waitFor();
+  await p.keyboard.press("Escape");
+  await tip.waitFor({state:"detached"});
+  await p.getByText("ピーク一覧",{exact:true}).click();
+  assert.equal(await p.locator(".mo-peaks>div").count(),5);
+  assert.doesNotMatch(await p.innerText(".mo-peak-list"),/根拠|平均|換算/);
   for(const date of [7,20,25]){
-    await p.getByRole("button",{name:"キープ力のピーク "+date+"日 57.5",exact:true}).click();
+    await p.getByRole("button",{name:"キープ力のピーク 12月"+date+"日 57.5",exact:true}).click();
     assert.equal(await day(),date);
   }
-  await p.locator(".mo-high button").first().click();
+  await p.locator(".mo-peaks button").first().click();
   assert.equal(await day(),26);
-  for(const target of [".mo-focus details",".mo-help",".mo-peak-list"]){
-    const details=p.locator(target).first();
-    await details.locator(":scope > summary").click();
-    assert.ok(await details.evaluate(el=>el.open));
-    await details.locator(":scope > summary").click();
-  }
+  await p.locator(".mo-peak-list > summary").click();
   const first=table.locator("th").first();
   const x=async()=>first.evaluate(el=>el.getBoundingClientRect().x);
   const left=await x();
@@ -1177,7 +1206,7 @@ const openForecast = async (t,width) => {
   const {p}=ctx;
   p.setDefaultTimeout(90000);
   await p.goto(direct+"?date=2026-12-23");
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   return ctx;
 };
 async function advanceWindow(p) {
@@ -1359,12 +1388,12 @@ test("forecast recheck continuous disconnection and manual recovery",async t=>{
   await alert.waitFor({timeout:14500});
   assert.match(await alert.innerText(),/会員情報を確認できませんでした/);
   assert.doesNotMatch(await p.locator("body").innerText(),/Failed to fetch|ログイン画面/);
-  assert.equal(await p.locator(".mo-plot,.mo-aux,.mo-matrix").count(),0);
+  assert.equal(await p.locator(".mo-plot,.mo-focus[data-member=true],.mo-matrix").count(),0);
   await p.waitForTimeout(850);
   assert.equal(calls,5);
   await saveRecovery(p,"disconnected-320",{calls,text:await alert.innerText()});
   await p.getByRole("button",{name:"再試行"}).click();
-  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-focus[data-member=true]").waitFor();
   assert.equal(calls,6);
 });
 
@@ -1399,7 +1428,7 @@ test("forecast recheck session switch removes old data before profile response",
     assert.equal(await old.evaluate(el=>el.isConnected),false);
   } finally {release()}
   await p.locator(".mo-status").getByText("出生情報を設定").waitFor();
-  assert.equal(await p.locator(".mo-matrix,.mo-aux").count(),0);
+  assert.equal(await p.locator(".mo-matrix,.mo-focus[data-member=true]").count(),0);
 });
 
 test("forecast recheck logout during delay cancels the timer",async t=>{
@@ -1461,7 +1490,7 @@ test("forecast recheck subscription expiry invalidates a late profile reply",asy
   assert.ok(await Promise.race([done.then(()=>true),p.waitForTimeout(2000)]));
   await p.waitForTimeout(180);
   assert.ok(await p.locator('.mo-status a[href="/billing.html"]').isVisible());
-  assert.equal(await p.locator(".mo-plot,.mo-aux,.mo-matrix,"+recheck).count(),0);
+  assert.equal(await p.locator(".mo-plot,.mo-focus[data-member=true],.mo-matrix,"+recheck).count(),0);
   assert.deepEqual(failures,[]);
   await saveRecovery(p,"expired-390",{calls,paidContent:false});
 });
@@ -1679,7 +1708,7 @@ async function checkForecastVisit() {
     (await until(()=>button("月間"),"monthly")).click();
     (await until(()=>visible("#month-money"),"money")).click();
   }
-  await until(()=>visible(".mo-aux"),"axes");
+  await until(()=>visible(".mo-focus[data-member=true]"),"axes");
   const plot=await until(()=>visible(".mo-plot"),"plot");
   const day=visible('.mo-calendar select');
   day.value="16";day.dispatchEvent(new Event("change",{bubbles:true}));

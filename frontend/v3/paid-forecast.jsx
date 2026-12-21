@@ -2685,7 +2685,7 @@ function Matrix({
             </article>):<p>この月に該当する配置はありません。</p>}
         </GlassPanel>}
         <MonthlyScoreMatrix model={model} v2={modern} selectedSeriesKey={selectedSeriesKey} setSelectedSeriesKey={setSelectedSeriesKey} />
-        {model.cash?<details className="mo-peak-list"><summary>ピーク一覧と各日の根拠</summary><MoneyPeaks model={model}/></details>:!limited && !pending &&
+        {model.cash?<details className="mo-peak-list"><summary>ピーク一覧</summary><MoneyPeaks model={model}/></details>:!limited && !pending &&
           <MonthlyPeakDetailTable model={model} forecast={forecast} activeYear={activeYear} selectedMonth={selectedMonth}/>}
       </>}
     </>

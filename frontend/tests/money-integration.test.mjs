@@ -330,7 +330,7 @@ test("money analysis uses only the category lists, separate from graph peaks",()
   assert.doesNotMatch(panel,/総合金運のピーク|月間の金運4軸を見る|chart-money|>お金のアスペクト<|<MoneyPeak\b/);
   assert.match(panel,/moneyAspectItems\(forecast\)/);
   assert.match(panel,/moneyAspectItems\(forecast, selectedMonth\)/);
-  assert.match(panel,/ピーク一覧と各日の根拠<\/summary><MoneyPeaks /);
+  assert.match(panel,/ピーク一覧<\/summary><MoneyPeaks /);
 });
 
 for(const query of ["","?refresh=1"]) test("monthly graph selection stays local and restores after Horoscope "+query,t=>{
