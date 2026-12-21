@@ -353,10 +353,6 @@ export function MonthlyChart({model,fields,series,setSeries}) {
             solo?"選択日のスコアと月内のピークを表示しています。":"「お金」は総合金運を分野比較用に換算した点です。"}
           {!guest&&<span className="sr-only">あなたの予報</span>}
         </p>}
-        {!cash&&<details className="mo-help">
-          <summary>グラフの操作方法</summary>
-          <p>線や凡例を選んで強調します。グラフをタップするか、左右キーで日を移動します。Home と End で月初・月末へ。ピーク日や下の表からも選べます。</p>
-        </details>}
       </>}
       {guest&&<GuestInvitation/>}
     </div>
