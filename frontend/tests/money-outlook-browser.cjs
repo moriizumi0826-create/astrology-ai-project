@@ -304,11 +304,16 @@ async function dailyCase(t,width){
   const view=name=>p.getByRole("button",{name,exact:true}).first();
   const daily=p.locator('[aria-label="前の日の星の流れを表示"] + p');
   const requests=[];
-  p.on("request",r=>{
+  const datedRequest=r=>{
     const u=new URL(r.url());
     if(!u.pathname.startsWith("/api/")) return;
     const day=u.searchParams.get("date") || (r.method()==="POST" && r.postDataJSON()?.target_date);
-    if(day) requests.push([u.pathname,day]);
+    if(day) return [u.pathname,day];
+  };
+  const isTarget=row=>row && (row[0].endsWith("/paid-reading") || row[0].endsWith("/yearly-forecast/detail"));
+  p.on("request",r=>{
+    const row=datedRequest(r);
+    if(row) requests.push(row);
   });
   const waitDay=async date=>{
     await daily.filter({hasText:date}).waitFor();
@@ -326,14 +331,18 @@ async function dailyCase(t,width){
   async function enterToday(name,{local=false}={}){
     const selected=await p.evaluate(()=>history.state.monthly);
     const start=requests.length;
-    await view("日別").click();
-    await waitDay(fixedToday);
+    // The heading can precede the dated request. Arm before clicking so
+    // either order works. Keep wrong dates visible to the assertions below.
+    await Promise.all([
+      local ? null : p.waitForRequest(r=>isTarget(datedRequest(r)),{timeout:150000}),
+      view("日別").click().then(()=>waitDay(fixedToday)),
+    ]);
     await p.waitForFunction(()=>history.state.forecastSelection?.view==="daily");
     const date=await p.evaluate(()=>history.state.forecastSelection.date);
     assert.equal(date,fixedToday);
     await proof(name,view("日別"));
     const dated=requests.slice(start);
-    const targets=dated.filter(([url])=>url.endsWith("/paid-reading") || url.endsWith("/yearly-forecast/detail"));
+    const targets=dated.filter(isTarget);
     assert.ok(!dated.some(([,d])=>d===selected.date),JSON.stringify(dated));
     if(!local) assert.ok(targets.length>0);
     assert.ok(targets.every(([,d])=>d===fixedToday),JSON.stringify(targets));
