@@ -160,10 +160,131 @@ def _identity(f):
     return f["factor_type"], planets, f.get("aspect_angle"), f.get("target_house")
 
 
-def _reading(items, peak, state):
+def _strength(factor):
+    return factor.get("activation", 0) + factor.get("caution", 0)
+
+
+def _day(factor):
+    return int(factor["period_date"][-2:])
+
+
+def _period_topics(items, ending="に関わります。"):
+    """The dates are the selected rules' strongest days, not necessarily the peak."""
+    (first, topic), *rest = sorted(items, key=lambda pair: pair[0]["period_date"])
+    head = f"{_day(first)}日の{_name(first)}は{topic}"
+    if not rest:
+        return head + ending
+    (second, other), = rest
+    when = "" if _day(first) == _day(second) else f"{_day(second)}日の"
+    return f"{head}、{when}{_name(second)}は{other}。"
+
+
+def _shared_reading(items, strongest, current, topic):
+    """An aspect can contribute at the group peak and be stronger on another day."""
+    anchor = f"山場の{_day(current)}日"
+    name = _name(current)
+    other = next((pair for pair in items if pair[0] is not strongest), None)
+    label = f"{_day(strongest)}日"
+    if _day(current) < _day(strongest):
+        start = f"{anchor}は{name}が{topic}を示します。"
+        end = f"{label}はこの配置の寄与が最大です。"
+        if not other:
+            return start + end
+        factor, meaning = other
+        if _day(factor) == _day(strongest):
+            return start + f"{label}はこの配置の寄与が最大となり、{_name(factor)}は{meaning}に関わります。"
+        if _day(factor) < _day(current):
+            return _period_topics([other]) + start + end
+        if _day(factor) > _day(strongest):
+            return start + end + _period_topics([other])
+        planet = PLANETS[current["transit_planet"]]
+        if factor["transit_planet"] == current["transit_planet"]:
+            planet = name
+        return start + _period_topics([other], "に関わり、") + f"{label}は{planet}の寄与が最大です。"
+
+    tied = _strength(current) == _strength(strongest)
+    if tied:
+        first = f"{label}と{anchor}は{name}の寄与が同じで、{topic}がテーマです。"
+    else:
+        first = f"{label}に寄与が最大の{name}は、{anchor}にも{topic}を示します。"
+    if not other:
+        return first
+    factor, meaning = other
+    if _day(factor) < _day(strongest):
+        return _period_topics([other]) + first
+    if _day(factor) == _day(strongest):
+        if tied:
+            return _period_topics([other]) + first
+        return (f"{label}は{_name(factor)}が{meaning}を示し、{name}の寄与が最大に。"
+                f"{anchor}もこの配置が{topic}を示します。")
+    if _day(factor) > _day(current):
+        return first + _period_topics([other])
+    planet = PLANETS[current["transit_planet"]]
+    if factor["transit_planet"] == current["transit_planet"]:
+        planet = name
+    if tied:
+        return (f"{label}の{name}は{topic}を示します。" + _period_topics([other])
+                + f"{anchor}も{planet}の寄与は同じです。")
+    return (f"{label}は{name}の寄与が最大。" + _period_topics([other])
+            + f"{anchor}も{planet}が{topic}を示します。")
+
+
+def _context_reading(cat, items, today, roles):
+    # Only the ranked, eligible factors from this category on the peak day.
+    # Match IDs again even if an ID is already present in the period selection.
+    meanings = {meaning for _, meaning in items}
+    identities = {_identity(f) for f, _ in items}
+    for current in today:
+        for strongest, meaning in items:
+            if (current["rule_id"] == strongest["rule_id"]
+                    and _identity(current) == _identity(strongest)
+                    and _role(cat, current, roles) == meaning
+                    and _strength(current) <= _strength(strongest)):
+                return _shared_reading(items, strongest, current, meaning), current
+
+    # Prefer a distinct theme. When both placements point to the same
+    # topic, connect the dates rather than counting a second meaning.
+    ranked = sorted(today, key=lambda f: (_role(cat, f, roles) in meanings, -_strength(f)))
+    for current in ranked:
+        topic = _role(cat, current, roles)
+        if (not topic or _identity(current) in identities
+                or any(current["rule_id"] == f["rule_id"] for f, _ in items)):
+            continue
+        before = [pair for pair in items if _day(pair[0]) < _day(current)]
+        after = [pair for pair in items if _day(pair[0]) > _day(current)]
+        label = f"山場の{_day(current)}日"
+        name = _name(current)
+        if topic in meanings:
+            match = next(f for f, role in items if role == topic)
+            rest = [pair for pair in items if pair[1] != topic]
+            earlier, later = sorted([match, current], key=_day)
+            if not rest or not _day(earlier) < _day(rest[0][0]) < _day(later):
+                pair = (f"山場となる{_day(current)}日の{name}", f"{_day(match)}日の{_name(match)}")
+                a, b = pair if earlier is current else pair[::-1]
+                shared = f"{a}と{b}は{topic}を示します。"
+                if not rest:
+                    return shared, current
+                other = _period_topics(rest)
+                return (other + shared if _day(rest[0][0]) <= _day(earlier) else shared + other), current
+
+        left = _period_topics(before, "、" if after else "に関わります。") if before else ""
+        right = _period_topics(after, "がテーマです。" if before else "に関わります。") if after else ""
+        anchor = f"{label}は{name}が{topic}を示します。"
+        if topic in meanings and after:
+            (middle, role), (last, _) = sorted(after, key=lambda pair: _day(pair[0]))
+            right = _period_topics([(middle, role)], "、") + f"{_day(last)}日の{_name(last)}も{topic}に関わります。"
+        if topic in meanings and before:
+            anchor = f"{label}は{name}も{topic}を示します。"
+        if len(left + anchor + right) > 90:
+            anchor = f"{label}、{name}は{topic}。"
+        return left + anchor + right, current
+    return "期間の傾向として、" + _period_topics(items), None
+
+
+def _reading(items, peak):
     (first, meaning), *rest = sorted(items, key=lambda item: item[0]["period_date"])
     day = first["period_date"]
-    label = f"{int(day[-2:])}日"
+    label = f"{_day(first)}日"
     name = _name(first)
     if not rest:
         return f"{label}の{name}が示すテーマは、{meaning}です。"
@@ -171,21 +292,14 @@ def _reading(items, peak, state):
     later = second["period_date"]
     next_name = _name(second)
     if day == later:
-        if day == peak:
-            label = "山場は" + label + "。"
-        else:
-            label += "の配置では、"
+        label = f"山場は{_day(first)}日。"
         if first["transit_planet"] == second["transit_planet"]:
             return f"{label}{name}と{next_name}は、{meaning}と{other}に関わります。"
         return f"{label}{name}が示すのは{meaning}。{next_name}は{other}に関わります。"
     next_label = f"{int(later[-2:])}日"
     if day == peak:
-        return f"山場は{label}。{name}は{meaning}、続く{next_label}の{next_name}は{other}に関わります。"
-    if later == peak:
-        return f"{label}の{name}は{meaning}に関わります。山場の{next_label}は{next_name}が示す{other}がテーマです。"
-    if state in {"review", "caution"}:
-        return f"{label}の{name}は{meaning}、{next_label}の{next_name}は{other}を見直す目印です。"
-    return f"{label}の{name}は{meaning}に関わります。{next_label}の{next_name}が示すのは{other}です。"
+        return f"山場は{_day(first)}日。{name}は{meaning}、続く{next_label}の{next_name}は{other}に関わります。"
+    return f"{label}の{name}は{meaning}に関わります。山場の{next_label}は{next_name}が示す{other}がテーマです。"
 
 
 def compose(cat, period, selected, on_peak, tables):
@@ -212,11 +326,25 @@ def compose(cat, period, selected, on_peak, tables):
         dates = tuple((f["rule_id"], f["period_date"]) for f in factors)
         return Copy(branch, reading + " " + action, avoid if period["caution"] > 0 else "", source, dates)
 
+    def describe(branch, factors, action, source):
+        items = [(f, _role(cat, f, roles)) for f in factors]
+        if any(f["period_date"] == peak for f in factors):
+            reading = _reading(items, peak)
+        else:
+            today = [f for f in on_peak if f.get("period_date") == peak and valid(f) and _name(f)]
+            reading, context = _context_reading(cat, items, today, roles)
+            if context:
+                factors = [*factors, context]
+        return emit(branch, reading, *action, source, factors)
+
     def valid(f):
         day = f.get("period_date")
+        values = (f.get("activation", 0), f.get("caution", 0))
         return (isinstance(day, str) and start <= day <= end and len(day) == 10
                 and day[-2:].isdigit() and f.get("rule_id") and f.get("narrative_key")
-                and (f.get("activation", 0) > 0 or f.get("caution", 0) > 0))
+                and f.get("category", cat) == cat
+                and all(isinstance(v, (int, float)) and math.isfinite(v) and v >= 0 for v in values)
+                and sum(values) > 0)
 
     main = selected[0]
     if not valid(main):
@@ -252,15 +380,13 @@ def compose(cat, period, selected, on_peak, tables):
         for timing in (relative, "*"):
             key = (*pair, purpose, method, timing)
             if key in pairs:
-                reading = _reading([(main, purpose), (sub, method)], peak, state)
-                return emit("B", reading, *pairs[key], "/".join(key), [main, sub])
+                return describe("B", [main, sub], pairs[key], "/".join(key))
         lead = links.get((cat, state, theme, purpose))
         step = links.get((cat, state, sub["narrative_key"], method))
         if lead and step and lead != step and lead["Scene"] == step["Scene"]:
-            reading = _reading([(main, purpose), (sub, method)], peak, state)
             source = "/".join((*pair, purpose, method, lead["Scene"]))
-            return emit("B", reading, lead["Lead"] + step["Step"], lead["Avoid"], source, [main, sub])
+            return describe("B", [main, sub], (lead["Lead"] + step["Step"], lead["Avoid"]), source)
     action = singles.get((cat, theme, purpose))
     if action:
-        return emit("C", _reading([(main, purpose)], peak, state), *action, f"{theme}/{purpose}・適合する副素材なし", [main])
+        return describe("C", [main], action, f"{theme}/{purpose}・適合する副素材なし")
     return original("単独素材なし")

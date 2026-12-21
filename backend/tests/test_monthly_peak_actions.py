@@ -35,6 +35,7 @@ def test_dates_state_and_repetition(tables):
     result = actions.compose("general_health", p, [main, sub], [], tables)
     assert result.branch == "B" and not result.caution
     assert result.summary.index("5日") < result.summary.index("6日")
+    assert result.summary.startswith("期間の傾向")
     assert "3日" not in result.summary and "同日" not in result.summary
     assert "休憩" in result.summary
     # Different IDs alone are not independent evidence.
@@ -48,6 +49,62 @@ def test_dates_state_and_repetition(tables):
     assert actions.compose("general_health", p, [main], [], None).summary == "旧文"
     for invalid in (dict(p, activation=None), dict(p, peak_date="2026-06-08"), dict(p, start_date="2026-05-31")):
         assert actions.compose("general_health", invalid, [main, sub], [], tables).branch == "D"
+
+
+def test_group_peak_and_later_maximum_do_not_conflict(tables):
+    main = factor("NEPTUNE", "MC", "evaluation", "2026-06-04", 120)
+    sub = factor("SUN", "MC", "evaluation", "2026-06-04")
+    p = period()
+    current = dict(main, activation=0.9, period_date=p["peak_date"])
+    text = actions.compose("work", p, [main, sub], [current], tables)
+    assert text.branch == "B"
+    assert text.summary.startswith("山場の3日は海王星（出生のMCと120度）")
+    assert "4日はこの配置の寄与が最大" in text.summary
+    assert "目指す姿の共有" in text.summary and "成果の見せ方" in text.summary
+    assert text.dates == ((main["rule_id"], "2026-06-04"), (sub["rule_id"], "2026-06-04"),
+                          (main["rule_id"], "2026-06-03"))
+    assert "山場の4日" not in text.summary
+
+
+def test_peak_context_is_separate_from_single_role_and_action(tables):
+    main = factor("VENUS", "MC", "capacity", "2026-06-06", 90)
+    p = period("review")
+    other = dict(factor("MARS", "JUPITER", "workflow", "2026-06-03", 120),
+                 factor_type="transit_to_transit")
+    simple = actions.compose("work", p, [main], [], tables)
+    assert simple.summary.startswith("期間の傾向として、6日")
+    for bad in (dict(other, period_date="2026-06-02"), dict(other, category="love"),
+                dict(other, activation=0), dict(other, activation=None),
+                dict(other, narrative_key="unknown"), dict(other, rule_id=""),
+                dict(other, natal_target="INVALID")):
+        assert actions.compose("work", p, [main], [bad], tables) == simple
+    result = actions.compose("work", p, [main], [other], tables)
+    assert result.branch == "C" and result.caution == simple.caution
+    assert result.summary.startswith("山場の3日は火星（木星と120度）")
+    assert "作業の進め方" in result.summary and "6日の金星" in result.summary
+    assert result.summary.split(" ", 1)[1] == simple.summary.split(" ", 1)[1]
+    assert len(result.dates) == 2 and result.dates[-1][1] == p["peak_date"]
+    active = actions.compose("work", period(caution=0), [main], [other], tables)
+    assert active.branch == "B" and not active.caution
+
+
+def test_supplement_between_dates_and_equal_contributions(tables):
+    before = factor("SUN", "MOON", "routine", "2026-06-02")
+    after = factor("MARS", "MOON", "routine", "2026-06-04")
+    p = period()
+    peak = factor("JUPITER", "ASC", "pressure", p["peak_date"])
+    mid = actions.compose("general_health", p, [after, before], [peak], tables)
+    assert mid.summary.index("2日") < mid.summary.index("山場の3日") < mid.summary.index("4日")
+    assert mid.summary.count("出生図の月") == 2
+    shared = dict(before, period_date=p["peak_date"])
+    tied = actions.compose("general_health", p, [after, before], [shared, peak], tables)
+    assert "2日と山場の3日" in tied.summary and "寄与が同じ" in tied.summary
+    assert len(tied.dates) == 3 and tied.dates[-1][0] == before["rule_id"]
+    assert "木星" not in tied.summary
+    single = dict(p, start_date=p["peak_date"], end_date=p["peak_date"])
+    one = actions.compose("general_health", single, [shared], [shared], tables)
+    assert len(one.dates) == 1 and one.summary.count("3日") == 1
+    assert "期間の傾向" not in one.summary
 
 
 def test_invitation_requires_both_roles_and_distinct_actions(tables):
