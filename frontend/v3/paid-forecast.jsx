@@ -95,10 +95,25 @@ function cx(...values) {
   return values.filter(Boolean).join(" ");
 }
 
-function requestYearlyForecast(payload, year, { retryTransient = false } = {}) {
+async function requestYearlyForecast(payload, year, { retryTransient = false, firstMonth } = {}) {
   const normalizedPayload = payload?.birth_date ? normalizeReadingRequest(payload) : payload;
   // Never share personal data across sessions, profile revisions or master changes.
   if (normalizedPayload?.money_version) {
+    if (firstMonth) {
+      const detail = await postJson(`/api/yearly-forecast/detail?year=${year}&scope=month&month=${firstMonth}&month_only=true`, normalizedPayload);
+      checkForecast(detail, normalizedPayload.profile_revision);
+      if (detail.month_only) {
+        if (!validMonthDetail(detail, year, firstMonth)) throw new Error(reloadMessage);
+        return mergeYearlyForecastDetail({
+          month_only:true, year, money_version:detail.money_version, money_profile_mode:detail.money_profile_mode,
+          profile_revision:detail.profile_revision, money_master:detail.money_master, money_status:detail.money_status,
+          master_version:detail.master_version, masterVersion:detail.masterVersion,
+          natal_points:detail.natal_points, natal_house_cusps:detail.natal_house_cusps,
+          money_months:detail.money_months,
+        }, detail);
+      }
+      // A rolling update may still serve the previous API, which ignores month_only.
+    }
     return postJson(`/api/yearly-forecast?year=${year}`, normalizedPayload).then(data => {
       checkForecast(data, normalizedPayload.profile_revision);
       if (forecastYear(data) !== year)
@@ -549,6 +564,22 @@ function mergeUniqueForecastItems(existing, incoming, keyBuilder) {
   return Array.from(merged.values());
 }
 
+function validMonthDetail(detail, year, month) {
+  const prefix = `${year}-${String(month).padStart(2,"0")}`;
+  return detail.detail_scope === "month" && detail.detail_month === month &&
+    detail.money_months?.length === 1 && detail.money_months[0]?.date === prefix &&
+    Array.isArray(detail.yearly_data) && detail.yearly_data.length === new Date(year,month,0).getDate() &&
+    detail.yearly_data.every((row,i) => row.date === `${prefix}-${String(i+1).padStart(2,"0")}`);
+}
+
+// Keep already-opened month panels and map days when a full year becomes necessary.
+function completeForecast(partial, full) {
+  if (!partial?.month_only || full.month_only || !matchingForecast(partial,full)) return full;
+  const loaded = new Map(partial.yearly_data.filter(row=>row.transit_chart).map(row=>[row.date,row]));
+  return {...partial, ...full, month_only:false, detail_loaded:partial.detail_loaded,
+    yearly_data:full.yearly_data.map(row=>loaded.get(row.date) || row)};
+}
+
 function mergeYearlyForecastDetail(forecast, detail) {
   const current = forecast || {};
   if ((current.money_version || detail?.money_version) && !matchingForecast(current,detail)) return current;
@@ -593,6 +624,11 @@ function mergeYearlyForecastDetail(forecast, detail) {
     const incomingMonthlyOverviews = detail.monthly_overviews || detail.monthlyOverviews || {};
     return {
       ...current,
+      ...(current.month_only && detail.month_only && {
+        yearly_data:mergeUniqueForecastItems(current.yearly_data,detail.yearly_data,row=>row.date),
+        money_months:mergeUniqueForecastItems(current.money_months,detail.money_months,row=>row.date),
+        money_peaks:{...current.money_peaks,...detail.money_peaks},
+      }),
       monthly_overviews: { ...currentMonthlyOverviews, ...incomingMonthlyOverviews },
       monthlyReadings: { ...current.monthlyReadings, [detailMonth]: detail.monthly_reading },
       monthly_peak_periods: mergedPeaks,
@@ -1062,10 +1098,12 @@ function monthlyData(forecast) {
     }
     const scores = {};
     const scoreRanges = {};
+    const server = forecast.month_only
+      ? forecast.money_months.find(row=>row.date === items[0].date.slice(0,7))
+      : forecast.money_months?.[index];
     ["total", ...SCORE_KEYS.map((item) => item.key)].forEach((key) => {
       const values = items.map((day) => scoreFor(day, key)).filter((value) => Number.isFinite(value));
       const summary = monthlyScoreSummary(values);
-      const server = forecast.money_months?.[index];
       if (server && (key === "money" || key === "total")) {
         summary.score = server.scores[key];
         const percentile = p => {
@@ -1080,7 +1118,7 @@ function monthlyData(forecast) {
     });
     return {
       ...items[Math.floor(items.length / 2)],
-      coverage:forecast.money_months?.[index],
+      coverage:server,
       scores,
       scoreRanges,
     };
@@ -1384,10 +1422,12 @@ function ForecastCategories({
     }));
   };
   useEffect(() => {
-    if (forecastMapIsExpanded && mapDate && forecast?.yearly_data?.length && !yearlyDayDetailLoaded(forecast, mapDate)) {
+    if (forecastMapIsExpanded && mapDate && forecast?.yearly_data?.length &&
+        (!forecast.month_only || yearlyMonthDetailLoaded(forecast, selectedMonthlyMonthIndex + 1)) &&
+        !yearlyDayDetailLoaded(forecast, mapDate)) {
       onRequestDayDetail(mapDate);
     }
-  }, [forecast, forecastMapIsExpanded, mapDate, onRequestDayDetail]);
+  }, [forecast, forecastMapIsExpanded, mapDate, onRequestDayDetail, selectedMonthlyMonthIndex]);
 
   return (
     <>
@@ -2936,7 +2976,9 @@ function matchingForecast(a,b) {
   return a?.money_version === VERSION && b?.money_version === VERSION &&
     a.money_profile_mode === b.money_profile_mode && a.profile_revision === b.profile_revision &&
     a.money_master === b.money_master && a.master_version === b.master_version &&
-    a.money_status === b.money_status && a.money_months?.[0]?.date === b.money_months?.[0]?.date;
+    a.money_status === b.money_status && (a.month_only || b.month_only
+      ? !!a.money_months?.[0]?.date && a.money_months[0].date.slice(0,4) === b.money_months?.[0]?.date?.slice(0,4)
+      : a.money_months?.[0]?.date === b.money_months?.[0]?.date);
 }
 
 function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
@@ -2959,10 +3001,13 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
   }
   // ?refresh=1 applies once to this visit, not again on history traversal.
   const [forceRefresh] = useState(() => !money && shouldForceRefresh());
-  const [forecast, setForecast] = useState(() => (CAN_ACCESS_PREMIUM && !money && !v2 ? getForecast() : null));
+  const [storedForecast, setForecast] = useState(() => (CAN_ACCESS_PREMIUM && !money && !v2 ? getForecast() : null));
   const [readingPayload, setReadingPayload] = useState(() => money ? {} : getStoredReadingResult({ allowStale: true }) || {});
   const [readingStorageHydrated, setReadingStorageHydrated] = useState(forceRefresh || !!money);
   const [resume] = useState(()=>monthlyOrigin(money, history.state, japanDay(), isForecastGuest(session)));
+  const [activeUnifiedView, setActiveUnifiedView] = useState(resume?.view || "daily");
+  const needFullYear = storedForecast?.month_only && activeUnifiedView !== "monthly";
+  const forecast = needFullYear ? null : storedForecast;
   const [activeYear, setActiveYear] = useState(() => resume ? Number(resume.date.slice(0,4)) : forecastYear(forecast));
   const [yearDialogOpen, setYearDialogOpen] = useState(false);
   const [premiumPromptOpen, setPremiumPromptOpen] = useState(false);
@@ -3013,7 +3058,8 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
   const needsDeferredWidgets = readingStorageHydrated && !forceRefresh && storedDashboard?.deferred_widgets_pending === true;
   const needsInitialForecast = CAN_ACCESS_PREMIUM && activeYear>=MIN_FORECAST_YEAR && activeYear<=MAX_FORECAST_YEAR && (!money || supported(session) && profileRevision()!=null)
     && readingStorageHydrated
-    && !forceRefresh
+    && (!forceRefresh || needFullYear)
+    && !forecast?.month_only
     && (
       !forecast
       || !hasAnnualAspectGenreDescriptions(forecast)
@@ -3021,6 +3067,8 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
     );
   useEffect(() => {
     if (!needsDeferredWidgets && !needsInitialForecast) {
+      // Switching back to a loaded month cancels the full-year effect's finally.
+      setDeferredContentLoading(false);
       return () => {};
     }
     const formPayload = v2 ? getStoredReadingForm() : getQueryReadingForm() || getStoredReadingForm();
@@ -3035,8 +3083,10 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
     const widgetRequest = needsDeferredWidgets
       ? postJson("/api/readings/deferred", formPayload)
       : Promise.resolve(null);
+    const firstMonth = !storedForecast && resume?.view === "monthly" && activeUnifiedView === "monthly"
+      ? selectedMonthlyMonthIndex + 1 : undefined;
     const forecastRequest = needsInitialForecast
-      ? loadYear(formPayload, activeYear)
+      ? loadYear(formPayload, activeYear, { firstMonth })
       : Promise.resolve(null);
 
     Promise.allSettled([widgetRequest, forecastRequest])
@@ -3080,8 +3130,8 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
           if (!money) await storeReadingResult(nextPayload);
           if (!active) return;
           setReadingPayload(nextPayload);
-          if (nextForecast) {
-            setForecast(nextForecast);
+          if (nextForecast && needsInitialForecast) {
+            setForecast(current => completeForecast(current, nextForecast));
           }
         }
         setDeferredContentError(errors.join(" / "));
@@ -3100,7 +3150,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
     return () => {
       active = false;
     };
-  }, [activeYear, forceRefresh, needsDeferredWidgets, needsInitialForecast]);
+  }, [activeYear, forceRefresh, needsDeferredWidgets, needsInitialForecast, needFullYear]);
   useEffect(() => {
     if (!yearDialogOpen) {
       setTargetYear(String(activeYear));
@@ -3121,7 +3171,9 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
     setCalculatingYear(true);
     setYearCalculationError("");
     reloadCsvMasters()
-      .then(() => loadYear(formPayload, activeYear, { retryTransient: true }))
+      .then(() => loadYear(formPayload, activeYear, {
+        retryTransient: true, firstMonth:activeUnifiedView==="monthly" ? selectedMonthlyMonthIndex+1 : undefined,
+      }))
       .then(async (nextForecast) => {
         if (!active) return;
         const selectedYearForecast = forecastWithSelectedYear(nextForecast, activeYear);
@@ -3155,7 +3207,6 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
   const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => resume ? Number(resume.date.slice(5,7))-1 : realtimeMonthIndex(data));
   const [selectedMonthlyMonthIndex, setSelectedMonthlyMonthIndex] = useState(() => resume && resume.view !== "daily" ? Number(resume.date.slice(5,7))-1 : workdayMonthIndex());
   const [activeView, setActiveView] = useState(CAN_ACCESS_PREMIUM || money ? "unified" : "horoscope");
-  const [activeUnifiedView, setActiveUnifiedView] = useState(resume?.view || "daily");
   const [dailyViewResetKey, setDailyViewResetKey] = useState(0);
   const [dailyOverviewDate, setDailyOverviewDate] = useState(() => resume?.view === "daily" ? resume.date : currentLocalDate());
   const handleSelectUnifiedView = React.useCallback((view) => {
@@ -3189,7 +3240,10 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
     }
     const params = new URLSearchParams({ year: String(activeYear), scope });
     if (scope === "day") params.set("date", dateKey(options.date));
-    if (scope === "month") params.set("month", String(Number(options.month)));
+    if (scope === "month") {
+      params.set("month", String(Number(options.month)));
+      if (v2) params.set("month_only","true");
+    }
     forecastDetailRequestsRef.current.add(detailKey);
     setForecastDetailLoadingKeys((current) => new Set([...current, detailKey]));
     setForecastDetailError("");
@@ -3197,7 +3251,9 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
       const detail = await postJson(`/api/yearly-forecast/detail?${params.toString()}`, withProfile(formPayload));
       if (epoch !== requestEpoch.current || forecastRef.current !== requestIdentity) return;
       if (v2 && (!matchingForecast(source,detail) || detail.detail_scope!==scope ||
-          (scope==="month" && Number(detail.detail_month)!==options.month) ||
+          (scope==="month" && (Number(detail.detail_month)!==options.month ||
+            (detail.month_only && !validMonthDetail(detail,activeYear,options.month)) ||
+            (source.month_only && !detail.month_only))) ||
           (scope==="day" && detail.yearly_data?.[0]?.date?.slice(0,10)!==options.date))) {
         reset(); return;
       }
@@ -3440,7 +3496,9 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
     setTargetYear(String(normalizedYear));
     setYearCalculationError("");
     try {
-      const nextForecast = await loadYear(formPayload, normalizedYear, { retryTransient: true });
+      const nextForecast = await loadYear(formPayload, normalizedYear, {
+        retryTransient: true, firstMonth:activeUnifiedView==="monthly" ? selectedMonthlyMonthIndex+1 : undefined,
+      });
       if (epoch !== requestEpoch.current) return;
       const selectedYearForecast = forecastWithSelectedYear(nextForecast, normalizedYear);
       setActiveYear(normalizedYear);

@@ -253,9 +253,9 @@ def test_money_aspect_threshold_and_missing_text():
     assert api._money_aspects([row]) == []
 
 
-@pytest.mark.parametrize("scope", ["annual", "month"])
-def test_month_event_periods_require_eligible_matching_profile(client, monkeypatch, scope):
-    url = YEAR + f"/detail?scope={scope}&month=12"
+@pytest.mark.parametrize("scope,partial", [("annual", False), ("month", False), ("month", True)])
+def test_month_event_periods_require_eligible_matching_profile(client, monkeypatch, scope, partial):
+    url = YEAR + f"/detail?scope={scope}&month=12&month_only={partial}"
     body = dict(PROFILE, **YES)
     for role, code in [("anonymous", 401), ("none", 403), ("expired", 403)]:
         assert client.post(url, json=body, headers={"x-fixture": role}).status_code == code
@@ -274,16 +274,20 @@ def test_month_event_periods_require_eligible_matching_profile(client, monkeypat
             assert "money" not in item["genre_descriptions"]
             assert "money" not in item["genre_score_components"]
             assert "money" not in item["genre_applicability"]["genres"]
+        if partial:
+            assert data["month_only"] and data["profile_revision"] is None
+            assert all(row["scores"]["money"] is row["scores"]["total"] is None for row in data["yearly_data"])
         if scope == "month":
             assert set(data["monthly_peak_periods"]) == {"general_health", "work", "love"}
 
 
-def test_missing_period_rules_do_not_claim_quiet_month(client, monkeypatch):
+@pytest.mark.parametrize("month_only", [False, True])
+def test_missing_period_rules_do_not_claim_quiet_month(client, monkeypatch, month_only):
     peaks = api.yearly.monthly_peak_service
     original = peaks.load_monthly_peak_period_rules()
     monkeypatch.setattr(peaks, "load_monthly_peak_period_rules",
                         lambda: tuple(r for r in original if r["Category"] != "money"))
-    result = client.post(YEAR + "/detail?scope=month&month=12", json=dict(PROFILE, **YES))
+    result = client.post(YEAR + f"/detail?scope=month&month=12&month_only={month_only}", json=dict(PROFILE, **YES))
     assert result.status_code == 200 and result.json()["money_status"] == "ok"
     assert "money" not in result.json()["monthly_peak_periods"]
 
@@ -324,3 +328,45 @@ def test_dst_duplicate_skipped_date_and_time_mismatch(client,monkeypatch):
     assert client.post(DETAIL,json=dict(QUERY,time_confirmed="true")).status_code==409
     assert client.post(DETAIL,json=dict(QUERY,profile_revision=True)).status_code==422
     assert client.post(YEAR).status_code==409
+
+
+def test_month_only_matches_full_year_without_full_calculation(client, monkeypatch):
+    body = dict(PROFILE, **YES, display_timezone_name="America/New_York")
+    url = YEAR + "/detail?scope=month&month=12&year=2026"
+    client.headers["x-profile"] = "noon"
+    with monkeypatch.context() as patch:
+        def unexpected(*args, **kwargs):
+            pytest.fail("month-only request ran the annual forecast or a second peak pass")
+
+        patch.setattr(api.yearly, "generate_yearly_forecast", unexpected)
+        patch.setattr(api.yearly, "monthly_money_event_periods", unexpected)
+        computed = []
+        original = m.daily
+
+        def record(chart, day, *args, **kwargs):
+            computed.append(day)
+            return original(chart, day, *args, **kwargs)
+
+        patch.setattr(m, "daily", record)
+        partial = client.post(url + "&month_only=true", json=body).json()
+        assert computed == [date(2026, 12, day) for day in range(1, 32)]
+    summary = client.post(YEAR + "?year=2026", json=body).json()
+    detail = client.post(url, json=body).json()
+    assert len(summary["yearly_data"]) == 365
+    expected = dict(detail, month_only=True, yearly_data=summary["yearly_data"][-31:],
+                    money_months=summary["money_months"][-1:],
+                    money_peaks={"2026-12": summary["money_peaks"]["2026-12"]},
+                    natal_points=summary["natal_points"], natal_house_cusps=summary["natal_house_cusps"])
+    assert partial == expected
+
+
+def test_year_and_money_share_ordered_master_candidates(monkeypatch):
+    frame, index, representatives = m.reading.aspect_master_snapshot()
+    assert api.yearly._aspect_master_index() is index
+    assert sum(len(group) for group in index.values()) == len(frame)
+    for key, row in representatives.items():
+        assert any(row is candidate for candidate in index[key[:3]])
+    monkeypatch.setattr(frame, "to_dict", lambda *a, **kw: pytest.fail("second expansion"))
+    monkeypatch.setattr(m, "_master_frame", None)
+    assert m.master()[1]
+    assert m.reading.aspect_master_snapshot()[1] is index

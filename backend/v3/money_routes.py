@@ -133,7 +133,7 @@ def _without_money(aspect):
     return clean
 
 
-def annual_response(request, payload, year, scope=None, day_date=None, month=None):
+def annual_response(request, payload, year, scope=None, day_date=None, month=None, *, month_only=False):
     if not calc.enabled():
         if scope:
             return legacy.create_yearly_forecast_detail(payload, year, scope, day_date, month)
@@ -141,15 +141,28 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
     try:
         requested = legacy._yearly_birth_input(payload)
         chart, status = resolve(request, payload, requested)
-        base = yearly.generate_yearly_forecast(requested, year, exclude_money=True)
-        forecast = calc.merge_year(base, year, chart, status)
+        partial = month_only and scope == "month" and month is not None
+        if partial:
+            base = yearly.generate_month_forecast(requested, year, month, money_allowed=bool(chart and status == "ok"))
+            forecast = calc.merge_year(base, year, chart, status, only_month=month)
+        else:
+            base = yearly.generate_yearly_forecast(requested, year, exclude_money=True)
+            forecast = calc.merge_year(base, year, chart, status)
         if not scope:
             result = yearly.build_yearly_forecast_summary(forecast)
         else:
             result = yearly.build_yearly_forecast_detail(
                 forecast, scope=scope, year=year, month=month,
                 day_date=day_date.isoformat() if day_date else None)
-            if scope == "month" and chart and status == "ok":
+            if partial:
+                # Allow-list the same graph and map fields as the full summary.
+                summary = yearly.build_yearly_forecast_summary(forecast)
+                result.update(month_only=True, yearly_data=summary["yearly_data"],
+                              natal_points=summary["natal_points"], natal_house_cusps=summary["natal_house_cusps"])
+                periods = result["monthly_peak_periods"].pop("money", None)
+                if chart and status == "ok" and periods is not None:
+                    result["monthly_peak_periods"]["money"] = yearly.public_money_periods(periods)
+            elif scope == "month" and chart and status == "ok":
                 periods = yearly.monthly_money_event_periods(requested, year, month)
                 if periods is not None:
                     result["monthly_peak_periods"]["money"] = periods
@@ -176,5 +189,5 @@ def summary(payload: YearRequest, request: Request, year: int = Query(2026, ge=1
 @router.post("/yearly-forecast/detail", dependencies=[Depends(authorize)])
 def detail(payload: YearRequest, request: Request, scope: Literal["day", "month", "annual"],
            year: int = Query(2026, ge=1900, le=2027), day_date: date | None = Query(None, alias="date"),
-           month: int | None = Query(None, ge=1, le=12)):
-    return annual_response(request, payload, year, scope, day_date, month)
+           month: int | None = Query(None, ge=1, le=12), month_only: bool = False):
+    return annual_response(request, payload, year, scope, day_date, month, month_only=month_only)

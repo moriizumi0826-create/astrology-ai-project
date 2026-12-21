@@ -477,6 +477,8 @@ _RETROGRADE_CALENDAR_INDEX: dict[
 _ASPECT_INTERPRETATION_CACHE: dict[tuple[str, str, int, int, bool, str], dict[str, Any]] = {}
 _ASPECT_INTERPRETATION_CACHE_MAXSIZE = 4096
 _ASPECT_MASTER_INDEX_LOCK = Lock()
+_ASPECT_INDEX_FRAME = None
+_ASPECT_REPRESENTATIVES = None
 
 
 def _cached_aspect_interpretation(cache_key: tuple[str, str, int, int, bool, str]) -> dict[str, Any] | None:
@@ -513,6 +515,8 @@ def reload_master_dataframes_if_changed(force: bool = False) -> bool:
     with _ASPECT_MASTER_INDEX_LOCK:
         MASTER_DATAFRAMES = reloaded_dataframes
         _MASTER_CSV_SIGNATURE = current_signature
+        global _ASPECT_INDEX_FRAME, _ASPECT_REPRESENTATIVES
+        _ASPECT_INDEX_FRAME = _ASPECT_REPRESENTATIVES = None
         _ASPECT_CANDIDATES_BY_KEY = None
         _ASPECT_GENRE_DESCRIPTION_LOOKUP = None
         _ASPECT_GENRE_SCORE_IMPACT_LOOKUP = None
@@ -1637,24 +1641,10 @@ def _aspect_genre_representative_rank(row: dict[str, Any]) -> tuple[int, int, in
 def _build_aspect_genre_description_lookup(
     rows: list[dict[str, Any]],
 ) -> dict[tuple[str, str, int, int], dict[str, str]]:
-    representative_rows: dict[tuple[str, str, int, int], dict[str, Any]] = {}
-    representative_ranks: dict[tuple[str, str, int, int], tuple[int, int, int, int]] = {}
-    for row in rows:
-        angle = _normalize_int(row.get("Aspect_Angle"))
-        house = _normalize_int(row.get("N_House"))
-        if angle is None or house is None:
-            continue
-        key = (
-            _normalize_planet(row.get("T_Planet")),
-            _normalize_planet(row.get("N_Planet")),
-            angle,
-            house,
-        )
-        rank = _aspect_genre_representative_rank(row)
-        if key not in representative_ranks or rank < representative_ranks[key]:
-            representative_rows[key] = row
-            representative_ranks[key] = rank
+    return _descriptions_from_representatives(aspect_score_rows(rows))
 
+
+def _descriptions_from_representatives(representative_rows):
     return {
         key: {
             genre: _genre_description_text(row.get(column))
@@ -1744,7 +1734,10 @@ def aspect_score_rows(rows):
 def _build_aspect_genre_dual_score_lookup(
     rows: list[dict[str, Any]],
 ) -> dict[tuple[str, str, int, int], dict[str, dict[str, float | None]]]:
-    representative_rows = aspect_score_rows(rows)
+    return _scores_from_representatives(aspect_score_rows(rows))
+
+
+def _scores_from_representatives(representative_rows):
     return {
         key: {
             genre: {
@@ -1759,27 +1752,39 @@ def _build_aspect_genre_dual_score_lookup(
 
 def _ensure_aspect_master_indexes() -> None:
     global _ASPECT_CANDIDATES_BY_KEY, _MASTER_TIMELINE_ADVISE_LOOKUP, _MASTER_PRESSURE_SCORE_LOOKUP
-    if (
-        _ASPECT_CANDIDATES_BY_KEY is not None
-        and _MASTER_TIMELINE_ADVISE_LOOKUP is not None
-        and _MASTER_PRESSURE_SCORE_LOOKUP is not None
-    ):
-        return
+    global _ASPECT_INDEX_FRAME, _ASPECT_REPRESENTATIVES
+    global _ASPECT_GENRE_DESCRIPTION_LOOKUP, _ASPECT_GENRE_DUAL_SCORE_LOOKUP
 
+    def ready():
+        return (_ASPECT_INDEX_FRAME is MASTER_DATAFRAMES.get("aspect")
+                and _ASPECT_CANDIDATES_BY_KEY is not None
+                and _MASTER_TIMELINE_ADVISE_LOOKUP is not None
+                and _MASTER_PRESSURE_SCORE_LOOKUP is not None)
+
+    if ready():
+        return
     with _ASPECT_MASTER_INDEX_LOCK:
-        if (
-            _ASPECT_CANDIDATES_BY_KEY is not None
-            and _MASTER_TIMELINE_ADVISE_LOOKUP is not None
-            and _MASTER_PRESSURE_SCORE_LOOKUP is not None
-        ):
+        if ready():
             return
-        aspect_df = MASTER_DATAFRAMES.get("aspect", pd.DataFrame())
-        rows = [] if aspect_df.empty else aspect_df.to_dict(orient="records")
-        (
-            _ASPECT_CANDIDATES_BY_KEY,
-            _MASTER_TIMELINE_ADVISE_LOOKUP,
-            _MASTER_PRESSURE_SCORE_LOOKUP,
-        ) = _build_aspect_master_indexes(rows)
+        frame = MASTER_DATAFRAMES.get("aspect")
+        rows = [] if frame is None or frame.empty else frame.to_dict(orient="records")
+        candidates, timeline, pressure = _build_aspect_master_indexes(rows)
+        # Keep references to the original records, in CSV order, including ties.
+        _ASPECT_REPRESENTATIVES = aspect_score_rows(rows)
+        _ASPECT_GENRE_DESCRIPTION_LOOKUP = _ASPECT_GENRE_DUAL_SCORE_LOOKUP = None
+        _MASTER_TIMELINE_ADVISE_LOOKUP = timeline
+        _MASTER_PRESSURE_SCORE_LOOKUP = pressure
+        _ASPECT_CANDIDATES_BY_KEY = candidates
+        _ASPECT_INDEX_FRAME = frame
+
+
+def aspect_master_snapshot():
+    """Read-only references from one master generation, never per-member data."""
+    while True:
+        _ensure_aspect_master_indexes()
+        with _ASPECT_MASTER_INDEX_LOCK:
+            if _ASPECT_CANDIDATES_BY_KEY is not None and _ASPECT_INDEX_FRAME is MASTER_DATAFRAMES.get("aspect"):
+                return _ASPECT_INDEX_FRAME, _ASPECT_CANDIDATES_BY_KEY, _ASPECT_REPRESENTATIVES
 
 
 def get_aspect_genre_descriptions(
@@ -1793,12 +1798,7 @@ def get_aspect_genre_descriptions(
     if _ASPECT_GENRE_DESCRIPTION_LOOKUP is None:
         with _ASPECT_MASTER_INDEX_LOCK:
             if _ASPECT_GENRE_DESCRIPTION_LOOKUP is None:
-                rows = [
-                    row
-                    for candidates in (_ASPECT_CANDIDATES_BY_KEY or {}).values()
-                    for row in candidates
-                ]
-                _ASPECT_GENRE_DESCRIPTION_LOOKUP = _build_aspect_genre_description_lookup(rows)
+                _ASPECT_GENRE_DESCRIPTION_LOOKUP = _descriptions_from_representatives(_ASPECT_REPRESENTATIVES or {})
 
     key = (
         _normalize_planet(t_planet),
@@ -1850,14 +1850,7 @@ def get_aspect_genre_score_components(
     if _ASPECT_GENRE_DUAL_SCORE_LOOKUP is None:
         with _ASPECT_MASTER_INDEX_LOCK:
             if _ASPECT_GENRE_DUAL_SCORE_LOOKUP is None:
-                rows = [
-                    row
-                    for candidates in (_ASPECT_CANDIDATES_BY_KEY or {}).values()
-                    for row in candidates
-                ]
-                _ASPECT_GENRE_DUAL_SCORE_LOOKUP = (
-                    _build_aspect_genre_dual_score_lookup(rows)
-                )
+                _ASPECT_GENRE_DUAL_SCORE_LOOKUP = _scores_from_representatives(_ASPECT_REPRESENTATIVES or {})
 
     key = (
         _normalize_planet(t_planet),

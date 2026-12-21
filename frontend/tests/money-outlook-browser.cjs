@@ -117,6 +117,70 @@ for (const width of [1280,320]) test("money aspects in annual, month and four ax
   assert.deepEqual(failures,[]);
 });
 
+for (const width of [1280,390,320]) test("month first and revisiting a loaded month "+width,async t=>{
+  const {p,calls,failures}=await setup(t,width);
+  const details=[];
+  p.on("request",r=>{
+    const u=new URL(r.url());
+    if(u.pathname.endsWith("/yearly-forecast/detail")) details.push(u.searchParams);
+  });
+  await p.goto(direct+"?date=2026-12-23");
+  await axesReady(p);
+  const plot=p.locator(".mo-plot");
+  assert.equal(await plot.getAttribute("aria-valuenow"),"23");
+  await p.click("#month-all");
+  const overview=p.locator('article[aria-label="今月の総評"]');
+  await overview.waitFor();
+  const original=await overview.innerText();
+  const peaks=p.locator("[data-peak-category]");
+  assert.equal(await peaks.count(),4);
+  const rows=await peaks.allInnerTexts();
+  await p.locator(".mo-months button").nth(10).click();
+  await p.getByText("月別詳細を読込中",{exact:true}).waitFor({state:"hidden"});
+  await overview.waitFor();
+  assert.notEqual(await overview.innerText(),original);
+  await p.locator(".mo-months button").nth(11).click();
+  assert.equal(await overview.innerText(),original);
+  assert.deepEqual(await peaks.allInnerTexts(),rows);
+  assert.equal(await plot.getAttribute("aria-valuenow"),"23");
+  assert.equal(calls.filter(c=>c.endsWith("/yearly-forecast")).length,0);
+  assert.deepEqual(details.map(q=>[q.get("month"),q.get("month_only")]),[["12","true"],["11","true"]]);
+  assert.deepEqual(failures,[]);
+});
+
+test("month first keeps the selection if annual loading is interrupted",async t=>{
+  const {p,calls,failures}=await setup(t,390);
+  await p.addInitScript(()=>{
+    if(location.hash==="#forecast")
+      history.replaceState({monthly:{date:"2026-12-23",tab:"all",desired:23}}, "");
+  });
+  const article=p.locator('article[aria-label="今月の総評"]');
+  const view=name=>p.getByRole("button",{name,exact:true}).first();
+  await p.goto(origin+"/index.html#forecast");
+  await article.waitFor();
+  const text=await article.innerText();
+  assert.equal(calls.filter(c=>c.endsWith("/yearly-forecast")).length,0);
+  let release;
+  const hold=new Promise(resolve=>{release=resolve});
+  await p.route("**/yearly-forecast?*",async route=>{
+    const response=await route.fetch();
+    await hold;
+    await route.fulfill({response});
+  });
+  const request=p.waitForRequest(r=>r.url().includes("/yearly-forecast?"));
+  await view("年間").click();
+  await request;
+  await view("月間").click();
+  assert.equal(await article.innerText(),text);
+  const finished=p.waitForResponse(r=>r.url().includes("/yearly-forecast?"));
+  release();
+  await (await finished).finished();
+  await p.waitForFunction(()=>document.querySelector(".mo-plot")?.getAttribute("aria-valuenow")==="23");
+  assert.equal(await article.innerText(),text);
+  assert.equal(calls.filter(c=>c.endsWith("/yearly-forecast/detail")).length,1);
+  assert.deepEqual(failures,[]);
+});
+
 test("money aspects distinguish no match and missing projection",async t=>{
   const {p}=await setup(t,390);
   await p.route("**/yearly-forecast/detail?*scope=month*",async route=>{
@@ -948,12 +1012,14 @@ test("other tab profile revision preserves day and axis, deletion removes the fo
   assert.deepEqual(failures,[]);
 });
 
-test("forced refresh, explicit year selection retains the date and requests one summary",async t=>{
+test("forced refresh, explicit year selection retains the date and requests only the selected month",async t=>{
   const {p,calls,failures}=await setup(t,390,"invite");
-  const summaries=[];
+  const summaries=[],months=[];
   p.on("request",r=>{
     const u=new URL(r.url());
     if(u.pathname==="/api/v3/yearly-forecast") summaries.push(u.searchParams.get("year"));
+    if(u.pathname==="/api/v3/yearly-forecast/detail" && u.searchParams.get("month_only")==="true")
+      months.push(u.searchParams.get("year")+"-"+u.searchParams.get("month"));
   });
   await p.goto(origin+"/index.html?refresh=1#forecast");
   await p.getByRole("button",{name:"月間",exact:true}).first().click();
@@ -970,7 +1036,8 @@ test("forced refresh, explicit year selection retains the date and requests one 
   await p.waitForFunction(y=>history.state?.monthly?.date===y+"-01-31",year,{timeout:40000});
   await p.locator(".mo-focus[data-member=true]").waitFor();
   assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
-  assert.equal(summaries.filter(x=>x===year).length,1);
+  assert.equal(summaries.filter(x=>x===year).length,0);
+  assert.equal(months.filter(x=>x===year+"-1").length,1);
   assert.equal(calls.filter(c=>c.endsWith("/money/forecast")).length,count+1);
   assert.deepEqual(failures,[]);
 });
@@ -1721,7 +1788,9 @@ async function checkForecastVisit() {
   const calls=()=>performance.getEntriesByType("resource").map(r=>new URL(r.name).pathname)
     .filter(p=>/\/api\/v3\/(session|profile|paid-reading|yearly-forecast|money\/forecast)/.test(p));
   const before=calls();
-  check(before.filter(p=>p.endsWith("/yearly-forecast")).length===1,"one year");
+  const direct=location.hash.startsWith("#money-forecast");
+  check(before.filter(p=>p.endsWith("/yearly-forecast")).length===(direct?0:1),"year only on ordinary entry");
+  if(direct)check(before.filter(p=>p.endsWith("/yearly-forecast/detail")).length===1,"one month");
   const requests=[];
   const originalFetch=window.fetch;
   window.fetch=(input,...args)=>{

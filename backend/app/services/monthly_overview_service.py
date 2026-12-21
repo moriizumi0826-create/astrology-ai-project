@@ -604,17 +604,24 @@ def select_monthly_overview_editorial(
         ) from exc
 
 
+@lru_cache(maxsize=12)
+def _event_index(month_id, database_dir, signature):
+    # Keyed by file version; resolved dates and personal selections stay local.
+    event_rows = _active_rows_for_month(
+        load_monthly_overview_event_paragraphs(month_id, database_dir),
+        month_id,
+    )
+    return _unique_index(event_rows, EVENT_CONDITION_INDEX_COLUMNS)
+
+
 def select_monthly_overview_event_paragraph(
     month_id: str,
     event: Mapping[str, object],
     calculated_event_dates: Mapping[str, object] | None = None,
     database_dir: Path | None = None,
 ) -> dict[str, str] | None:
-    event_rows = _active_rows_for_month(
-        load_monthly_overview_event_paragraphs(month_id, database_dir),
-        month_id,
-    )
-    index = _unique_index(event_rows, EVENT_CONDITION_INDEX_COLUMNS)
+    path = (database_dir or DATABASE_DIR) / _month_filename(EVENT_PARAGRAPHS_FILENAME, month_id)
+    index = _event_index(month_id, database_dir, _file_signature(path))
     row = index.get(_event_condition_key(month_id, event))
     if row is None:
         return None
@@ -920,26 +927,8 @@ def select_personal_long_term_resonance(
     return dict(selected)
 
 
-def compose_monthly_overview(
-    month_id: str,
-    as_of: object,
-    solar_house: object,
-    natal_house: object,
-    *,
-    events: Iterable[Mapping[str, object]] = (),
-    calculated_event_dates: Mapping[str, object] | None = None,
-    matched_cluster_ids: Iterable[str] = (),
-    anchor_houses: Mapping[str, object] | None = None,
-    transit_placements: Mapping[str, object] | None = None,
-    database_dir: Path | None = None,
-) -> dict[str, object]:
-    target_date = _parse_event_date(as_of)
-    data_month_id = _data_month_id(month_id)
-    if target_date.strftime("%Y-%m") != data_month_id:
-        raise ValueError(
-            f"Monthly overview as_of {target_date.isoformat()} is outside {data_month_id}"
-        )
-
+def month_text(month_id, solar_house, natal_house, events, calculated_event_dates, database_dir):
+    """Resolve month-wide inputs once. Clusters and backgrounds still vary by day."""
     editorial = select_monthly_overview_editorial(
         month_id,
         solar_house,
@@ -967,6 +956,36 @@ def compose_monthly_overview(
             str(row["Template_ID"]).strip(),
         )
     )
+    return editorial, event_rows
+
+
+def compose_monthly_overview(
+    month_id: str,
+    as_of: object,
+    solar_house: object,
+    natal_house: object,
+    *,
+    events: Iterable[Mapping[str, object]] = (),
+    calculated_event_dates: Mapping[str, object] | None = None,
+    matched_cluster_ids: Iterable[str] = (),
+    anchor_houses: Mapping[str, object] | None = None,
+    transit_placements: Mapping[str, object] | None = None,
+    database_dir: Path | None = None,
+    prepared_text=None,
+) -> dict[str, object]:
+    target_date = _parse_event_date(as_of)
+    data_month_id = _data_month_id(month_id)
+    if target_date.strftime("%Y-%m") != data_month_id:
+        raise ValueError(
+            f"Monthly overview as_of {target_date.isoformat()} is outside {data_month_id}"
+        )
+
+    editorial, event_rows = prepared_text or month_text(
+        month_id, solar_house, natal_house, events, calculated_event_dates, database_dir,
+    )
+    if prepared_text:
+        editorial = dict(editorial)
+        event_rows = [dict(row) for row in event_rows]
     aspect_rows = select_monthly_overview_aspect_clusters(
         month_id,
         target_date,
@@ -1065,3 +1084,4 @@ def build_monthly_overview_indexes(
 
 def clear_monthly_overview_caches() -> None:
     _read_csv_rows.cache_clear()
+    _event_index.cache_clear()

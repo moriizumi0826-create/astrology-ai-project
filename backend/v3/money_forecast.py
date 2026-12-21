@@ -85,9 +85,8 @@ def master():
     global _master_frame, _master
     reading.reload_master_dataframes_if_changed()
     with _master_lock:
-        frame = reading.MASTER_DATAFRAMES["aspect"]
+        frame, _, rows = reading.aspect_master_snapshot()
         if frame is not _master_frame:
-            rows = reading.aspect_score_rows(frame.to_dict("records"))
             table = {(t, n, a, h): cell(rows.get((CODES[t], CODES[n], a, h), {}))
                      for t in TRANSITS for n in range(10) for a in ANGLES for h in range(1, 13)}
             tag = sha256(repr(sorted(table.items())).encode()).hexdigest()[:20]
@@ -315,7 +314,7 @@ def period(chart, day, view, table):
                 rows=rows, money_peaks=period_peaks(rows) if view != "daily" else [])
 
 
-def merge_year(base, year, chart, status):
+def merge_year(base, year, chart, status, *, only_month=None):
     """Never store consent, money or its peaks in the shared three-genre cache."""
     from backend.app.services.yearly_forecast_service import build_yearly_summary
 
@@ -325,8 +324,8 @@ def merge_year(base, year, chart, status):
     data = [dict(day, scores=graph_scores(day["scores"], row["money"]))
             for day, row in zip(base["yearly_data"], rows, strict=True)]
     summaries = []
-    groups = {str(year): period_peaks(monthly(rows))} if chart else {}
-    for m in range(1, 13):
+    groups = {str(year): period_peaks(monthly(rows))} if chart and not only_month else {}
+    for m in ([only_month] if only_month else range(1, 13)):
         key = f"{year}-{m:02d}"
         part = [r for r in rows if r["date"].startswith(key)]
         month = month_summary(part)
@@ -335,6 +334,6 @@ def merge_year(base, year, chart, status):
         if chart:
             groups[key] = period_peaks(part)
     cache = {k: v for k, v in base.get("cache", {}).items() if k != "cache_key"}
-    return dict(base, cache=cache, yearly_data=data, summary=build_yearly_summary(data),
+    return dict(base, cache=cache, yearly_data=data, summary="" if only_month else build_yearly_summary(data),
                 money_status=status, money_version=VERSION, money_master=tag, money_months=summaries,
                 money_peaks=groups)

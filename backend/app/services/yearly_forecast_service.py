@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+from calendar import monthrange
 from collections import Counter
 from datetime import date, datetime, time as dt_time, timedelta
 from functools import lru_cache
@@ -175,7 +176,6 @@ def _clear_yearly_master_caches() -> None:
     _annual_transition_rows.cache_clear()
     _annual_activation_rules.cache_clear()
     _cached_aspect_interpretation.cache_clear()
-    _aspect_master_index.cache_clear()
     _cached_yearly_forecast.cache_clear()
     monthly_overview_service.clear_monthly_overview_caches()
     monthly_peak_service.clear_monthly_peak_caches()
@@ -331,23 +331,8 @@ def _cached_aspect_interpretation(
     return tuple(row.items())
 
 
-@lru_cache(maxsize=1)
 def _aspect_master_index() -> dict[tuple[str, str, int], list[dict[str, Any]]]:
-    aspect_df = reading_service.MASTER_DATAFRAMES.get("aspect", pd.DataFrame())
-    index: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
-    if aspect_df.empty:
-        return index
-    for row in aspect_df.to_dict("records"):
-        angle = reading_service._normalize_int(row.get("Aspect_Angle"))
-        if angle is None:
-            continue
-        key = (
-            reading_service._normalize_planet(row.get("T_Planet")),
-            reading_service._normalize_planet(row.get("N_Planet")),
-            angle,
-        )
-        index.setdefault(key, []).append(row)
-    return index
+    return reading_service.aspect_master_snapshot()[1]
 
 
 def _indexed_aspect_interpretation(
@@ -395,7 +380,10 @@ def _indexed_aspect_interpretation(
                 for row in candidates
                 if reading_service._normalize_orb_status(row.get("Orb_Status")) == reading_service._normalize_orb_status(text_orb_status)
             ]
-        selected = reading_service._pick_highest_priority(pd.DataFrame(candidates))
+        if not candidates:
+            continue
+        selected = (candidates[0] if len(candidates) == 1
+                    else reading_service._pick_highest_priority(pd.DataFrame(candidates)))
         if selected is not None:
             return reading_service._hydrate_aspect_interpretation_row(selected)
     return {}
@@ -1168,6 +1156,7 @@ def build_annual_transit_house_transitions(
     birth_input: BirthInput,
     house_cusps: list[float],
     natal_sun_sign: str,
+    only_month: int | None = None,
 ) -> list[dict[str, Any]]:
     """Build chronological sign/solar-house/natal-house transition events."""
     if not house_cusps:
@@ -1178,6 +1167,10 @@ def build_annual_transit_house_transitions(
     transitions: list[dict[str, Any]] = []
     current = date(year, 1, 1)
     end = date(year, 12, 31)
+    if only_month:
+        # The first day needs the previous state, except at the annual reset.
+        current = max(current, date(year, only_month, 1) - timedelta(days=1))
+        end = date(year, only_month, monthrange(year, only_month)[1])
 
     while current <= end:
         states: dict[str, tuple[str, int, int]] = {}
@@ -1868,6 +1861,7 @@ def build_monthly_overviews(
     house_cusps: list[float],
     natal_sun_sign: str,
     transitions: list[dict[str, Any]],
+    only_month: int | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     if not house_cusps:
         return {}
@@ -1876,6 +1870,8 @@ def build_monthly_overviews(
     for month_id in _available_monthly_overview_ids(year):
         data_month_id = month_id.replace("_", "-")
         month_number = int(month_id[-2:])
+        if only_month and month_number != only_month:
+            continue
         month_start = date(year, month_number, 1)
         next_month = date(year + (month_number == 12), (month_number % 12) + 1, 1)
         month_days = [
@@ -1910,6 +1906,9 @@ def build_monthly_overviews(
             if str(row.get("Active_Flag") or "").strip() == "1"
         }
 
+        prepared_text = monthly_overview_service.month_text(
+            month_id, editorial_solar_house, editorial_natal_house, events, calculated_dates, DATABASE_DIR,
+        )
         daily_overviews: list[dict[str, Any]] = []
         for day in month_days:
             placements, anchor_houses = _monthly_overview_placements(
@@ -1922,8 +1921,7 @@ def build_monthly_overviews(
                 day,
                 editorial_solar_house,
                 editorial_natal_house,
-                events=events,
-                calculated_event_dates=calculated_dates,
+                prepared_text=prepared_text,
                 matched_cluster_ids=cluster_ids,
                 anchor_houses=anchor_houses,
                 transit_placements=placements,
@@ -2104,7 +2102,6 @@ def _cached_yearly_forecast(
 
 def monthly_money_event_periods(birth_input: BirthInput, year: int, month: int) -> list[dict[str, Any]] | None:
     """Return only the common peak row fields, never the event ranking score."""
-    from calendar import monthrange
     from backend.app.services.display_time import display_scope
 
     with display_scope(birth_input.display_timezone_name), _YEARLY_CALCULATION_LOCK:
@@ -2120,12 +2117,16 @@ def monthly_money_event_periods(birth_input: BirthInput, year: int, month: int) 
         periods = monthly_peak_service.build_monthly_peak_periods(days, prepare_detail=True).get("money")
         if periods is None:
             return None
-        fields = ("start_date", "end_date", "peak_date", "activation", "caution", "summary", "caution_text")
-        return [
-            {**{key: item.get(key) for key in fields},
-             "factors": [{"label": f["label"], "tone": f["tone"]} for f in item["factors"][:4]]}
-            for item in map(monthly_peak_service.month_detail, periods)
-        ]
+        return public_money_periods(periods)
+
+
+def public_money_periods(periods):
+    fields = ("start_date", "end_date", "peak_date", "activation", "caution", "summary", "caution_text")
+    return [
+        {**{key: item.get(key) for key in fields},
+         "factors": [{"label": f["label"], "tone": f["tone"]} for f in item["factors"][:4]]}
+        for item in map(monthly_peak_service.month_detail, periods)
+    ]
 
 
 def generate_yearly_forecast(
@@ -2140,18 +2141,66 @@ def generate_yearly_forecast(
         return _generate_yearly_forecast_serialized(birth_input, year, exclude_money)
 
 
+_interpretation_signature = None
+
+
+def _refresh_masters():
+    global _interpretation_signature
+    reading_service.reload_master_dataframes_if_changed()
+    reload_yearly_master_caches_if_changed()
+    # Money or a reading request may have picked up the new file first.
+    if _interpretation_signature != reading_service._MASTER_CSV_SIGNATURE:
+        _cached_aspect_interpretation.cache_clear()
+        _cached_yearly_forecast.cache_clear()
+        _interpretation_signature = reading_service._MASTER_CSV_SIGNATURE
+    if swe is None:
+        raise RuntimeError("swisseph is not installed")
+
+
+def generate_month_forecast(birth_input: BirthInput, year: int, month: int, *, money_allowed: bool):
+    """Request-local input for month detail; never insert a partial year in the year cache."""
+    from backend.app.services.display_time import display_scope
+
+    with display_scope(birth_input.display_timezone_name), _YEARLY_CALCULATION_LOCK:
+        _refresh_masters()
+        points, cusps, sign = _build_natal_points(birth_input)
+        common = dict(year=year, birth_input=birth_input, house_cusps=cusps, natal_sun_sign=sign)
+        include_events = money_allowed and monthly_peak_service.has_monthly_peak_rules("money")
+        rows = [
+            _build_day_forecast(date(year, month, day), birth_input, points, cusps, sign,
+                                exclude_money=not include_events)
+            for day in range(1, monthrange(year, month)[1] + 1)
+        ]
+        periods = monthly_peak_service.build_monthly_peak_periods(
+            rows, exclude_money=not include_events, prepare_detail=True,
+        )
+        # The event score is only for ranking the old period row, never the graph.
+        for row in rows:
+            row["scores"].update(money=None, total=None)
+            row.pop("monthly_peak", None)
+        transitions = build_annual_transit_house_transitions(**common, only_month=month)
+        return {
+            "natal_points": points, "natal_house_cusps": cusps,
+            "yearly_data": rows,
+            "monthly_peak_periods": periods,
+            "monthly_overviews": build_monthly_overviews(
+                year=year, house_cusps=cusps, natal_sun_sign=sign,
+                transitions=transitions, only_month=month,
+            ),
+            # These lightweight calendar runs keep year-relative IDs and true end dates.
+            "monthly_sun_themes": build_monthly_themes(**common, planet="SUN"),
+            "monthly_mars_themes": build_monthly_themes(**common, planet="MARS"),
+            "annual_sun_aspects": [a for row in rows for a in row["sun_aspects"]],
+            "annual_mars_aspects": [a for row in rows for a in row["mars_aspects"]],
+        }
+
+
 def _generate_yearly_forecast_serialized(
     birth_input: BirthInput,
     year: int,
     exclude_money: bool = False,
 ) -> dict[str, Any]:
-    reading_reloaded = reading_service.reload_master_dataframes_if_changed()
-    yearly_reloaded = reload_yearly_master_caches_if_changed()
-    if reading_reloaded and not yearly_reloaded:
-        _cached_yearly_forecast.cache_clear()
-    if swe is None:
-        raise RuntimeError("swisseph is not installed")
-
+    _refresh_masters()
     return _cached_yearly_forecast(
         birth_input.full_name,
         birth_input.birth_date,
