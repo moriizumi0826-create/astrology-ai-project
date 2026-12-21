@@ -1,7 +1,7 @@
 import { calendarDays } from "./monthly-model.mjs";
-import { annualMoneyDestination, startMoney, isForecastGuest, validDay, monthlyOrigin, openTopic, openDailyToday, restoreViewedMonth, japanDay } from "./money-navigation.mjs";
+import { isForecastGuest, validDay, monthlyOrigin, openTopic, openDailyToday, restoreViewedMonth, japanDay } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
-import { MoneyReasons, MonthlyChart, MoneyPeaks, useMonth, axisKeys } from "./money-detail.jsx";
+import { MonthlyChart, MoneyPeaks, useMonth, axisKeys } from "./money-detail.jsx";
 import { VERSION, reloadMessage, measure, profileContract, checkForecast, supported } from "./money-outlook.mjs";
 import { profileRevision } from "./profile.mjs";
 import { memberCopy } from "./member-copy.mjs";
@@ -1250,7 +1250,7 @@ function UnifiedForecastView(props) {
 }
 
 function ForecastCategories({
-  origin, refresh, reset, annualNavigation,
+  origin, refresh, reset,
   data,
   stats,
   forecast,
@@ -1270,7 +1270,6 @@ function ForecastCategories({
   onSelectYear,
   calculatingYear,
   activeUnifiedView,
-  setActiveUnifiedView,
   onSelectUnifiedView,
   dailyViewResetKey,
   detailLoadingKeys,
@@ -1286,37 +1285,11 @@ function ForecastCategories({
   const [monthlyTopic, setMonthlyTopic] = useState((origin?.view === "monthly" && origin.topic) || "overview");
   const [annualTopic, setAnnualTopic] = useState((origin?.view === "annual" && origin.topic) || "summary");
   const monthly=activeUnifiedView==="monthly";
-  const pair = React.useRef(null);
-  const [linkedMonth, setLinkedMonth] = useState(false);
-  const direct = origin?.direct || linkedMonth;
-  const monthOrigin = linkedMonth ? {direct:true, representativeAxis:4} : origin?.view==="daily" ? null : origin;
-  const model=useMonth({session, origin:monthOrigin, forecast, days:monthlyTransitDays, active:monthly && !!session.money_version,
+  const model=useMonth({session, origin:origin?.view==="daily" ? null : origin, forecast, days:monthlyTransitDays, active:monthly && !!session.money_version,
     series:selectedSeriesKey, topic:monthlyTopic, refresh, reset, onYear:onSelectYear, onMonth:setSelectedMonthlyMonthIndex});
   const selectedUnifiedMonthlyDayIndex=model.index;
   const setSelectedUnifiedMonthlyDayIndex=model.selectDay;
-  function openAnnualMoney(date) {
-    pair.current = crypto.randomUUID?.();
-    startMoney("annual", date, "money", pair.current);
-  }
-  React.useLayoutEffect(() => {
-    if (!annualNavigation || annualTopic !== "money" || !model.allowed || calculatingYear ||
-        !supported(session) || !supported(forecast) || forecast.money_status !== "ok" || profileRevision() == null ||
-        forecast.profile_revision !== profileRevision() || !yearlyAnnualDetailLoaded(forecast) ||
-        forecastYear(forecast) !== activeYear) return;
-    annualNavigation.current = (route, state) => {
-      const target = annualMoneyDestination(pair.current, activeYear, route, state);
-      if (!target || (target === "annual" ? !linkedMonth : activeUnifiedView !== "annual")) return false;
-      if (target === "open") {
-        model.openAnnualPeak(route.date);
-        setMonthlyTopic("overview");
-      }
-      setLinkedMonth(target !== "annual");
-      setActiveUnifiedView(target === "annual" ? "annual" : "monthly");
-      return true;
-    };
-    return () => { annualNavigation.current = null; };
-  });
-  React.useLayoutEffect(() => { pair.current = null; }, [activeYear]);
+  const direct = origin?.direct;
   const retainedMonth = React.useRef(false);
   const [dailyMapIndex, setDailyMapIndex] = useState(null);
   const standaloneMonth = !model.allowed || profileRevision()==null && !!session.money_version || activeYear>MAX_FORECAST_YEAR;
@@ -1387,10 +1360,6 @@ function ForecastCategories({
       onSelectDayIndex: localDailyMap ? setDailyMapIndex : setSelectedAnnualDayIndex,
     };
   const mapDate = dateKey(mapConfig.day?.date);
-  const selectedPeriod = String(activeYear)+"-"+String(1+(activeUnifiedView==="monthly" ? selectedMonthlyMonthIndex : selectedMonthIndex)).padStart(2,"0");
-  const annualMoneyRows = dailyDataForMonth(forecast,activeYear,selectedMonthIndex);
-  const moneyDate = forecast?.money_peaks?.[selectedPeriod]?.[4]?.representative ||
-    annualMoneyRows.find(r=>Number.isFinite(r.scores?.money))?.date || selectedPeriod+"-01";
   const mapDayPending = Boolean(!(activeUnifiedView === 'daily' && eventNavigation) && mapDate && (
     detailLoadingKeys.has(`day:${mapDate}`) || !yearlyDayDetailLoaded(forecast, mapDate)
   ));
@@ -1518,10 +1487,10 @@ function ForecastCategories({
           setSelectedDayIndex={setSelectedUnifiedMonthlyDayIndex}
         />
       </div>}
-      {activeUnifiedView === "annual" || linkedMonth ? (
+      {activeUnifiedView === "annual" ? (
         annualDetailPending
           ? <ForecastLoadingPanel label="年間詳細を読込中" />
-          : <OraclePanel stats={stats} forecast={forecast} moneyDate={moneyDate} hidden={linkedMonth} onOpenMoney={openAnnualMoney}
+          : <OraclePanel stats={stats} forecast={forecast}
               analysisMode={annualTopic} setAnalysisMode={setAnnualTopic} />
       ) : null}
       {forecastMapIsCollapsible && !standaloneMonth ? (
@@ -1780,7 +1749,7 @@ function formatHeaderCalendarDate(value) {
   return `${match[1]}/${Number(match[2])}/${Number(match[3])}`;
 }
 
-function OraclePanel({ stats, forecast, moneyDate, analysisMode, setAnalysisMode, hidden, onOpenMoney }) {
+function OraclePanel({ stats, forecast, analysisMode, setAnalysisMode }) {
   // Keep supplementary panels for later authoring, but omit them from the live page.
   const showAnnualSupplements = false;
   const [openTransitAspectKeys, setOpenTransitAspectKeys] = useState(() => new Set());
@@ -1837,7 +1806,7 @@ function OraclePanel({ stats, forecast, moneyDate, analysisMode, setAnalysisMode
     });
   };
   return (
-    <div className="h-full" hidden={hidden}>
+    <div className="h-full">
       <GlassPanel variant="text" className="flex h-[520px] flex-col overflow-hidden p-2 sm:h-[560px] sm:p-5 lg:h-[620px] lg:p-6">
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -1995,13 +1964,6 @@ function OraclePanel({ stats, forecast, moneyDate, analysisMode, setAnalysisMode
             準備中
           </div>
         ) : null}
-        {forecast?.money_version && analysisMode==="money" && (
-          <div className="mt-3 flex flex-wrap items-start justify-between gap-2 text-xs text-gold">
-            <MoneyPeak forecast={forecast}/>
-            <button type="button" className="rounded-full border border-gold/40 px-3 py-2"
-              onClick={() => onOpenMoney(moneyDate)}>月間の金運4軸を見る</button>
-          </div>
-        )}
         {["general", "love", "work", "money"].includes(analysisMode) ? (
           <div className="mt-6 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-2 [scrollbar-color:#e9c349_rgba(255,255,255,0.08)] [scrollbar-width:thin] sm:mt-8">
             {activeCategoryAspectItems == null ? <MissingMoneyAspects/> : activeCategoryAspectItems.length ? (
@@ -2353,25 +2315,6 @@ function PeakMeter({ label, value, color }) {
   );
 }
 
-function MoneyPeak({forecast, month}) {
-  const year = forecastYear(forecast);
-  const key = month == null ? String(year) : year+"-"+String(month+1).padStart(2,"0");
-  const valid=forecast.money_months?.some(m=>m.date.startsWith(key) && m.valid>0);
-  const peak=valid?forecast.money_peaks?.[key]?.[4]:null;
-  const date=peak?.representative;
-  const fact=peak?.dates?.length ? <><p>ピーク日 {peak.dates.join("、")}</p>
-    {date && <p>代表日 {date}</p>}</>:null;
-  const score=!peak?"—":fact?measure(peak.value):"突出したピークなし";
-  const note=month == null && <small className="block text-mist">金運の活性度・注意度メーターと主要期間は非対応です。</small>;
-  const reasons=<MoneyReasons reasons={peak?.reasons}/>;
-  return <details className="max-h-36 overflow-y-auto py-2 text-xs text-gold">
-    <summary className="cursor-pointer">総合金運のピーク</summary>
-    <section className="mt-2 space-y-2 text-sm leading-7 text-starlight">
-    <h3 className="font-bold text-gold">総合金運のピーク（0〜100）　{score}</h3>{fact}{reasons}{note}
-    </section>
-  </details>;
-}
-
 function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth, model }) {
   const periodByCategory = useMemo(
     () => monthlyPeakPeriodsForMonth(forecast, activeYear, selectedMonth),
@@ -2705,7 +2648,6 @@ function Matrix({
         {activeAnalysisMode === "lesson" ? (
           <MonthlyArticleList items={marsThemeItems.length ? marsThemeItems : fallbackItems} />
         ) : null}
-        {forecast?.money_version && activeAnalysisMode==="money" && <MoneyPeak forecast={forecast} month={selectedMonth}/>}
         {["general", "love", "work", "money"].includes(activeAnalysisMode) ? (
           <TransitAspectList
             items={monthlyCategoryAspectItems[activeAnalysisMode]}
@@ -2743,11 +2685,6 @@ function Matrix({
             </article>):<p>この月に該当する配置はありません。</p>}
         </GlassPanel>}
         <MonthlyScoreMatrix model={model} v2={modern} selectedSeriesKey={selectedSeriesKey} setSelectedSeriesKey={setSelectedSeriesKey} />
-        {model.cash && !limited && !pending && !model.guest && <GlassPanel className="flex max-h-[520px] flex-col p-4">
-          <h3 className="font-serif text-xl text-gold">お金のアスペクト</h3>
-          <TransitAspectList items={monthlyCategoryAspectItems.money} openKeys={openMonthlyAspectKeys}
-            onToggle={toggleMonthlyAspect} prefix="chart-money"/>
-        </GlassPanel>}
         {model.cash?<details className="mo-peak-list"><summary>ピーク一覧と各日の根拠</summary><MoneyPeaks model={model}/></details>:!limited && !pending &&
           <MonthlyPeakDetailTable model={model} forecast={forecast} activeYear={activeYear} selectedMonth={selectedMonth}/>}
       </>}
@@ -2997,7 +2934,7 @@ function matchingForecast(a,b) {
     a.money_status === b.money_status && a.money_months?.[0]?.date === b.money_months?.[0]?.date;
 }
 
-function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualNavigation }) {
+function ForecastDetailPage({ onHoroscope, reset, refresh, money }) {
   const { session } = useAccess();
   const CAN_ACCESS_PREMIUM = featurePolicy(session).stellarForecast;
   const v2 = Boolean(session.money_version);
@@ -3566,7 +3503,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualNavigati
         ) : null}
         {activeView === "unified" ? (
           <UnifiedForecastView
-            origin={resume} annualNavigation={annualNavigation} reset={reset} refresh={refresh}
+            origin={resume} reset={reset} refresh={refresh}
             data={data}
             stats={stats}
             forecast={forecast}
@@ -3586,7 +3523,6 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualNavigati
             onSelectYear={(year) => handleCalculateYear(year)}
             calculatingYear={calculatingYear}
             activeUnifiedView={activeUnifiedView}
-            setActiveUnifiedView={setActiveUnifiedView}
             onSelectUnifiedView={handleSelectUnifiedView}
             dailyViewResetKey={dailyViewResetKey}
             detailLoadingKeys={forecastDetailLoadingKeys}

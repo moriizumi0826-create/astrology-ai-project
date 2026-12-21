@@ -22,6 +22,6 @@ export function canResumeVisit(visit, session, owner, epoch, stamp, clock) {
 
 // Only the display options already used by the forecast belong in history.
 export function forecastEntry(url, state) {
-  const {monthly, forecastSelection, followToday, returnMonth, moneySelection, origin, annualPair} = state || {};
-  return {url, state:{monthly, forecastSelection, followToday, returnMonth, moneySelection, origin, annualPair}};
+  const {monthly, forecastSelection, followToday, returnMonth, moneySelection, origin} = state || {};
+  return {url, state:{monthly, forecastSelection, followToday, returnMonth, moneySelection, origin}};
 }

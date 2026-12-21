@@ -34,15 +34,59 @@ async function setup(t,width,role="invite") {
   return {p,shot,calls,failures};
 }
 
+async function noExtras(p) {
+  assert.equal(await p.getByText(/総合金運のピーク|月間の金運4軸を見る|^お金のアスペクト$/).count(),0);
+}
+
+async function axesReady(p) {
+  await p.locator(".mo-aux").waitFor();
+  await p.locator(".mo-topics").waitFor();
+  await p.getByText("月別詳細を読込中",{exact:true}).waitFor({state:"hidden"});
+  await p.locator(".mo-sheet + .mo-peak-list > summary").waitFor();
+  await noExtras(p);
+}
+
 for (const width of [1280,320]) test("money aspects in annual, month and four axes "+width,async t=>{
   const {p,failures}=await setup(t,width);
   p.setDefaultTimeout(90000);
-  const rows=p.getByRole("button",{name:/ネイタル.*現行/});
-  const topic=scope=>p.getByRole("group",{name:scope+"の分野"}).getByRole("button",{name:"お金",exact:true});
-  async function check(count,first,body) {
+  const group=scope=>p.getByRole("group",{name:scope+"の分野"});
+  async function inspect(scope,name,count) {
+    const button=group(scope).getByRole("button",{name,exact:true});
+    await button.click();
+    const panel=group(scope).locator("xpath=ancestor::section[1]");
+    const rows=panel.locator(":scope > div:last-child > article > button[aria-expanded]");
     await rows.first().waitFor();
-    assert.equal(await rows.count(),count);
+    assert.equal(await button.getAttribute("aria-pressed"),"true");
+    assert.equal(await panel.locator("h2").innerText(),name);
+    const total=await rows.count();
+    assert.ok(total>0);
+    if(count!==undefined) assert.equal(total,count);
+    assert.equal(await p.getByRole("button",{name:/ネイタル.*現行/}).count(),total);
+    await noExtras(p);
+    const shape=await panel.evaluate(el=>{
+      const [header,divider,list]=el.children;
+      return {
+        structure:Array.from(el.children,x=>[x.tagName,x.className]),
+        header:header.querySelectorAll("button").length,
+        divider:divider.textContent.trim(),
+        rowsOnly:[...list.children].every(x=>x.matches("article") && x.firstElementChild?.matches("button[aria-expanded]")),
+        gap:list.offsetTop-divider.offsetTop-divider.offsetHeight
+      };
+    });
+    assert.equal(shape.structure.length,3);
+    assert.equal(shape.header,7);
+    assert.equal(shape.divider,"");
+    assert.ok(shape.rowsOnly);
+    assert.equal(await panel.locator("details,a").count(),0);
+    assert.equal(await panel.locator("button").count(),shape.header+total);
+    return {shape,rows};
+  }
+  async function check(scope,count,first,body) {
+    const {shape:work}=await inspect(scope,"仕事");
+    const {shape,rows}=await inspect(scope,"お金",count);
+    assert.deepEqual(shape,work);
     assert.match(await rows.first().innerText(),first);
+    assert.equal(await rows.first().getAttribute("aria-expanded"),"false");
     await rows.first().click();
     assert.equal(await rows.first().getAttribute("aria-expanded"),"true");
     assert.match(await rows.first().locator("..").innerText(),body);
@@ -50,23 +94,25 @@ for (const width of [1280,320]) test("money aspects in annual, month and four ax
     assert.equal(await rows.first().getAttribute("aria-expanded"),"false");
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
-  const december=()=>check(3,/12\/14-12\/31\s*ネイタル冥王星 × 現行金星 0°/,/将来の経済基盤/);
-  const annual=()=>check(42,/1\/1-5\/30\s*ネイタル木星 × 現行木星 0°/,/社会的な成果/);
+  const december=()=>check("月間",3,/12\/14-12\/31\s*ネイタル冥王星 × 現行金星 0°/,/将来の経済基盤/);
+  const annual=()=>check("年間",42,/1\/1-5\/30\s*ネイタル木星 × 現行木星 0°/,/社会的な成果/);
   await p.goto(direct+"?date=2026-12-23");
-  await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
+  await axesReady(p);
+  assert.equal(await p.locator(".mo-plot [data-line]").count(),4);
   await december();
+  assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
+  await p.locator(".mo-peak-list > summary").click();
+  await p.locator(".mo-peak-list details summary").first().click();
+  await p.locator(".mo-peak-list details[open]").waitFor();
   await p.click("#month-all");
   await p.getByText("月間ピーク詳細",{exact:true}).waitFor();
   assert.equal(await p.locator("[data-peak-category]").count(),4);
-  await topic("月間").click();
   await december();
   await p.getByRole("button",{name:"年間",exact:true}).first().click();
-  await topic("年間").click();
   await annual();
   await p.getByRole("button",{name:"月間",exact:true}).first().click();
   await p.getByRole("button",{name:"12月",exact:true}).click();
   await p.click("#month-all");
-  await topic("月間").click();
   await december();
   assert.deepEqual(failures,[]);
 });
@@ -679,8 +725,8 @@ for (const width of widths) {
       assert.equal(calls.filter(c=>c.endsWith("/money/forecast")).length,1);
       assert.equal(calls.filter(c=>c.endsWith("/yearly-forecast")).length,1);
       assert.equal(await p.evaluate(()=>location.search),path.includes("?")?"?refresh=1":"");
-      await p.reload();await p.locator(".mo-aux").waitFor();
-      await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
+      await p.reload();
+      await axesReady(p);
       const loadedMonth=await p.evaluate(()=>history.state.monthly.date.slice(0,7));
       assert.equal(await p.locator(".mo-plot").getAttribute("aria-valuenow"),"1");
       await p.getByRole("button",{name:"年間",exact:true}).first().click();
@@ -695,32 +741,41 @@ for (const width of widths) {
       assert.equal(await first.getAttribute("aria-expanded"),"true");
       await observeRecovery(p,first);
       const start=calls.length;
-      await p.getByRole("button",{name:"月間の金運4軸を見る"}).click();
-      await p.locator(".mo-aux").waitFor();
-      await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
-      assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
-      const date=await p.evaluate(()=>history.state.monthly.date);
-      assert.ok(p.url().endsWith("#money-forecast?date="+date));
-      const n=calls.length;
+      await noExtras(p);
+      const visitHoroscope=async()=>{
+        await p.locator('[aria-controls="forecast-mobile-nav"]').click();
+        await p.locator("#forecast-mobile-nav").getByRole("button",{name:"Horoscope",exact:true}).click();
+        await p.locator('[aria-controls="v3-workspace-nav"]').waitFor();
+      };
+      await visitHoroscope();
       await p.goBack();
       await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
       assert.equal(p.url(),origin+path);
       assert.equal(await rows.count(),count);
       assert.equal(await first.innerText(),label);
       assert.equal(await first.getAttribute("aria-expanded"),"true");
+      assert.equal((await position(p)).retained,true);
       await p.goForward();
-      await p.locator(".mo-aux").waitFor();
-      await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
-      assert.equal(await p.evaluate(()=>history.state.monthly.date),date);
+      await p.locator('[aria-controls="v3-workspace-nav"]').waitFor();
+      await p.goBack();
+      await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
+      assert.equal(await first.getAttribute("aria-expanded"),"true");
+      assert.deepEqual(calls.slice(start).filter(c=>/\/(money\/forecast|yearly-forecast\/detail)$/.test(c)),[]);
+      await p.getByRole("button",{name:"月間",exact:true}).first().click();
+      await axesReady(p);
       assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
-      // Initial month detail and axes may be cold. A traversal within the
-      // same verified year must not restart any part of the forecast.
-      assert.deepEqual(calls.slice(start).filter(c=>/\/(session|profile|yearly-forecast|paid-reading)$/.test(c)),[]);
-      const firstOpen=calls.slice(start,n);
-      const limit=date.slice(0,7)===loadedMonth ? 0 : 1;
-      for(const endpoint of ["/money/forecast","/yearly-forecast/detail"])
-        assert.ok(firstOpen.filter(c=>c.endsWith(endpoint)).length<=limit,JSON.stringify(firstOpen));
-      assert.deepEqual(calls.slice(n).filter(c=>/\/(money\/forecast|yearly-forecast\/detail)$/.test(c)),[]);
+      assert.equal(await p.evaluate(()=>history.state.monthly.date),loadedMonth+"-01");
+      assert.equal(p.url(),origin+path);
+      const plot=p.locator(".mo-plot");
+      assert.equal((await position(p)).unsafe,false);
+      await observeRecovery(p,plot);
+      await visitHoroscope();
+      await p.goBack();
+      await axesReady(p);
+      assert.equal(await p.evaluate(()=>history.state.monthly.date),loadedMonth+"-01");
+      assert.equal(await plot.getAttribute("aria-valuenow"),"1");
+      assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
+      assert.deepEqual(calls.slice(start).filter(c=>/\/(session|profile|yearly-forecast|paid-reading|money\/forecast|yearly-forecast\/detail)$/.test(c)),[]);
       const after=await position(p);
       assert.equal(after.retained,true);
       assert.equal(after.unsafe,false);
@@ -763,10 +818,14 @@ test("daily independent cross year and annual money",async t=>{
   await group.getByRole("button",{name:"仕事",exact:true}).click();
   await proof("annual-money",group);
   await group.getByRole("button",{name:"お金",exact:true}).click();
-  await p.getByRole("button",{name:"月間の金運4軸を見る"}).click();
-  await p.locator(".mo-aux").waitFor();
+  await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
+  await noExtras(p);
+  await view("月間").click();
+  await p.click("#month-money");
+  await axesReady(p);
+  assert.equal(await p.evaluate(()=>history.state.monthly.date),"2027-01-23");
   assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
-  await p.goBack();
+  await view("年間").click();
   await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
 });
 
@@ -1436,10 +1495,9 @@ for(const [width,hidden] of [[1280,false],[390,true]]) test("forecast window exa
     };
   });
   await p.goto(direct+"?date=2026-12-23");
-  await p.locator(".mo-aux").waitFor();
   // The axes may arrive before the taller monthly interpretation. Wait for
   // both and a stable plot position before freezing the test clock.
-  await p.getByRole("heading",{name:"お金のアスペクト"}).waitFor();
+  await axesReady(p);
   await p.evaluate(async()=>{
     await document.fonts.ready;
     let previous,stable=0;

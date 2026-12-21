@@ -79,8 +79,7 @@ export function saveMonthly(selection, direct) {
   if (location.hash === "#horoscope") return;
   const monthly = {date,tab,series,desired,axis,zoom,topic};
   const url = direct ? location.pathname + location.search + "#money-forecast?date=" + date : location.href;
-  const pair = direct && history.state?.annualPair;
-  history.replaceState(pair ? {monthly, annualPair:pair} : {monthly}, "", url);
+  history.replaceState({monthly}, "", url);
 }
 
 export function rememberViewedMonth() {
@@ -149,26 +148,6 @@ export function watchForecastNavigation(sync, target = window) {
   };
 }
 
-// Only display choices go into same-tab history, never birth data, results or identity.
-// Match only the two entries opened by the current mounted annual panel.
-// This marker is a display identifier, never a credential or a result cache.
-export function annualMoneyDestination(pair, year, route, state) {
-  if (!pair || pair !== state?.annualPair) return null;
-  const selected = route ? state.monthly || state.moneySelection : state.forecastSelection;
-  if (!validDay(selected?.date) || Number(selected.date.slice(0,4)) !== year) return null;
-  if (!route) return selected.view === "annual" && selected.topic === "money" ? "annual" : null;
-  if (route.date !== selected.date) return null;
-  if (state.monthly) return monthlyTabs.includes(selected.tab) ? "forward" : null;
-  return selected.view === "annual" && state.origin?.topic === "money" ? "open" : null;
-}
-
-export function startMoney(view, date, topic, annualPair) {
-  const pair = annualPair ? {annualPair} : {};
-  const origin = { view, date, topic };
-  history.replaceState({ ...history.state, ...pair, forecastSelection: origin }, "");
-  history.pushState({ ...pair, origin, moneySelection: { view, date } }, "", moneyLink(date));
-  window.dispatchEvent(new Event(pushed));
-}
 // A view switch means today on the device. Only an explicit day link uses
 // the +/-6-day guard below. Do not hydrate the daily model from the month.
 export function openDailyToday({fromMonth, direct, year}, today = localDate()) {

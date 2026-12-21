@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { annualMoneyDestination, saveMonthly, watchForecastNavigation, dailyForecastRange, openDailyToday, restoreViewedMonth, openTopic, startMoney, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
+import { saveMonthly, watchForecastNavigation, dailyForecastRange, openDailyToday, restoreViewedMonth, openTopic, forecastSelection, changeMoneyYear, moneyLink, moneyRoute, rememberMoney, moneyReturn, forgetMoney, validDay } from "../v3/money-navigation.mjs";
 import { VERSION, checkForecast, profileContract } from "../v3/money-outlook.mjs";
 import { publicPeriod, strongest, graphPath, range } from "../v3/money-period.mjs";
 const read = file => readFileSync(new URL("../v3/"+file,import.meta.url),"utf8");
@@ -248,12 +248,20 @@ test("only explicitly requested daily dates use the six-day guard", t=>{
   assert.equal(events.filter(e=>e==="v3-forecast-navigation").length,4);
 });
 
+// Only historical entries can carry an origin and moneySelection now.
+function legacyEntry(view,date,topic) {
+  const origin={view,date,topic};
+  history.replaceState({...history.state,forecastSelection:origin},"");
+  history.pushState({origin,moneySelection:{view,date}},"",moneyLink(date));
+  window.dispatchEvent(new Event("v3-forecast-navigation"));
+}
+
 test("returning from money restores the prior period and topic after changing the money view", t=>{
   const {states,events} = simulatedHistory(t,{});
   for (const view of ["monthly","annual"]) {
     for (const topic of ["work","love","general"]) {
       const date = "2027-01-23";
-      startMoney(view,date,topic);
+      legacyEntry(view,date,topic);
       assert.equal(states.length,2);
       assert.deepEqual(history.state.origin,{view,date,topic});
       history.replaceState({...history.state,moneySelection:{view:"daily",date:"2027-01-09",axis:3}});
@@ -272,7 +280,7 @@ for (const query of ["?refresh=1",""]) {
       visits.push({url:window.location.href, choice:forecastSelection() || history.state.moneySelection});
     });
     const origin={view:"monthly",date:"2027-01-23",topic:"work"};
-    startMoney(origin.view,origin.date,origin.topic);
+    legacyEntry(origin.view,origin.date,origin.topic);
     assert.equal(visits.length,1);
     const choice={view:"monthly",date:"2027-01-31",axis:2};
     history.replaceState({...history.state,moneySelection:choice},"",moneyLink(choice.date));
@@ -317,26 +325,36 @@ test("hash-only changes work, stale hashes are ignored and same-URL history stat
   stop();
 });
 
-for(const query of ["","?refresh=1"]) test("annual axes pair is local to one year and visit "+query,t=>{
-  simulatedHistory(t,{}, "/index.html"+query+"#forecast");
+test("money analysis uses only the category lists, separate from graph peaks",()=>{
+  const panel=read("paid-forecast.jsx");
+  assert.doesNotMatch(panel,/総合金運のピーク|月間の金運4軸を見る|chart-money|>お金のアスペクト<|<MoneyPeak\b/);
+  assert.match(panel,/moneyAspectItems\(forecast\)/);
+  assert.match(panel,/moneyAspectItems\(forecast, selectedMonth\)/);
+  assert.match(panel,/ピーク一覧と各日の根拠<\/summary><MoneyPeaks /);
+});
+
+for(const query of ["","?refresh=1"]) test("monthly graph selection stays local and restores after Horoscope "+query,t=>{
+  const entry="/index.html"+query+"#forecast";
+  const {states,events}=simulatedHistory(t,{},entry);
   const previous=globalThis.location;
   globalThis.location=window.location;
   t.after(()=>{if(previous===undefined)delete globalThis.location;else globalThis.location=previous;});
-  const view=(key="pair",year=2026)=>annualMoneyDestination(key,year,moneyRoute(),history.state);
-  assert.equal(view(),null);
-  startMoney("annual","2026-12-23","money","pair");
-  assert.equal(view(),"open");
-  assert.equal(view("other"),null);
-  assert.equal(view("pair",2027),null);
-  saveMonthly({date:"2026-12-17",tab:"money"},true);
-  assert.equal(view(),"forward");
-  assert.equal(annualMoneyDestination("pair",2026,{date:"2026-12-18"},history.state),null);
+  const annual={view:"annual",date:"2026-12-23",topic:"money"};
+  history.replaceState({forecastSelection:annual},"");
+  history.pushState({},"","#horoscope");
   history.back();
-  assert.equal(view(),"annual");
-  assert.equal(view("other"),null);
-  assert.equal(location.search,query);
+  assert.deepEqual(forecastSelection(),annual);
+  const choice={date:"2026-12-17",tab:"money",topic:"work",desired:17,axis:2,zoom:"standard",series:"general"};
+  const count=events.length;
+  saveMonthly(choice,false);
+  assert.deepEqual(history.state,{monthly:choice});
+  assert.equal(location.pathname+location.search+location.hash,entry);
+  assert.equal(events.length,count);
+  assert.equal(states.length,1);
   history.forward();
-  assert.equal(view(),"forward");
-  saveMonthly({date:"2027-01-17",tab:"money"},true);
-  assert.equal(view(),null);
+  assert.equal(location.hash,"#horoscope");
+  history.back();
+  assert.deepEqual(history.state,{monthly:choice});
+  assert.equal(location.search,query);
+  assert.equal(moneyRoute(),null);
 });
