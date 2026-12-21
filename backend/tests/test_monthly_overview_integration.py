@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unittest
+from dataclasses import replace
 from datetime import date, timedelta
 from itertools import combinations
 
@@ -210,12 +211,36 @@ class MonthlyOverviewIntegrationTestCase(unittest.TestCase):
         self.assertNotRegex(body, "日取り|人数")
 
     def test_early_conjunction_uses_the_same_personal_reading_in_body_and_notes(self):
-        forecast = self.forecasts[2]
-        for month, day, aspect, label, scene, link in (
-            (10, 7, "MERCURY-VENUS:0", "水星と逆行中の金星", "考え方を変えた本", "ひとりで書いて"),
-            (11, 4, "SUN-MERCURY:0", "太陽と逆行中の水星", "余白に自分で書いた疑問", "自分の歩幅"),
+        # Eight readings across five fictional charts. Use the actual monthly detail
+        # and check both the natal scene and its connection to the solar theme.
+        tokyo = BIRTH_CASES[0]
+        charts = {
+            3: BIRTH_CASES[2],
+            4: replace(tokyo, birth_date="2001-05-21", birth_time="04:32"),
+            5: replace(tokyo, birth_date="1965-01-09", birth_time="23:51"),
+            6: replace(tokyo, birth_date="1998-07-16", birth_time="09:21"),
+            8: replace(tokyo, birth_time="11:35"),
+        }
+        conjunctions = {
+            10: (7, "MERCURY-VENUS:0", "水星と逆行中の金星"),
+            11: (4, "SUN-MERCURY:0", "太陽と逆行中の水星"),
+        }
+        forecasts = {3: self.forecasts[2]}
+        for case, month, house, theme, scene, link in (
+            (3, 10, 9, "ひとりで温めた", "考え方を変えた本", "ひとりで書いて"),
+            (3, 11, 9, "自分の歩幅", "余白に自分で書いた疑問", "自分の歩幅"),
+            (4, 10, 6, "手を貸してもらう", "以前の当番表", "誰かに仕事を渡す"),
+            (4, 11, 6, "二人で決めた", "前に分けた仕事", "二人の予定"),
+            (5, 10, 1, "仲間と描く", "大切にしたい好み", "自分が受け持ちたい"),
+            (6, 10, 2, "家で温めた", "何に時間やお金を使いたいか", "家で好きなことを続ける"),
+            (8, 10, 12, "自分が出せる分", "自分だけのメモ", "気持ちよく差し出せる"),
+            (8, 11, 12, "交わした言葉", "下書き", "いつもの連絡"),
         ):
-            with self.subTest(month=month):
+            with self.subTest(case=case, month=month):
+                if case not in forecasts:
+                    forecasts[case] = yearly_forecast_service.generate_yearly_forecast(charts[case], 2026)
+                forecast = forecasts[case]
+                day, aspect, label = conjunctions[month]
                 key = f"2026-{month:02d}"
                 source = forecast["monthly_overviews"][key][day - 1]["aspect_clusters"]
                 cluster = next(row for row in source if row["Aspect_Signature"] == aspect)
@@ -224,10 +249,11 @@ class MonthlyOverviewIntegrationTestCase(unittest.TestCase):
                 )["monthly_reading"]
                 early = article["sections"][0]
                 note = next(row["body"] for row in article["notes"] if row["title"] == "上旬")
-                self.assertEqual(cluster["Anchor_Natal_House"], "9")
+                self.assertEqual(cluster["Anchor_Natal_House"], str(house))
                 self.assertEqual(cluster["Peak_At"][:10], f"{key}-{day:02d}")
+                self.assertIn(theme, article["title"])
                 self.assertTrue(early["body"].startswith(f"{day}日頃、"))
-                for text in (f"{day}日頃", label, "合（0度）", "第9ハウス", cluster["Title"]):
+                for text in (f"{day}日頃", label, "合（0度）", f"第{house}ハウス", cluster["Title"]):
                     self.assertIn(text, note)
                 for text in (scene, link):
                     self.assertIn(text, early["body"])
