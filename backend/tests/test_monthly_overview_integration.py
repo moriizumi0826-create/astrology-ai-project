@@ -144,7 +144,11 @@ class MonthlyOverviewIntegrationTestCase(unittest.TestCase):
                 text = "".join(article["intro"] + [s["body"] for s in sections])
                 self.assertTrue(600 <= len(text) <= 900, (index, month, len(text)))
                 self.assertNotRegex(text, TOKEN_PATTERN)
-                for sentence in re.split("[。？]", text):
+                for sentence in re.split(r"(?<=[。！？])", text):
+                    sentence = re.sub(
+                        r"^(?:[0-9一二三四五六七八九十]+月、|[0-9]+日(?:から[0-9]+日)?頃(?:には|からは|は)?、)",
+                        "", sentence,
+                    )
                     if len(sentence) > 16:
                         self.assertNotIn(sentence, sentences, (index, month, sentence))
                         sentences.add(sentence)
@@ -164,6 +168,46 @@ class MonthlyOverviewIntegrationTestCase(unittest.TestCase):
                          "26日の水星と出生図の木星は合から1.99°"):
             self.assertIn(fragment, approved["notes"][-1]["body"])
         self.assertIn("逆行中の金星", str(articles[0, 10]["notes"]))
+
+    def test_monthly_scenes_follow_the_solar_subject_across_repeated_natal_houses(self):
+        # Exercise the copy matrix independently of the three integration charts.
+        # Same natal setting, different foreground, no recycled complete sentence.
+        reading = yearly_forecast_service.monthly_reading
+        for natal in range(1, 13):
+            seen = set()
+            for solar in range(1, 13):
+                scene = reading._scene(solar, natal)
+                self.assertTrue(scene)
+                for line in re.split(r"(?<=[。！？])", scene):
+                    if len(line) > 18:
+                        self.assertNotIn(line, seen, (solar, natal))
+                        seen.add(line)
+
+    def test_monthly_middle_keeps_the_subject_when_the_transit_changes_house(self):
+        reading = yearly_forecast_service.monthly_reading
+
+        def turn(solar, crossings):
+            events = {(day, planet): {"house": {
+                "Natal_House_From": str(target - 1), "Natal_House_To": str(target),
+            }} for day, planet, target in crossings}
+            return reading._middle(solar, 3, events, [], "2030-04", lambda _: False)
+
+        # The house of home/base should explain how work can be resumed.
+        title, body, _ = turn(6, [(13, "MARS", 4)])
+        self.assertIn("作業を再開", body)
+        self.assertIn("目印", title)
+        self.assertNotRegex(body, "窓辺|椅子|腰かけ")
+        _, handoff, notes = turn(6, [(11, "SUN", 4), (18, "MERCURY", 4)])
+        self.assertIn("引き継ぎ", handoff)
+        for day in ("11日", "18日"):
+            self.assertIn(day, handoff)
+            self.assertIn(day, notes)
+        self.assertNotIn("18日", turn(6, [(11, "SUN", 4)])[1])
+        self.assertIn("家族", turn(4, [(13, "MARS", 4)])[1])
+        # Opening the discussion to others must keep the confidence intact.
+        _, body, _ = turn(8, [(16, "SUN", 11)])
+        self.assertIn("本人の事情を話さなくても", body)
+        self.assertNotRegex(body, "日取り|人数")
 
     def test_monthly_article_only_for_supported_month_with_houses(self):
         forecast = self.forecasts[0]

@@ -2,12 +2,9 @@
 
 from datetime import date
 
-from .monthly_reading_copy import (
-    ARCS, COMBINATIONS, EARLY, PERSONAL_TURNS, PRIVATE_SETTING, REVISIT,
-    SEASONS, SETTINGS, SHARED_SETTING, TURNS, VALUES,
-)
+from .monthly_reading_copy import ARCS, CONTACT_READINGS, EARLY_SCENES, HOUSE_NAMES, SCENES, TURNS
 
-HOUSE_IDS = frozenset(map(str, SETTINGS))
+HOUSE_IDS = frozenset(map(str, HOUSE_NAMES))
 SIGNS = dict(zip(
     "ARIES TAURUS GEMINI CANCER LEO VIRGO LIBRA SCORPIO SAGITTARIUS CAPRICORN AQUARIUS PISCES".split(),
     "牡羊座 牡牛座 双子座 蟹座 獅子座 乙女座 天秤座 蠍座 射手座 山羊座 水瓶座 魚座".split(),
@@ -17,24 +14,24 @@ NAMES = dict(zip(
     "太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星 MC ASC".split(),
 ))
 
-# Read a conjunction on a sampled day, never claim a station or exact time.
-CONTACTS = {
-    ("MERCURY", "JUPITER"): "話が弾みやすく、軽い提案がいつの間にか大きな約束に変わることも。どこまでなら引き受けられるかが大切です。",
-    ("MERCURY", "MC"): "人前で自分の考えを伝えるなら、いちばん聞いてほしい人の顔を思い浮かべると、最初の一言が決まりそうです。",
-    ("SUN", "MC"): "人から任される役と自分がやりたいことがどこで重なるか、自分の名前で引き受ける場面を想像すると分かりそうです。",
-    ("MERCURY", "MERCURY"): "書きかけだった返事を読み直すと、今ならもっと自分らしい表現が浮かぶかもしれません。",
-    ("MERCURY", "SUN"): "自分が考えていることを率直に話す機会もありそうです。短い言葉のほうが、いちばん伝えたいことが届くときです。",
-    ("MERCURY", "VENUS"): "好きなところを言葉にするのにもいい頃です。何がうれしかったかを伝えると、次の会話の糸口になりそうです。",
-    ("MERCURY", "SATURN"): "約束の中でも、いつまでに返事が必要かを確かめておくと、落ち着いて考える時間が取れそうです。",
-    ("MERCURY", "PLUTO"): "話の途中で引っかかった一言に、まだ聞けていなかった大事な問いが隠れていそうです。",
-    ("VENUS", "MERCURY"): "ちょっとしたお礼を言葉にする機会もありそうです。何がうれしかったかを具体的に伝えると、次の話が弾みます。",
-    ("VENUS", "VENUS"): "以前から変わらず好きなものに再び心が動いたら、今の自分にも似合う取り入れ方が見つかりそうです。",
-    ("VENUS", "PLUTO"): "簡単には譲れない好みにも気づきそうです。自分で選べる余地がどれだけ残っているかが、納得の分かれ目です。",
-    ("SUN", "SUN"): "この一年で変わったことを振り返ると、次に自分の意思で選びたいことがはっきりしそうです。",
-    ("SUN", "PLUTO"): "ずっと気にかけてきたことが、もう一度大事な問いとして浮かびそうです。自分で決めたいところはどこでしょう。",
-    ("SUN", "MARS"): "手を動かしてみたくなる頃でもあります。最初に勢いよく進める部分を決めておくと、迷いが減ります。",
-    ("MARS", "SATURN"): "勢いのまま進めるには時間が足りないと感じたら、今週中に手をつける範囲が見直しどころです。",
-}
+# Supported transit/natal pairs, in editorial priority order.
+CONTACTS = (
+    ("MERCURY", "JUPITER"),
+    ("MERCURY", "MC"),
+    ("SUN", "MC"),
+    ("MERCURY", "MERCURY"),
+    ("MERCURY", "SUN"),
+    ("MERCURY", "VENUS"),
+    ("MERCURY", "SATURN"),
+    ("MERCURY", "PLUTO"),
+    ("VENUS", "MERCURY"),
+    ("VENUS", "VENUS"),
+    ("VENUS", "PLUTO"),
+    ("SUN", "SUN"),
+    ("SUN", "PLUTO"),
+    ("SUN", "MARS"),
+    ("MARS", "SATURN"),
+)
 
 
 def _day(value, month):
@@ -73,12 +70,12 @@ def _event_note(key, event, backwards):
         solar = _house(sign.get("Solar_House_To"))
         place = SIGNS[sign["Transit_Sign_To"]]
         if solar:
-            place += f"（太陽星座から見た第{solar}ハウス・{SETTINGS[solar][0]}）"
+            place += f"（太陽星座から見た第{solar}ハウス・{HOUSE_NAMES[solar]}）"
         parts.append(place)
     if "house" in event:
         house = event["house"]
         target = int(house["Natal_House_To"])
-        parts.append(f"出生図の第{house['Natal_House_From']}から第{target}ハウス（{SETTINGS[target][0]}）")
+        parts.append(f"出生図の第{house['Natal_House_From']}から第{target}ハウス（{HOUSE_NAMES[target]}）")
     if "sign" in event and "house" not in event:
         natal = _house(event["sign"].get("Natal_House_At_Event"))
         if natal:
@@ -88,59 +85,88 @@ def _event_note(key, event, backwards):
 
 
 def _combination(rows, month, first, last, retrograde):
+    # Use the selected cluster's anchor, not the houses of all participants.
+    clusters = {}
     for row in rows:
         for item in row.get("aspect_clusters") or []:
-            day = _day(item.get("Peak_At"), month)
+            peak = str(item.get("Peak_At"))[:10]
+            day = _day(peak, month)
             planets = (item.get("Participating_Planets") or "").split("|")
-            pair = COMBINATIONS.get(frozenset(planets))
-            if (day and first <= day <= last and pair and item.get("Active_Flag") == "1"
-                    and (item.get("Valid_From") or "")[:10] <= str(item.get("Peak_At"))[:10] <= (item.get("Valid_To") or "")[:10]
-                    and item.get("Title") and _house(item.get("Anchor_Natal_House"))):
-                names = "・".join(("逆行中の" if retrograde((day, p)) else "") + NAMES[p] for p in planets)
-                house = int(item["Anchor_Natal_House"])
-                note = f"{day}日頃、{names}の配置を出生図の第{house}ハウス（{SETTINGS[house][0]}）に重ねました。"
-                if item.get("Aspect_Signature") != "VENUS-PLUTO:90":
-                    note += f"「{item['Title']}」がこの時期の着眼点です。"
-                if item.get("Aspect_Signature") == "VENUS-PLUTO:90":
-                    area = int(rows[0]["editorial"]["Solar_House"])
-                    group = {2: "resources", 9: "study", 12: "private"}.get(area)
-                    pair = VALUES.get(group, pair)
-                    note += "金星と冥王星の90度から、譲れない価値観が浮かぶ場面として読みました。"
-                return day, pair, note
-    return None
+            anchor = item.get("Anchor_Planet")
+            house = _house(item.get("Anchor_Natal_House"))
+            if (day and first <= day <= last and item.get("Active_Flag") == "1"
+                    and (item.get("Valid_From") or "")[:10] <= peak <= (item.get("Valid_To") or "")[:10]
+                    and anchor in planets and all(p in NAMES for p in planets) and house):
+                clusters.setdefault((day, anchor), (house, planets, item.get("Aspect_Signature")))
+    if not clusters:
+        return None
+    day, anchor = min(clusters)
+    house, planets, angles = clusters[day, anchor]
+    names = "・".join(("逆行中の" if retrograde((day, p)) else "") + NAMES[p] for p in planets)
+    note = (f"{day}日頃の{names}の配置。{NAMES[anchor]}が通る出生図の第{house}ハウス"
+            f"（{HOUSE_NAMES[house]}）を手がかりにしました。")
+    if angles == "VENUS-PLUTO:90":
+        note += "金星と冥王星の90度は、譲れないものを見直す機会として読みました。"
+    return day, house, note
 
 
-def _middle(events, rows, month, retrograde):
+def _scene(solar, natal):
+    # The solar foreground determines the subject, the natal house its setting.
+    # Keep the home/learning distinction when creativity and study overlap.
+    if solar == 4 and natal == 9:
+        return ("あなたには、外で見かけた工夫を借りる楽しみもあります。旅先で出合った場所や、"
+                "違う分野の人の仕事ぶりを思い出すと、今の自分にも試せる方法が見つかりそうです。")
+    if solar == 4 and natal == 1:
+        return ("家に帰ってようやく、職場や人前での役割から離れられることがあります。"
+                "誰のためでもなく、自分が使いやすいように道具を並べられる場所があれば、"
+                "今日は何をして遊ぼうかと考えるところから、あなたの時間が始まります。")
+    return SCENES[solar][(natal - 1) % 4]
+
+
+def _middle(solar, natal, events, rows, month, retrograde):
     keys = [key for key in events if 11 <= key[0] <= 20 and "house" in events[key]]
-    if not keys:
+    if keys:
+        key = keys[0]
+        day, planet = key
+        target = int(events[key]["house"]["Natal_House_To"])
+        note = _event_note(key, events[key], retrograde(key))
+        later = next((k for k in keys if k[0] > day and k[1] == "VENUS"
+                      and events[k]["house"]["Natal_House_To"] == "8"), None)
+        if (planet == "MERCURY" and target == 9 and later and solar in {4, 7, 8, 11}
+                and retrograde(key) is False and retrograde(later) is False):
+            body = (f"{day}日頃、身近な人だけで考えていたことに、外から知恵を借りやすい時期です。"
+                    f"{later[0]}日頃からは、いい案が見つかったときほど、費用や手間をどう分けるかが気になるところ。"
+                    "相談に乗ってくれた人が、どこまで一緒にやりたいかも大切です。")
+            return "知恵を借りる人と、手間を分ける人", body, note + _event_note(later, events[later], False)
+        if solar == 6 and target == 4 and planet == "SUN":
+            # Shared base of operations. Mercury can subsequently document it.
+            handoff = next((k for k in keys if k[0] > day and k[1] == "MERCURY"
+                            and events[k]["house"]["Natal_House_To"] == "4"), None)
+            if handoff and retrograde(handoff) is False:
+                body = (f"{day}日頃、二人で同じ仕事をするなら、どちらも迷わず戻れる場所が大事になりそうです。"
+                        "たとえば途中まで進めた資料を、誰が開いても続きから始められるようにしておく。"
+                        f"{handoff[0]}日頃には、そこに「次はこの欄から」と短いメモを添えるだけで、引き継ぎがぐっと楽になりそうです。")
+                return "次の人が迷わない置き場所", body, note + _event_note(handoff, events[handoff], False)
+    else:
         cluster = _combination(rows, month, 11, 20, retrograde)
         if cluster:
-            day, (title, body), note = cluster
-            return title, f"{day}日頃、{body}", note
-        # Use only an actual placement, without inventing a turning point.
-        house = int(rows[0]["editorial"]["Natal_House"])
-        title, body = TURNS[house]
-        return title, body, "中旬は月の基調となる出生図の太陽通過域から読みました。"
-
-    key = keys[0]
-    day, planet = key
-    target = int(events[key]["house"]["Natal_House_To"])
-    title, body = PERSONAL_TURNS.get((planet, target), TURNS[target])
-    note = _event_note(key, events[key], retrograde(key))
-    if retrograde(key):
-        body = "以前のやりとりにもう一度目を向けたい頃です。" + body
-    later = next((k for k in keys if k[0] > day and k[1] == "VENUS"
-                  and events[k]["house"]["Natal_House_To"] == "8"), None)
-    if planet == "MERCURY" and target == 9 and later and retrograde(key) is False and retrograde(later) is False:
-        title = "知恵を借りる人と、手間を分ける人"
-        body = (f"身近な人だけで考えていたことに、外から知恵を借りやすい時期です。{later[0]}日頃からは、"
-                "いい案が見つかったときほど、費用や手間をどう分けるかが気になるところ。相談に乗ってくれた人が、"
-                "どこまで一緒にやりたいかも大切です。")
-        note += _event_note(later, events[later], False)
-    return title, f"{day}日頃、{body}", note
+            day, target, note = cluster
+        else:
+            day, target = None, natal
+            note = "中旬は月の基調となる出生図の太陽通過域から読みました。"
+    if solar == 11 and target == 2:
+        title = "小さく試すなら何が要るか"
+        body = ("みんなの希望を全部かなえようとすると、最初の試作だけでもずいぶん時間がかかります。"
+                "手元にあるものだけで、次の集まりまでにどこまで見せられるでしょう。"
+                "一度試すために借りたいものと、続けて使うなら必要になるものを、分けて考えられそうです。")
+        return title, (f"{day}日頃、" if day else "") + body, note
+    turn = TURNS[solar]
+    # Use the same four contexts as the opening, this time for the destination.
+    title, body = turn.outward if target in {1, 5, 9, 3, 7, 11} else turn.inward
+    return title, (f"{day}日頃、" if day else "") + body, note
 
 
-def _contacts(days, month, start, events):
+def _contacts(solar, days, month, start, events):
     # Prefer conjunctions at the ingress over nearby samples. For the MC
     # also keep the closest Mercury contact between two ingress dates.
     matches = {}
@@ -159,9 +185,11 @@ def _contacts(days, month, start, events):
             rank = (not ingress, orb, day)
             if pair not in matches or rank < matches[pair]:
                 matches[pair] = rank
-    if not matches:
+    readings = CONTACT_READINGS[solar]
+    applicable = [pair for pair in matches if pair[1] in readings]
+    if not applicable:
         return "", ""
-    selected = min(matches, key=lambda p: (matches[p][0], list(CONTACTS).index(p), matches[p][1]))
+    selected = min(applicable, key=lambda p: (matches[p][0], CONTACTS.index(p), matches[p][1]))
     pairs = [selected]
     if selected == ("MERCURY", "JUPITER"):
         pairs.extend(p for p in (("SUN", "MC"), ("MERCURY", "MC"))
@@ -172,12 +200,12 @@ def _contacts(days, month, start, events):
         details.append(f"{day}日の{NAMES[pair[0]]}と出生図の{NAMES[pair[1]]}は合から{orb:.2f}°。")
     day = matches[selected][2]
     prefix = f"{day}日頃、" if day != start else ""
-    reading = CONTACTS[selected]
+    reading = readings[selected[1]]
     if len(pairs) > 1:
         reading = "自分の企画を言葉にして人を誘いやすくなりそうです。話が弾むと、試しに見せるつもりが完成の約束に変わることも。"
-    if len(pairs) > 1:
         details.append("MCは社会的な役割、水星と木星の重なりは、提案が膨らみやすいことと結びつけました。")
     return prefix + reading, "".join(details) + "角度差は各日の計算時点の値です。"
+
 
 def compose(month, overviews, days, calendar_state):
     """Optional month detail. Do not change the per-day overview or the forecast cache."""
@@ -204,31 +232,28 @@ def compose(month, overviews, days, calendar_state):
             # A cached month can outlive its calendar. Do not assert direction.
             return None
 
-    notes = [("今月の主題", f"月初の太陽は{sign}。太陽星座から見た第{solar}ハウス（{SETTINGS[solar][0]}）と、"
-              f"この星座を太陽が通る間に最も長く滞在する出生図の第{natal}ハウス（{SETTINGS[natal][0]}）を重ねました。"
+    notes = [("今月の主題", f"月初の太陽は{sign}。太陽星座から見た第{solar}ハウス（{HOUSE_NAMES[solar]}）と、"
+              f"この星座を太陽が通る間に最も長く滞在する出生図の第{natal}ハウス（{HOUSE_NAMES[natal]}）を重ねました。"
               f"着眼点は「{editorial['Title']}」です。")]
+    # Angle, succedent, and cadent settings put the focus on decisions,
+    # what one keeps, and learning/revising respectively.
+    early_title, early_body = (
+        EARLY_SCENES[solar].angular,
+        EARLY_SCENES[solar].succedent,
+        (arc.early_title, arc.early),
+    )[(natal - 1) % 3]
     early = [key for key in events if key[0] <= 10 and key[1] in ("MERCURY", "VENUS")]
-    lead = tail = ""
+    lead = ""
     if early:
         first = early[0]
         second = next((k for k in early if k[1] != first[1] and k[0] - first[0] <= 3), None)
         keys = [first, second] if second else [first]
-        place = _house(next(iter(events[first].values())).get("Natal_House_At_Event"))
-        if place and place != natal:
-            if retrograde(first) and place in REVISIT:
-                tail = REVISIT[place]
-            elif place == 8 and first[1] == "VENUS" and solar == 11:
-                tail = "打ち明けてくれた話をほかの人にも伝えてよいかは、本人と相談できると安心です。"
-            elif place == 8 and first[1] == "VENUS":
-                tail = "手を貸したい相手にも、任せてもらえるといちばんうれしい部分があるかもしれません。"
-            elif place != 7 or solar != 4:
-                tail = EARLY[place]
         span = f"{first[0]}日"
         if second and second[0] > first[0]:
             span += f"から{second[0]}日"
         lead = span + "頃、"
         if any(retrograde(k) for k in keys):
-            lead += "前に交わした話をもう一度たどってみたいときです。"
+            lead = span + "頃、以前のやりとりに立ち返ると、当時は気に留めなかったことにも目が向きそうです。"
         notes.append(("上旬", "".join(_event_note(k, events[k], retrograde(k)) for k in keys)))
     else:
         cluster = _combination(rows, month, 1, 10, retrograde)
@@ -237,38 +262,19 @@ def compose(month, overviews, days, calendar_state):
             lead = f"{day}日頃、"
             notes.append(("上旬", note))
 
-    title, middle, mid_note = _middle(events, rows, month, retrograde)
+    title, middle, mid_note = _middle(solar, natal, events, rows, month, retrograde)
     notes.append(("中旬", mid_note))
     late_keys = [sun] + [k for k in events if k[1] == "MERCURY" and k[0] >= sun[0] and "sign" in events[k]][:1]
     late_note = "".join(_event_note(k, events[k], retrograde(k)) for k in late_keys)
-    contact, basis = _contacts(days, month, sun[0], events)
-    if not contact:
-        crossing = next((k for k in events if k[1] == "SUN" and k[0] >= sun[0] and "house" in events[k]), None)
-        if crossing:
-            place = int(events[crossing]["house"]["Natal_House_To"])
-            contact = TURNS[place][1] if TURNS[place][1] not in middle else EARLY[place]
-            if contact == tail:
-                tail = ""
-            if crossing != sun:
-                contact = f"{crossing[0]}日頃、" + contact
-                late_note += _event_note(crossing, events[crossing], False)
+    contact, basis = _contacts(solar, days, month, sun[0], events)
     notes.append(("下旬", late_note))
     if basis:
         notes.append(("出生図との重なり", basis))
-    season = SEASONS.get(str(editorial["Edition_ID"]).split("_")[-1], "")
-    setting = SETTINGS[natal][1]
-    if solar == natal:
-        setting = SHARED_SETTING.get(natal, setting)
-    elif solar == 12:
-        setting = PRIVATE_SETTING.get(natal, setting)
-    # Foreign perspectives are already the point of the ninth-house paragraph.
-    if natal == 9 and sign == "射手座":
-        season = ""
     return {
         "title": arc.title,
-        "intro": [f"{int(month[-2:])}月、{arc.opening}", setting + season],
+        "intro": [f"{int(month[-2:])}月、{arc.opening}", _scene(solar, natal)],
         "sections": [
-            {"label": "上旬", "title": arc.early_title, "body": lead + arc.early + tail},
+            {"label": "上旬", "title": early_title, "body": lead + early_body},
             {"label": "中旬", "title": title, "body": middle},
             {"label": "下旬", "title": arc.late_title, "body": f"{sun[0]}日頃、{arc.late}" + contact},
             {"label": "今月の指針", "title": arc.guide_title, "body": arc.guide},
