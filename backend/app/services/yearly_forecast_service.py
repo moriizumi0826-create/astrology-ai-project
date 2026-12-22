@@ -548,11 +548,13 @@ def _orb_status_for_day(
     timezone_offset: float,
     natal_longitude: float,
     exact_angle: int,
+    calendar_state=None,
 ) -> str:
-    current_longitude, _, _ = _calendar_transit_state(day, transit_planet)
+    calendar_state = calendar_state or _calendar_transit_state
+    current_longitude, _, _ = calendar_state(day, transit_planet)
     next_day = day + timedelta(days=1)
     if next_day.year == day.year:
-        future_longitude, _, _ = _calendar_transit_state(next_day, transit_planet)
+        future_longitude, _, _ = calendar_state(next_day, transit_planet)
     else:
         future_longitude, _ = _calc_transit_state(transit_planet, _sample_local_datetime(next_day), timezone_offset)
     current_deviation = abs(get_angle_diff(current_longitude, natal_longitude) - exact_angle)
@@ -743,7 +745,30 @@ def _event_from_interpretation(
     is_retrograde: bool,
     transit_longitude: float,
     angle_diff: float,
+    templates=None,
 ) -> dict[str, Any]:
+    # Same selector as _cached_aspect_interpretation, scoped to one chart.
+    key = (transit_planet, natal_point["planet"], exact_angle, natal_point["house"], is_retrograde, orb_status)
+    if templates is not None and key in templates:
+        template = templates[key]
+    else:
+        template = _aspect_template(interpretation, transit_planet, natal_point, exact_angle)
+        if templates is not None:
+            templates[key] = template
+    if not template:
+        return {}
+    return {
+        **template,
+        "orb": orb,
+        "orb_status": orb_status,
+        "is_retrograde": bool(is_retrograde),
+        "transit_longitude": round(transit_longitude, 2),
+        "natal_longitude": round(natal_point["longitude"], 2),
+        "angle_diff": round(angle_diff, 2),
+    }
+
+
+def _aspect_template(interpretation, transit_planet, natal_point, exact_angle):
     yearly_row = _aspect_yearly_rows().get(str(interpretation.get("Aspect_Logic_ID") or "").strip(), {})
     if reading_service._safe_number(yearly_row, "Graph_Visibility", 1) == 0:
         return {}
@@ -799,17 +824,19 @@ def _event_from_interpretation(
         "n_planet": natal_point["planet"],
         "natal_house": natal_point["house"],
         "aspect_angle": exact_angle,
-        "orb": orb,
-        "orb_status": orb_status,
-        "is_retrograde": bool(is_retrograde),
-        "transit_longitude": round(transit_longitude, 2),
-        "natal_longitude": round(natal_point["longitude"], 2),
-        "angle_diff": round(angle_diff, 2),
         "source": {
             "csv": reading_service._safe_text(interpretation, "_csv_file"),
             "row": reading_service._safe_number(interpretation, "_csv_row"),
         },
     }
+
+
+class _ForecastPass:
+    """Scratch space discarded after building one period, never shared by members."""
+    def __init__(self):
+        self.calendar_state = lru_cache(maxsize=64)(_calendar_transit_state)
+        self.templates = {}
+        self.candidates = {}
 
 
 def _build_day_forecast(
@@ -819,7 +846,10 @@ def _build_day_forecast(
     house_cusps: list[float],
     natal_sun_sign: str,
     exclude_money: bool = False,
+    *,
+    scratch: _ForecastPass | None = None,
 ) -> dict[str, Any]:
+    scratch = scratch or _ForecastPass()
     events: list[dict[str, Any]] = []
     peak_events: list[dict[str, Any]] = []
     transit_states: dict[str, tuple[float, bool]] = {}
@@ -828,13 +858,13 @@ def _build_day_forecast(
     mars_aspects: list[dict[str, Any]] = []
 
     for transit_planet in FORECAST_PLANETS:
-        transit_longitude, is_retrograde, calendar_row = _calendar_transit_state(day, transit_planet)
+        transit_longitude, is_retrograde, calendar_row = scratch.calendar_state(day, transit_planet)
         solar_house = _solar_house(calendar_row["Sign_ID"], natal_sun_sign)
         natal_house = get_house(transit_longitude, house_cusps) if len(house_cusps) == 12 else "ANY"
         transit_states[transit_planet] = (transit_longitude, is_retrograde)
 
         try:
-            previous_longitude, _, previous_calendar_row = _calendar_transit_state(
+            previous_longitude, _, previous_calendar_row = scratch.calendar_state(
                 day - timedelta(days=1),
                 transit_planet,
             )
@@ -902,6 +932,7 @@ def _build_day_forecast(
                 birth_input.timezone_offset,
                 natal_point["longitude"],
                 exact_angle,
+                scratch.calendar_state,
             )
             saturn_export_item = None
             local_export_item = None
@@ -951,6 +982,7 @@ def _build_day_forecast(
                 is_retrograde,
                 transit_longitude,
                 angle_diff,
+                scratch.templates,
             )
             if event:
                 yearly_row = _aspect_yearly_rows().get(
@@ -1017,7 +1049,9 @@ def _build_day_forecast(
                 orb=orb,
             ))
 
-    monthly_peak = monthly_peak_service.aggregate_daily_peak_categories(peak_events, exclude_money=exclude_money)
+    monthly_peak = monthly_peak_service.aggregate_daily_peak_categories(
+        peak_events, exclude_money=exclude_money, candidate_cache=scratch.candidates,
+    )
     scores = monthly_peak_service.calculate_daily_graph_scores(monthly_peak)
     if exclude_money:
         scores.update(money=None, total=None)
@@ -1912,8 +1946,9 @@ def _generate_yearly_forecast_uncached(
     annual_sun_aspects: list[dict[str, Any]] = []
     annual_mars_aspects: list[dict[str, Any]] = []
     current = start
+    scratch = _ForecastPass()
     while current <= end:
-        day_forecast = _build_day_forecast(current, birth_input, natal_points, house_cusps, natal_sun_sign, exclude_money)
+        day_forecast = _build_day_forecast(current, birth_input, natal_points, house_cusps, natal_sun_sign, exclude_money, scratch=scratch)
         annual_jupiter_aspects.extend(day_forecast.get("jupiter_aspects", []))
         annual_saturn_aspects.extend(day_forecast.get("saturn_aspects", []))
         annual_sun_aspects.extend(day_forecast.get("sun_aspects", []))
@@ -2142,9 +2177,10 @@ def generate_month_forecast(birth_input: BirthInput, year: int, month: int, *, m
         points, cusps, sign = _build_natal_points(birth_input)
         common = dict(year=year, birth_input=birth_input, house_cusps=cusps, natal_sun_sign=sign)
         include_events = money_allowed and monthly_peak_service.has_monthly_peak_rules("money")
+        scratch = _ForecastPass()
         rows = [
             _build_day_forecast(date(year, month, day), birth_input, points, cusps, sign,
-                                exclude_money=not include_events)
+                                exclude_money=not include_events, scratch=scratch)
             for day in range(1, monthrange(year, month)[1] + 1)
         ]
         periods = monthly_peak_service.build_monthly_peak_periods(

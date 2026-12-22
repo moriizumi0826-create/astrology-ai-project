@@ -65,7 +65,7 @@ for (const legacy of [false,true]) test("annual first avoids unrelated readings 
   let release;
   const gate=new Promise(resolve=>{release=resolve;});
   t.after(release);
-  await p.route("**/api/v3/paid-reading",async route=>{
+  await p.route("**/api/v3/paid-reading?defer_widgets=true",async route=>{
     await gate;
     await route.continue();
   });
@@ -89,6 +89,8 @@ for (const legacy of [false,true]) test("annual first avoids unrelated readings 
   await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
   assert.equal(await first.innerText(),label);
   assert.equal(calls.slice(start).filter(c=>c.endsWith("/paid-reading")).length,1);
+  assert.equal(calls.slice(start).filter(c=>c.endsWith("/readings/deferred")).length,1);
+  assert.equal(calls.slice(start).filter(c=>c.endsWith("/readings")).length,0);
   assert.equal(calls.slice(start).filter(c=>c.endsWith("/yearly-forecast")).length,1);
   assert.deepEqual(failures,[]);
 });

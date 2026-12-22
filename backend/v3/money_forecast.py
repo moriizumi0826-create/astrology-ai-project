@@ -153,6 +153,13 @@ def birth_chart(birth):
     return prepare_chart([longitude(jd, n) for n in range(10)], asc)
 
 
+# Only these aspect angles can lie within 2 degrees of a value in [i, i+1).
+# Keep the exact rational comparison for the boundary and the actual weight.
+_ANGLE_CANDIDATES = tuple(
+    tuple(a for a in ANGLES if i - 2 < a < i + 3) for i in range(181)
+)
+
+
 def components(chart, positions, table):
     # Each source maps to its four contributions before the final axis clip.
     aspects = [[] for _ in range(10)]
@@ -164,8 +171,9 @@ def components(chart, positions, table):
         if stay and any(h in group for group in HOUSES):
             contributions[(1, t, h, 0)] = tuple(stay if h in group else 0 for group in HOUSES)
         for n, y in enumerate(chart.natal):
-            diff = min(abs(x - y), 360 - abs(x - y))
-            for a in ANGLES:
+            delta = abs(x - y)
+            diff = min(delta, 360 - delta)
+            for a in _ANGLE_CANDIDATES[int(diff)]:
                 e = abs(diff - a)
                 if e >= 2:
                     continue

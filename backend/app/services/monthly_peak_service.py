@@ -367,6 +367,7 @@ def aggregate_daily_peak_categories(
     rules: Iterable[dict[str, Any]] | None = None,
     scoring_rules: Iterable[dict[str, Any]] | None = None,
     exclude_money: bool = False,
+    candidate_cache: dict | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Match normalized events and independently sum activation and caution."""
     categories = CATEGORY_KEYS[:3] if exclude_money else CATEGORY_KEYS
@@ -396,7 +397,19 @@ def aggregate_daily_peak_categories(
 
     for index, event in enumerate(events):
         event_id = str(event.get("id") or index)
-        for rule in _candidate_monthly_peak_rules(event, peak_rule_index):
+        if candidate_cache is None or rules is not None or scoring_rules is not None:
+            candidates = _candidate_monthly_peak_rules(event, peak_rule_index)
+        else:
+            # The forecast builder supplies immutable scalar / tuple fields.
+            # Reuse only the mask lookup. Orb, weight and deduplication vary daily.
+            if candidate_cache.get("index") is not peak_rule_index:
+                candidate_cache.clear()
+                candidate_cache["index"] = peak_rule_index
+            key = tuple(event.get(col) for _, col in RULE_MATCH_COLUMNS)
+            if key not in candidate_cache:
+                candidate_cache[key] = _candidate_monthly_peak_rules(event, peak_rule_index)
+            candidates = candidate_cache[key]
+        for rule in candidates:
             category, scoring_rule = rule_runtime_by_id[id(rule)]
             # The candidate index has already checked every non-orb match column.
             if category not in result or not _monthly_peak_rule_orb_matches(rule, event):

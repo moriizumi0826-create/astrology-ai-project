@@ -5,6 +5,7 @@ import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, time as dt_time, timedelta
+from functools import partial
 from math import ceil, floor, isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1967,7 +1968,7 @@ def _build_countdown_master_lookup(countdown_df: pd.DataFrame) -> dict[str, dict
     return {
         trigger_id: selected
         for trigger_id, candidates in candidates_by_trigger.items()
-        if (selected := _pick_highest_priority(pd.DataFrame(candidates))) is not None
+        if (selected := _best_aspect_row(candidates)) is not None
     }
 
 
@@ -3886,41 +3887,19 @@ def _celestial_domain(category: Any) -> str:
     return "や".join(dict.fromkeys(values))
 
 
-def _celestial_event_meaning(
-    event_type: str,
-    *,
-    planet: Any = None,
-    sign: Any = None,
-    house: Any = None,
-    natal_planet: Any = None,
-    aspect_angle: Any = None,
-    category: Any = None,
-    is_retrograde: bool = False,
-) -> str:
-    interpretation_df = MASTER_DATAFRAMES.get("celestial_event_interpretation", pd.DataFrame())
-    if interpretation_df.empty:
-        return ""
-
-    normalized_event_type = str(event_type or "").strip().lower()
-    normalized_planet = _normalize_planet(planet)
-    normalized_natal_planet = _normalize_planet(natal_planet)
-    normalized_sign = str(sign or "").strip()
-    normalized_house = _normalize_int(house)
-    normalized_angle = _normalize_int(aspect_angle)
-    normalized_category = {
-        value.strip().upper()
-        for value in str(category or "").split(",")
-        if value.strip()
-    }
-    candidates: list[tuple[int, int, int, dict[str, Any]]] = []
+def _celestial_meaning_index():
+    """Normalize the calendar CSV once for all events in one request."""
+    interpretation_df = MASTER_DATAFRAMES.get("celestial_event_interpretation")
+    if interpretation_df is None or interpretation_df.empty:
+        return {}
+    index = {}
     for row_index, raw_row in enumerate(interpretation_df.to_dict("records")):
         row = {str(key): value for key, value in raw_row.items()}
         def cell_text(key: str) -> str:
             value = row.get(key)
             return "" if value is None or pd.isna(value) else str(value).strip()
 
-        if cell_text("Event_Type").lower() != normalized_event_type:
-            continue
+        event_type = cell_text("Event_Type").lower()
         if (cell_text("Active_Flag") or "1").upper() not in {"1", "TRUE", "Y", "YES"}:
             continue
 
@@ -3934,6 +3913,44 @@ def _celestial_event_meaning(
             for value in cell_text("Category").split(",")
             if value.strip()
         }
+        specificity = sum(bool(value) for value in (match_planet, match_natal_planet, match_sign, match_house is not None, match_angle is not None, match_categories))
+        priority = _normalize_int(row.get("Priority")) or 0
+        rank = (specificity, priority, -row_index)
+        index.setdefault(event_type, []).append((
+            match_planet, match_natal_planet, match_sign, match_house,
+            match_angle, match_categories, rank, row,
+        ))
+    return index
+
+
+def _celestial_event_meaning(
+    event_type: str,
+    *,
+    planet: Any = None,
+    sign: Any = None,
+    house: Any = None,
+    natal_planet: Any = None,
+    aspect_angle: Any = None,
+    category: Any = None,
+    is_retrograde: bool = False,
+    index=None,
+) -> str:
+    if index is None:
+        index = _celestial_meaning_index()
+    normalized_event_type = str(event_type or "").strip().lower()
+    normalized_planet = _normalize_planet(planet)
+    normalized_natal_planet = _normalize_planet(natal_planet)
+    normalized_sign = str(sign or "").strip()
+    normalized_house = _normalize_int(house)
+    normalized_angle = _normalize_int(aspect_angle)
+    normalized_category = {
+        value.strip().upper()
+        for value in str(category or "").split(",")
+        if value.strip()
+    }
+    candidates: list[tuple[int, int, int, dict[str, Any]]] = []
+    for (match_planet, match_natal_planet, match_sign, match_house,
+         match_angle, match_categories, rank, row) in index.get(normalized_event_type, ()):
         if match_planet and match_planet != normalized_planet:
             continue
         if match_natal_planet and match_natal_planet != normalized_natal_planet:
@@ -3947,9 +3964,7 @@ def _celestial_event_meaning(
         if match_categories and not match_categories.intersection(normalized_category):
             continue
 
-        specificity = sum(bool(value) for value in (match_planet, match_natal_planet, match_sign, match_house is not None, match_angle is not None, match_categories))
-        priority = _normalize_int(row.get("Priority")) or 0
-        candidates.append((specificity, priority, -row_index, row))
+        candidates.append((*rank, row))
 
     if not candidates:
         return ""
@@ -4006,6 +4021,7 @@ def _build_celestial_event_calendar(
     timezone_offset = birth_input.timezone_offset
     samples = _celestial_planet_samples(sample_start_dt, end_dt, timezone_offset)
     events: list[dict[str, Any]] = []
+    meaning = partial(_celestial_event_meaning, index=_celestial_meaning_index())
 
     chart_rows = _chart_rows_for_request(birth_input)
     supported_natal_points = set(TRANSIT_PLANET_ORDER) | {"ASC", "MC"}
@@ -4044,7 +4060,7 @@ def _build_celestial_event_calendar(
                 events.append(_celestial_event_item(
                     event_type="sign_ingress", event_dt=event_dt, start_dt=start_dt,
                     title=f"{planet_label}が{sign_label}へ移動",
-                    note=_celestial_event_meaning(
+                    note=meaning(
                         "solar_house_ingress", planet=planet, house=solar_house,
                     ),
                     priority=70 + planet_priority, planet=planet, transit_planet=planet,
@@ -4061,7 +4077,7 @@ def _build_celestial_event_calendar(
                     events.append(_celestial_event_item(
                         event_type="natal_house_ingress", event_dt=event_dt, start_dt=start_dt,
                         title=f"{planet_label}がネイタル第{entered_house}ハウスへ移動",
-                        note=_celestial_event_meaning(
+                        note=meaning(
                             "natal_house_ingress", planet=planet, house=entered_house,
                         ),
                         priority=60 + planet_priority, planet=planet, transit_planet=planet, house=entered_house,
@@ -4090,7 +4106,7 @@ def _build_celestial_event_calendar(
                             natal["planet"],
                         )
                         classification = "caution" if angle == 90 else "major"
-                        note = _celestial_event_meaning(
+                        note = meaning(
                             "transit_natal_aspect",
                             planet=planet,
                             natal_planet=natal["planet"],
@@ -4132,7 +4148,7 @@ def _build_celestial_event_calendar(
             events.append(_celestial_event_item(
                 event_type="new_moon" if is_new else "full_moon", event_dt=event_dt, start_dt=start_dt,
                 title="新月" if is_new else "満月",
-                note=_celestial_event_meaning(
+                note=meaning(
                     "new_moon" if is_new else "full_moon",
                     planet=lunation_planet, sign=lunation_sign,
                 ),
@@ -4156,7 +4172,7 @@ def _build_celestial_event_calendar(
             event_type="retrograde_start" if is_retrograde else "direct_start",
             event_dt=event_dt, start_dt=start_dt,
             title=f"{planet_label}{'逆行開始' if is_retrograde else '順行復帰'}",
-            note=_celestial_event_meaning(
+            note=meaning(
                 "retrograde_start" if is_retrograde else "direct_start",
                 planet=planet, sign=event_sign,
             ),

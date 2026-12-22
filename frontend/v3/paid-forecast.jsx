@@ -3165,8 +3165,22 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
     if (dailyReady) return;
     let active = true;
     setDailyError("");
-    postJson("/api/paid-reading", getStoredReadingForm()).then(result => {
-      if (!active || requestEpoch.current !== epoch) return;
+    // Start the annual request first. Prepare the small daily payload in parallel,
+    // then fetch its widgets without blocking the annual view or saving partial data.
+    const form = getStoredReadingForm();
+    const current = () => active && requestEpoch.current === epoch;
+    postJson("/api/paid-reading?defer_widgets=true", form).then(async result => {
+      if (!current()) return;
+      if (result.dashboard_data?.deferred_widgets_pending) {
+        const extra = await postJson("/api/readings/deferred", form);
+        if (!current()) return;
+        if (!extra.dashboard_data || versionFromPayload(extra) !== versionFromPayload(result)) {
+          throw new Error(reloadMessage);
+        }
+        const dashboard = { ...result.dashboard_data, ...extra.dashboard_data };
+        delete dashboard.deferred_widgets_pending;
+        result = { ...result, dashboard_data: dashboard };
+      }
       setReadingPayload(result);
       storeReadingResult(result);
       setDailyReady(true);
