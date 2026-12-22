@@ -133,7 +133,7 @@ def _without_money(aspect):
     return clean
 
 
-def annual_response(request, payload, year, scope=None, day_date=None, month=None, *, month_only=False):
+def annual_response(request, payload, year, scope=None, day_date=None, month=None, *, month_only=False, include_annual=False):
     if not calc.enabled():
         if scope:
             return legacy.create_yearly_forecast_detail(payload, year, scope, day_date, month)
@@ -146,9 +146,16 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
             base = yearly.generate_month_forecast(requested, year, month, money_allowed=bool(chart and status == "ok"))
             forecast = calc.merge_year(base, year, chart, status, only_month=month)
         else:
-            base = yearly.generate_yearly_forecast(requested, year, exclude_money=True)
+            base = yearly.generate_yearly_forecast(
+                requested, year, exclude_money=True, defer_overviews=scope != "month", overview_month=month,
+            )
             forecast = calc.merge_year(base, year, chart, status)
-        if not scope:
+        # Build both projections from the same authorized computation. Do not
+        # cache merged money data or return unfiltered category aspects.
+        bundled = include_annual and scope is None
+        if bundled:
+            scope = "annual"
+        if scope is None:
             result = yearly.build_yearly_forecast_summary(forecast)
         else:
             result = yearly.build_yearly_forecast_detail(
@@ -173,6 +180,9 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
                 result["money_aspects"] = _money_aspects(result["annual_category_aspects"])
             if "annual_category_aspects" in result:
                 result["annual_category_aspects"] = [_without_money(item) for item in result["annual_category_aspects"]]
+        if bundled:
+            result.update(yearly.build_yearly_forecast_summary(forecast))
+            result["detail_loaded"]["annual"] = True
         version = legacy._master_version_payload()["masterVersion"]
         result.update(masterVersion=version, master_version=version, money_profile_mode=PROFILE_MODE,
                       profile_revision=payload.profile_revision if chart else None)
@@ -182,8 +192,9 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
 
 
 @router.post("/yearly-forecast", dependencies=[Depends(authorize)])
-def summary(payload: YearRequest, request: Request, year: int = Query(2026, ge=1900, le=2027)):
-    return annual_response(request, payload, year)
+def summary(payload: YearRequest, request: Request, year: int = Query(2026, ge=1900, le=2027),
+            include_annual: bool = False):
+    return annual_response(request, payload, year, include_annual=include_annual)
 
 
 @router.post("/yearly-forecast/detail", dependencies=[Depends(authorize)])

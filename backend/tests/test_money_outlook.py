@@ -370,3 +370,53 @@ def test_year_and_money_share_ordered_master_candidates(monkeypatch):
     monkeypatch.setattr(m, "_master_frame", None)
     assert m.master()[1]
     assert m.reading.aspect_master_snapshot()[1] is index
+
+
+def test_annual_bundle_matches_both_projections_without_repeating_money(client, monkeypatch):
+    body = dict(PROFILE, **YES, display_timezone_name="America/New_York")
+    client.headers["x-profile"] = "noon"
+    summary = client.post(YEAR + "?year=2026", json=body).json()
+    detail = client.post(YEAR + "/detail?scope=annual&year=2026", json=body).json()
+    expected = {**summary, **detail}
+    expected["detail_loaded"]["annual"] = True
+    assert expected["money_status"] == "ok" and expected["money_aspects"]
+    daily = m.daily
+    computed = []
+
+    def counted(chart, day, *args, **kwargs):
+        computed.append(day)
+        return daily(chart, day, *args, **kwargs)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("annual request built monthly overviews")
+
+    monkeypatch.setattr(m, "daily", counted)
+    monkeypatch.setattr(api.yearly, "build_monthly_overviews", unexpected)
+    api.yearly._cached_yearly_forecast.cache_clear()
+    url = YEAR + "?year=2026&include_annual=true"
+    response = client.post(url, json=body)
+    assert response.status_code == 200
+    assert response.json() == expected
+    assert computed == [date(2026, 1, 1) + timedelta(days=i) for i in range(365)]
+    computed.clear()
+    client.headers["x-profile"] = "updated"
+    mismatch = client.post(url, json=body).json()
+    assert mismatch["money_status"] != "ok"
+    assert "money_aspects" not in mismatch and not mismatch["money_peaks"]
+    assert not computed
+    for role, code in [("anonymous", 401), ("expired", 403)]:
+        assert client.post(url, json=body, headers={"x-fixture": role}).status_code == code
+
+
+def test_yearly_aspect_order_matches_dataframe_reference():
+    import pandas as pd
+
+    full = dict(Text_Description="x", Advised_Task="y", Countdown_ID=0,
+                Priority="1", Score_Impact="4")
+    for rival in [dict(full), dict(full, Priority="2"), dict(full, Priority="0"),
+                  dict(full, Score_Impact="5"), dict(full, Score_Impact="bad"),
+                  dict(full, Countdown_ID=None, Priority="99"), dict(full, Priority=float("nan"))]:
+        rows = [dict(full, name="first"), dict(rival, name="second")]
+        for order in (rows, rows[::-1]):
+            reference = m.reading._pick_highest_priority(pd.DataFrame(order))
+            assert api.yearly._best_aspect_row(order)["name"] == reference["name"]

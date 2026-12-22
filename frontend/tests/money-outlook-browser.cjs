@@ -46,6 +46,45 @@ async function axesReady(p) {
   await noExtras(p);
 }
 
+for (const legacy of [false,true]) test("annual first avoids unrelated readings and supports staged deployment "+legacy,async t=>{
+  const {p,calls,failures}=await setup(t,legacy?390:1280);
+  p.setDefaultTimeout(120000);
+  const view=name=>p.getByRole("button",{name,exact:true}).first();
+  if(legacy) {
+    // Older API servers ignore include_annual. Serve their original summary shape.
+    await p.route("**/yearly-forecast?*",async route=>{
+      const url=new URL(route.request().url());
+      url.searchParams.delete("include_annual");
+      const response=await route.fetch({url:url.href,timeout:120000});
+      await route.fulfill({response});
+    });
+  }
+  await p.goto(direct+"?date=2026-12-23");
+  await axesReady(p);
+  const start=calls.length;
+  const requested=p.waitForRequest(r=>r.url().includes("include_annual=true"));
+  await view("年間").click();
+  await requested;
+  const group=p.getByRole("group",{name:"年間の分野"}).first();
+  await group.getByRole("button",{name:"お金",exact:true}).click();
+  const first=p.getByRole("button",{name:/ネイタル.*現行/}).first();
+  await first.click();
+  assert.equal(await first.getAttribute("aria-expanded"),"true");
+  const label=await first.innerText();
+  const annualCalls=calls.slice(start);
+  assert.equal(annualCalls.filter(c=>c.endsWith("/yearly-forecast")).length,1);
+  assert.equal(annualCalls.filter(c=>c.endsWith("/yearly-forecast/detail")).length,legacy?1:0);
+  assert.deepEqual(annualCalls.filter(c=>/\/(readings|paid-reading|deferred)$/.test(c)),[]);
+  await view("日別").click();
+  await p.getByText("今日の星の流れ",{exact:true}).first().waitFor();
+  await view("年間").click();
+  await group.getByRole("button",{name:"お金",pressed:true,exact:true}).waitFor();
+  assert.equal(await first.innerText(),label);
+  assert.equal(calls.slice(start).filter(c=>c.endsWith("/paid-reading")).length,1);
+  assert.equal(calls.slice(start).filter(c=>c.endsWith("/yearly-forecast")).length,1);
+  assert.deepEqual(failures,[]);
+});
+
 for (const width of [1280,320]) test("money aspects in annual, month and four axes "+width,async t=>{
   const {p,failures}=await setup(t,width);
   p.setDefaultTimeout(90000);

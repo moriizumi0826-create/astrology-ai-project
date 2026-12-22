@@ -335,6 +335,27 @@ def _aspect_master_index() -> dict[tuple[str, str, int], list[dict[str, Any]]]:
     return reading_service.aspect_master_snapshot()[1]
 
 
+def _best_aspect_row(rows):
+    """Same order as _pick_highest_priority, including first row on a tie."""
+    if len(rows) == 1:
+        return rows[0]
+
+    def numeric(value, default):
+        if pd.isna(value):
+            return default
+        if isinstance(value, (float, int)):
+            return value
+        value = pd.to_numeric(value, errors="coerce")
+        return default if pd.isna(value) else value
+
+    def rank(row):
+        fields = ("Score_Impact", "Priority", "Text_Description", "Advised_Task", "Countdown_ID")
+        return (sum(pd.notna(row.get(key)) for key in fields),
+                numeric(row.get("Priority"), 0), numeric(row.get("Score_Impact"), -999))
+
+    return max(rows, key=rank)
+
+
 def _indexed_aspect_interpretation(
     t_planet: str,
     n_planet: str,
@@ -382,8 +403,7 @@ def _indexed_aspect_interpretation(
             ]
         if not candidates:
             continue
-        selected = (candidates[0] if len(candidates) == 1
-                    else reading_service._pick_highest_priority(pd.DataFrame(candidates)))
+        selected = _best_aspect_row(candidates)
         if selected is not None:
             return reading_service._hydrate_aspect_interpretation_row(selected)
     return {}
@@ -2010,7 +2030,7 @@ def _generate_yearly_forecast_uncached(
         natal_sun_sign=natal_sun_sign,
         planet="MARS",
     )
-    monthly_overviews = build_monthly_overviews(
+    monthly_overviews = {} if exclude_money else build_monthly_overviews(
         year=year,
         house_cusps=house_cusps,
         natal_sun_sign=natal_sun_sign,
@@ -2132,13 +2152,22 @@ def public_money_periods(periods):
 def generate_yearly_forecast(
     birth_input: BirthInput,
     year: int = FORECAST_YEAR,
-    *, exclude_money: bool = False,
+    *, exclude_money: bool = False, defer_overviews: bool = False, overview_month: int | None = None,
 ) -> dict[str, Any]:
     # lru_cache does not coalesce concurrent misses. Keep the lock outside
     # the cache lookup so waiting requests reuse the completed result.
     from backend.app.services.display_time import display_scope
     with display_scope(birth_input.display_timezone_name), _YEARLY_CALCULATION_LOCK:
-        return _generate_yearly_forecast_serialized(birth_input, year, exclude_money)
+        result = _generate_yearly_forecast_serialized(birth_input, year, exclude_money)
+        if exclude_money and not defer_overviews:
+            # Preserve the full service contract for older monthly clients. Never
+            # attach a request's extra data to the shared year cache.
+            _, cusps, sign = _build_natal_points(birth_input)
+            return dict(result, monthly_overviews=build_monthly_overviews(
+                year=year, house_cusps=cusps, natal_sun_sign=sign,
+                transitions=result["annual_transit_house_transitions"], only_month=overview_month,
+            ))
+        return result
 
 
 _interpretation_signature = None

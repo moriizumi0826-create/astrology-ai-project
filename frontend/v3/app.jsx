@@ -24,7 +24,7 @@ import { featurePolicy } from "./feature-policy.mjs";
 import { calendarMapNavigation } from "./calendar-map-navigation.mjs";
 import { prepareSession, profileRevision, profileEpoch } from "./profile.mjs";
 
-import { japanDay, moneyRoute, forgetMoney, watchForecastNavigation } from "./money-navigation.mjs";
+import { forecastSelection, japanDay, moneyRoute, forgetMoney, watchForecastNavigation } from "./money-navigation.mjs";
 import { authSnapshot, isMemberMode } from "./auth-client.mjs";
 import { canResumeVisit, forecastClock, forecastEntry, visitKey, visitStamp } from "./forecast-visit.mjs";
 import { supported } from "./money-outlook.mjs";
@@ -108,13 +108,26 @@ function Horoscope({ onForecast, session }) {
   </div>;
 }
 
-function Workspace({ session, money, refresh, horoscope, entry }) {
+// Keep this decision for the lifetime of the authorized workspace. History
+// entries change while switching views; they must not remount the forecast.
+function MemberWorkspace(props) {
+  const [annualFirst] = useState(() => !props.horoscope && supported(props.session)
+    && featurePolicy(props.session).stellarForecast && profileRevision() != null
+    && !!getStoredReadingForm() && forecastSelection()?.view === "annual"
+    && new URLSearchParams(location.search).get("refresh") !== "1");
+  return <DeviceTimeBoundary refreshReading={postJson} deferReading={annualFirst}>
+    <Workspace {...props} annualFirst={annualFirst} />
+  </DeviceTimeBoundary>;
+}
+
+function Workspace({ session, money, refresh, horoscope, entry, annualFirst = false }) {
   const { stellarForecast } = featurePolicy(session);
   const monthlyRoute = money || (location.hash==="#forecast" && session.money_version && (!stellarForecast || !getStoredReadingForm())
     ? {tab:"all",date:japanDay()} : null);
   const initialView = horoscope || (!monthlyRoute && !stellarForecast) ? "horoscope" : "forecast";
   const [legacyView, setView] = useState(initialView);
   const [paidRequested, setPaidRequested] = useState(initialView === "forecast");
+  const [chartOpened, setChartOpened] = useState(false);
   const [paidReady, setPaidReady] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -125,6 +138,7 @@ function Workspace({ session, money, refresh, horoscope, entry }) {
   React.useLayoutEffect(() => {
     if (!managedNavigation || lastView.current === view) return;
     lastView.current = view;
+    if (view === "horoscope") setChartOpened(true);
     if (view === "forecast") setPaidRequested(true);
     // A traversal can restore native scroll after popstate. Restore once
     // before paint as well, without relying on the other page's height.
@@ -165,7 +179,7 @@ function Workspace({ session, money, refresh, horoscope, entry }) {
     return () => window.removeEventListener("hashchange", syncView);
   }, [stellarForecast, managedNavigation]);
   useEffect(() => {
-    if (monthlyRoute || !paidRequested || !stellarForecast || paidReady) return;
+    if (annualFirst || monthlyRoute || !paidRequested || !stellarForecast || paidReady) return;
     let active = true;
     setError("");
     postJson("/api/paid-reading?defer_widgets=true", getStoredReadingForm()).then(async result => {
@@ -177,14 +191,14 @@ function Workspace({ session, money, refresh, horoscope, entry }) {
   }, [paidRequested, stellarForecast, retry, money]);
   const chart = <Horoscope session={session} onForecast={() => navigate("forecast")} />;
   return <>
-    {(!monthlyRoute || horoscope) && <div hidden={view !== "horoscope"}>
-      {money ? <DeviceTimeBoundary refreshReading={postJson}>{chart}</DeviceTimeBoundary> : chart}
+    {((!monthlyRoute && (!annualFirst || chartOpened)) || horoscope) && <div hidden={view !== "horoscope"}>
+      {money || annualFirst ? <DeviceTimeBoundary refreshReading={postJson}>{chart}</DeviceTimeBoundary> : chart}
     </div>}
     {(monthlyRoute || stellarForecast) && paidRequested && <div hidden={view !== "forecast"} className="min-h-screen min-h-[100svh]">
       {error
         ? <section className="p-8"><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>再試行</button><button className="ml-5" onClick={() => navigate("horoscope")}>Horoscopeへ戻る</button></section>
-        : monthlyRoute || paidReady
-          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
+        : annualFirst || monthlyRoute || paidReady
+          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast annualFirst={annualFirst} money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
           : <p className="p-8" role="status">星の見通しの計算を開始しています…</p>}
     </div>}
     <footer aria-label="法務情報" className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-slate-200/90 bg-[#f8fafc] px-4 py-5 text-center text-xs text-[#0A192F]/70">
@@ -584,12 +598,13 @@ function App() {
   const scope = [session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast, routeKey].join(":");
   if (!money && session.money_version && !supported(session) && featurePolicy(session).stellarForecast && location.hash !== "#horoscope")
     return <p role="alert">予報が更新されました。ページを再読み込みしてください。</p>;
-  const workspace = <Workspace key={scope} session={session} money={money} refresh={refresh} horoscope={horoscope} entry={entry} />;
+  const Boundary = money ? Workspace : MemberWorkspace;
+  const workspace = <Boundary key={scope} session={session} money={money} refresh={refresh} horoscope={horoscope} entry={entry} />;
   return <AccessContext.Provider value={{ session }}>
     {connectionWarning && <div role="status" className="fixed bottom-3 left-1/2 z-[8000] w-[min(92vw,36rem)] -translate-x-1/2 rounded-xl border border-gold/30 bg-midnight px-4 py-3 text-sm text-starlight shadow-lg">通信が不安定なため、接続を再確認しています。<button type="button" className="ml-3 text-gold underline" onClick={refresh}>再試行</button></div>}
     <CalendarWorkspace key={session.user_id || 'anonymous'}>
       {/* The money period uses Japan time and never needs a device-time horoscope. */}
-      {money ? workspace : <DeviceTimeBoundary key={scope} refreshReading={postJson}>{workspace}</DeviceTimeBoundary>}
+      {workspace}
     </CalendarWorkspace>
   </AccessContext.Provider>;
 }

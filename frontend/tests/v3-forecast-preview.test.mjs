@@ -26,7 +26,7 @@ test('preview CTA follows sign-in state and opens signup directly',()=>{
 test('free preview preserves mounted Horoscope and paid access boundary',()=>{
   assert.match(app,/previewOpen && !stellarForecast && <ForecastPreview/);
   assert.match(app,/<div hidden=\{previewOpen && !stellarForecast\}>/);
-  assert.match(app,/if \(monthlyRoute \|\| !paidRequested \|\| !stellarForecast \|\| paidReady\) return/);
+  assert.match(app,/if \(annualFirst \|\| monthlyRoute \|\| !paidRequested \|\| !stellarForecast \|\| paidReady\) return/);
   assert.match(app,/\(monthlyRoute \|\| stellarForecast\) && paidRequested/);
   assert.equal(featurePolicy({state:'free',capabilities:{stellar_forecast:true}}).stellarForecast,false);
   assert.equal(featurePolicy({state:'paid',access_source:'invite',capabilities:{stellar_forecast:true}}).stellarForecast,true);

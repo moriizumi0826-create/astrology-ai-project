@@ -16,7 +16,7 @@ function refreshForClock(clock, form, refreshReading) {
 
 // Rebuild date-dependent UI and caches at local midnight or after travel.
 // Birth inputs stay intact. No navigation/reload and no automatic geolocation.
-export function DeviceTimeBoundary({ children, refreshReading }) {
+export function DeviceTimeBoundary({ children, refreshReading, deferReading = false }) {
   const [clock, setClock] = useState(deviceClockKey);
   const [ready, setReady] = useState("");
   const [error, setError] = useState("");
@@ -36,6 +36,7 @@ export function DeviceTimeBoundary({ children, refreshReading }) {
     let active = true;
     setError("");
     (async () => {
+      if (deferReading) { setReady(clock); return; }
       const stored = await getStoredReadingResultAsync({ allowStale: true });
       const form = getStoredReadingForm();
       if (form && (!stored || !isStoredResultFresh(stored))) {
@@ -55,7 +56,7 @@ export function DeviceTimeBoundary({ children, refreshReading }) {
       if (active) setError(failure?.message || "現地時間に合わせたデータの更新に失敗しました。");
     });
     return () => { active = false; };
-  }, [clock, retry, refreshReading]);
+  }, [clock, retry, refreshReading, deferReading]);
   if (ready !== clock || error) return (
     <main className="min-h-screen bg-[#05070f] p-8 text-[#f3f3f0]">
       <p role={error ? "alert" : "status"}>{error || `現地時間（${deviceTimezone()}）に合わせて読み込んでいます…`}</p>
