@@ -133,7 +133,7 @@ def _without_money(aspect):
     return clean
 
 
-def annual_response(request, payload, year, scope=None, day_date=None, month=None, *, month_only=False, include_annual=False):
+def annual_response(request, payload, year, scope=None, day_date=None, month=None, *, month_only=False, include_annual=False, day_only=False):
     if not calc.enabled():
         if scope:
             return legacy.create_yearly_forecast_detail(payload, year, scope, day_date, month)
@@ -141,6 +141,19 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
     try:
         requested = legacy._yearly_birth_input(payload)
         chart, status = resolve(request, payload, requested)
+        if day_only:
+            if scope != "day" or not day_date or day_date.year != year:
+                raise ValueError("day outside requested year")
+            row, points, cusps = yearly.generate_map_day(requested, day_date)
+            tag, table = calc.master()
+            cash = calc.daily(chart, day_date, table, reasons=False) if chart else calc.missing(day_date)
+            row["scores"] = calc.graph_scores(row["scores"], cash["money"])
+            version = legacy._master_version_payload()["masterVersion"]
+            return dict(day_only=True, detail_scope="day", detail_date=day_date.isoformat(),
+                        yearly_data=[row], natal_points=points, natal_house_cusps=cusps,
+                        money_version=calc.VERSION, money_master=tag, money_status=status,
+                        money_profile_mode=PROFILE_MODE, profile_revision=payload.profile_revision if chart else None,
+                        masterVersion=version, master_version=version)
         partial = month_only and scope == "month" and month is not None
         if partial:
             base = yearly.generate_month_forecast(requested, year, month, money_allowed=bool(chart and status == "ok"))
@@ -200,5 +213,5 @@ def summary(payload: YearRequest, request: Request, year: int = Query(2026, ge=1
 @router.post("/yearly-forecast/detail", dependencies=[Depends(authorize)])
 def detail(payload: YearRequest, request: Request, scope: Literal["day", "month", "annual"],
            year: int = Query(2026, ge=1900, le=2027), day_date: date | None = Query(None, alias="date"),
-           month: int | None = Query(None, ge=1, le=12), month_only: bool = False):
-    return annual_response(request, payload, year, scope, day_date, month, month_only=month_only)
+           month: int | None = Query(None, ge=1, le=12), month_only: bool = False, day_only: bool = False):
+    return annual_response(request, payload, year, scope, day_date, month, month_only=month_only, day_only=day_only)

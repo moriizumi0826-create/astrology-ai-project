@@ -1932,6 +1932,31 @@ def build_monthly_overviews(
     return overviews
 
 
+def _strip_period_inputs(row):
+    internal_keys = {
+        "monthly_peak",
+        "jupiter_aspects",
+        "saturn_aspects",
+        "sun_aspects",
+        "mars_aspects",
+    }
+    for key in internal_keys:
+        row.pop(key, None)
+
+
+def generate_map_day(birth_input: BirthInput, target: date):
+    """Use exactly the yearly map calculation, without generating any other dates."""
+    from backend.app.services.display_time import display_scope
+
+    with display_scope(birth_input.display_timezone_name), _YEARLY_CALCULATION_LOCK:
+        _refresh_masters()
+        points, cusps, sign = _build_natal_points(birth_input)
+        row = _build_day_forecast(target, birth_input, points, cusps, sign,
+                                  exclude_money=True, scratch=_ForecastPass())
+        _strip_period_inputs(row)
+        return row, points, cusps
+
+
 def _generate_yearly_forecast_uncached(
     birth_input: BirthInput,
     year: int = FORECAST_YEAR,
@@ -2029,16 +2054,8 @@ def _generate_yearly_forecast_uncached(
     # These fields are required while assembling scores and period summaries,
     # but the frontend uses their compact top-level replacements.  Keeping
     # them on all 365 days makes the response tens of megabytes larger.
-    internal_daily_keys = {
-        "monthly_peak",
-        "jupiter_aspects",
-        "saturn_aspects",
-        "sun_aspects",
-        "mars_aspects",
-    }
     for day_forecast in yearly_data:
-        for key in internal_daily_keys:
-            day_forecast.pop(key, None)
+        _strip_period_inputs(day_forecast)
 
     return {
         "summary": yearly_summary,

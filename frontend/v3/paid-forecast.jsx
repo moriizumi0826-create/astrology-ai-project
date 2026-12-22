@@ -1293,7 +1293,7 @@ function UnifiedForecastView(props) {
 }
 
 function ForecastCategories({
-  origin, refresh, reset,
+  origin, refresh, reset, preview,
   data,
   stats,
   forecast,
@@ -1405,7 +1405,7 @@ function ForecastCategories({
     };
   const mapDate = dateKey(mapConfig.day?.date);
   const mapDayPending = Boolean(!(activeUnifiedView === 'daily' && eventNavigation) && mapDate && (
-    detailLoadingKeys.has(`day:${mapDate}`) || !yearlyDayDetailLoaded(forecast, mapDate)
+    detailLoadingKeys.has(`day:${mapDate}`) || !yearlyDayDetailLoaded(forecast || preview, mapDate)
   ));
   const monthlyDetailPending = activeUnifiedView === "monthly" && (
     detailLoadingKeys.has(`month:${selectedMonthlyMonthIndex + 1}`)
@@ -1560,7 +1560,7 @@ function ForecastCategories({
           ) : (
             <TransitNatalSunMap
               day={mapConfig.day}
-              forecast={forecast}
+              forecast={forecast || preview}
               availableDays={mapConfig.availableDays}
               selectedDayIndex={mapConfig.selectedDayIndex}
               onSelectDayIndex={mapConfig.onSelectDayIndex}
@@ -2977,15 +2977,60 @@ function PremiumAccessDialog({ open, onClose }) {
 }
 
 function matchingForecast(a,b) {
-  return a?.money_version === VERSION && b?.money_version === VERSION &&
-    a.money_profile_mode === b.money_profile_mode && a.profile_revision === b.profile_revision &&
-    a.money_master === b.money_master && a.master_version === b.master_version &&
-    a.money_status === b.money_status && (a.month_only || b.month_only
-      ? !!a.money_months?.[0]?.date && a.money_months[0].date.slice(0,4) === b.money_months?.[0]?.date?.slice(0,4)
-      : a.money_months?.[0]?.date === b.money_months?.[0]?.date);
+  if (a?.money_version !== VERSION || b?.money_version !== VERSION ||
+      a.money_profile_mode !== b.money_profile_mode || a.profile_revision !== b.profile_revision ||
+      a.money_master !== b.money_master || a.master_version !== b.master_version ||
+      a.money_status !== b.money_status) return false;
+  if (b.day_only) return forecastYear(a) === forecastYear(b);
+  return a.month_only || b.month_only
+    ? !!a.money_months?.[0]?.date && a.money_months[0].date.slice(0,4) === b.money_months?.[0]?.date?.slice(0,4)
+    : a.money_months?.[0]?.date === b.money_months?.[0]?.date;
 }
 
-function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst }) {
+// A day is a map snapshot, never an annual forecast. Keep it out of the
+// annual storage, cache and detail flags, including during rolling deployments.
+function useFirstDay(enabled, year, date, reset) {
+  const [snapshot, setSnapshot] = useState(null);
+  const [released, setReleased] = useState(!enabled);
+  useEffect(() => {
+    if (released) return;
+    // A user switching away before the map arrives takes priority. Do not
+    // restart the first-day request when switching back mid-download.
+    if (!enabled) { setReleased(true); return; }
+    let active = true, paint, next;
+    const revision = profileRevision();
+    const prepare = async () => {
+      try {
+        const form = normalizeReadingRequest({...getStoredReadingForm(), ...profileContract(revision)});
+        const result = await postJson(
+          `/api/yearly-forecast/detail?year=${year}&scope=day&date=${date}&day_only=true`, form);
+        if (!active) return;
+        checkForecast(result, revision);
+        if (result.money_status === "profile_mismatch") return reset();
+        // An older API ignores day_only and has no standalone map.
+        if (result.day_only) {
+          if (result.detail_date !== date || result.yearly_data?.length !== 1 ||
+              !yearlyDayDetailLoaded(result, date) || !result.natal_points || !result.natal_house_cusps)
+            throw new Error(reloadMessage);
+          setSnapshot(result);
+        }
+      } catch (error) {
+        if (!active) return;
+        if ([401,403,409,503].includes(error.status) || error.message === reloadMessage)
+          return reset(error);
+        // Transient error: the normal year + day path can still supply the map.
+      }
+      if (active) paint = requestAnimationFrame(() => {
+        next = requestAnimationFrame(() => setReleased(true));
+      });
+    };
+    prepare();
+    return () => { active = false; cancelAnimationFrame(paint); cancelAnimationFrame(next); };
+  }, [enabled, year, date, released]);
+  return { snapshot, released: released || !enabled };
+}
+
+function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst, dailyFirst }) {
   const { session } = useAccess();
   const CAN_ACCESS_PREMIUM = featurePolicy(session).stellarForecast;
   const v2 = Boolean(session.money_version);
@@ -2995,7 +3040,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
   const withProfile = form => v2 ? { ...form, ...profileContract(profileRevision()) } : form;
   async function loadYear(form, year, options) {
     try {
-      const data = await requestYearlyForecast(withProfile(form),year,{ ...options, includeAnnual:activeUnifiedView === "annual" });
+      const data = await requestYearlyForecast(withProfile(form),year,{ ...options, includeAnnual:activeUnifiedView === "annual" || options?.backgroundAnnual });
       if (v2 && epoch === requestEpoch.current && data.money_status === "profile_mismatch") reset();
       return data;
     } catch (error) {
@@ -3013,6 +3058,14 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
   const needFullYear = storedForecast?.month_only && activeUnifiedView !== "monthly";
   const forecast = needFullYear ? null : storedForecast;
   const [activeYear, setActiveYear] = useState(() => resume ? Number(resume.date.slice(0,4)) : forecastYear(forecast));
+  const [entryDay] = useState(() => resume?.date || currentLocalDate());
+  const [startWithDay] = useState(() => dailyFirst && !forceRefresh && activeUnifiedView === "daily"
+    && activeYear >= MIN_FORECAST_YEAR && activeYear <= MAX_FORECAST_YEAR
+    && Number(entryDay.slice(0, 4)) === activeYear);
+  const firstDay = useFirstDay(startWithDay && activeUnifiedView === "daily" && !forecast && Number(entryDay.slice(0,4)) === activeYear,
+    activeYear, entryDay, reset);
+  const preview = !forecast && activeUnifiedView === "daily" && firstDay.snapshot?.detail_date?.startsWith(activeYear + "-")
+    ? firstDay.snapshot : null;
   const [yearDialogOpen, setYearDialogOpen] = useState(false);
   const [premiumPromptOpen, setPremiumPromptOpen] = useState(false);
   const [targetYear, setTargetYear] = useState(String(activeYear));
@@ -3074,7 +3127,9 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
       || !hasAnnualAspectGenreDescriptions(forecast)
       || (activeYear === 2026 && Number(forecast?.yearly_overview_schema || 0) < 1)
     );
+  const [retryBackground, setRetryBackground] = useState(0);
   useEffect(() => {
+    if (!firstDay.released) return;
     if (!needsDeferredWidgets && !needsInitialForecast) {
       // Switching back to a loaded month cancels the full-year effect's finally.
       setDeferredContentLoading(false);
@@ -3092,10 +3147,10 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
     const widgetRequest = needsDeferredWidgets
       ? postJson("/api/readings/deferred", formPayload)
       : Promise.resolve(null);
-    const firstMonth = !storedForecast && resume?.view === "monthly" && activeUnifiedView === "monthly"
+    const firstMonth = !storedForecast && (startWithDay || resume?.view === "monthly") && activeUnifiedView === "monthly"
       ? selectedMonthlyMonthIndex + 1 : undefined;
     const forecastRequest = needsInitialForecast
-      ? loadYear(formPayload, activeYear, { firstMonth })
+      ? loadYear(formPayload, activeYear, { firstMonth, backgroundAnnual:startWithDay && !storedForecast })
       : Promise.resolve(null);
 
     Promise.allSettled([widgetRequest, forecastRequest])
@@ -3128,6 +3183,10 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
         if (needsInitialForecast) {
           if (forecastResult.status === "fulfilled") {
             nextForecast = forecastWithSelectedYear(forecastResult.value, activeYear);
+            if (preview) {
+              if (!matchingForecast(nextForecast, preview)) return reset(new Error(reloadMessage));
+              nextForecast = mergeYearlyForecastDetail(nextForecast, preview);
+            }
             nextPayload = { ...nextPayload, yearly_forecast: nextForecast };
             changed = true;
           } else {
@@ -3159,7 +3218,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
     return () => {
       active = false;
     };
-  }, [activeYear, forceRefresh, needsDeferredWidgets, needsInitialForecast, needFullYear]);
+  }, [activeYear, forceRefresh, needsDeferredWidgets, needsInitialForecast, needFullYear, firstDay.released, retryBackground]);
 
   useEffect(() => {
     if (dailyReady) return;
@@ -3386,8 +3445,8 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
     requestForecastDetail("annual");
   }, [activeUnifiedView, forecast, requestForecastDetail]);
   const annualTransitDays = useMemo(
-    () => dailyDataForYear(forecast, activeYear),
-    [forecast, activeYear]
+    () => dailyDataForYear(forecast || preview, activeYear),
+    [forecast, preview, activeYear]
   );
   const [selectedAnnualDayIndex, setSelectedAnnualDayIndex] = useState(() => realtimeDayIndex(annualTransitDays));
   const annualTransitDateRange = `${dateKey(annualTransitDays[0]?.date)}:${dateKey(annualTransitDays[annualTransitDays.length - 1]?.date)}:${annualTransitDays.length}`;
@@ -3591,9 +3650,13 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
             {latestUpdateError}
           </div>
         ) : null}
-        {!latestUpdateError && deferredContentError ? (
+        {!latestUpdateError && deferredContentError && !(startWithDay && activeUnifiedView === "daily" && preview) ? (
           <div className="rounded-2xl border border-[#ffb4ab]/30 bg-[#3a1d1d]/45 px-4 py-3 text-xs leading-6 text-[#ffb4ab] sm:text-sm">
             {deferredContentError}
+            {startWithDay && <button type="button" className="ml-2 underline" onClick={() => {
+              setDeferredContentError("");
+              setRetryBackground(n => n + 1);
+            }}>再試行</button>}
           </div>
         ) : null}
         {forecastDetailError ? (
@@ -3608,7 +3671,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
         ) : null}
         {activeView === "unified" ? (
           <UnifiedForecastView
-            origin={resume} reset={reset} refresh={refresh}
+            origin={resume} reset={reset} refresh={refresh} preview={preview}
             data={data}
             stats={stats}
             forecast={forecast}

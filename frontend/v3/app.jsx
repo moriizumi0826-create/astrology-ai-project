@@ -111,16 +111,20 @@ function Horoscope({ onForecast, session }) {
 // Keep this decision for the lifetime of the authorized workspace. History
 // entries change while switching views; they must not remount the forecast.
 function MemberWorkspace(props) {
-  const [annualFirst] = useState(() => !props.horoscope && supported(props.session)
-    && featurePolicy(props.session).stellarForecast && profileRevision() != null
-    && !!getStoredReadingForm() && forecastSelection()?.view === "annual"
-    && new URLSearchParams(location.search).get("refresh") !== "1");
-  return <DeviceTimeBoundary refreshReading={postJson} deferReading={annualFirst}>
-    <Workspace {...props} annualFirst={annualFirst} />
+  // Freeze the entry route. Returning from the chart must not bootstrap again.
+  const [{annualFirst, dailyFirst, directDaily}] = useState(() => {
+    const eligible = supported(props.session) && featurePolicy(props.session).stellarForecast && profileRevision() != null
+      && !!getStoredReadingForm() && new URLSearchParams(location.search).get("refresh") !== "1";
+    const annualFirst = eligible && !props.horoscope && forecastSelection()?.view === "annual";
+    const dailyFirst = eligible && !history.state?.monthly && (forecastSelection()?.view ?? "daily") === "daily";
+    return {annualFirst, dailyFirst, directDaily:dailyFirst && !props.horoscope};
+  });
+  return <DeviceTimeBoundary refreshReading={postJson} deferReading={annualFirst || directDaily}>
+    <Workspace {...props} annualFirst={annualFirst} dailyFirst={dailyFirst} directDaily={directDaily} />
   </DeviceTimeBoundary>;
 }
 
-function Workspace({ session, money, refresh, horoscope, entry, annualFirst = false }) {
+function Workspace({ session, money, refresh, horoscope, entry, annualFirst = false, dailyFirst = false, directDaily = false }) {
   const { stellarForecast } = featurePolicy(session);
   const monthlyRoute = money || (location.hash==="#forecast" && session.money_version && (!stellarForecast || !getStoredReadingForm())
     ? {tab:"all",date:japanDay()} : null);
@@ -182,7 +186,8 @@ function Workspace({ session, money, refresh, horoscope, entry, annualFirst = fa
     if (annualFirst || monthlyRoute || !paidRequested || !stellarForecast || paidReady) return;
     let active = true;
     setError("");
-    postJson("/api/paid-reading?defer_widgets=true", getStoredReadingForm()).then(async result => {
+    const path = dailyFirst ? "/api/paid-reading" : "/api/paid-reading?defer_widgets=true";
+    postJson(path, getStoredReadingForm()).then(async result => {
       if (!active) return;
       await storeReadingResult(result);
       if (active) setPaidReady(true);
@@ -191,14 +196,14 @@ function Workspace({ session, money, refresh, horoscope, entry, annualFirst = fa
   }, [paidRequested, stellarForecast, retry, money]);
   const chart = <Horoscope session={session} onForecast={() => navigate("forecast")} />;
   return <>
-    {((!monthlyRoute && (!annualFirst || chartOpened)) || horoscope) && <div hidden={view !== "horoscope"}>
-      {money || annualFirst ? <DeviceTimeBoundary refreshReading={postJson}>{chart}</DeviceTimeBoundary> : chart}
+    {((!monthlyRoute && ((!annualFirst && !directDaily) || chartOpened)) || horoscope) && <div hidden={view !== "horoscope"}>
+      {money || annualFirst || directDaily ? <DeviceTimeBoundary refreshReading={postJson}>{chart}</DeviceTimeBoundary> : chart}
     </div>}
     {(monthlyRoute || stellarForecast) && paidRequested && <div hidden={view !== "forecast"} className="min-h-screen min-h-[100svh]">
       {error
         ? <section className="p-8"><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>再試行</button><button className="ml-5" onClick={() => navigate("horoscope")}>Horoscopeへ戻る</button></section>
         : annualFirst || monthlyRoute || paidReady
-          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast annualFirst={annualFirst} money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
+          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast dailyFirst={dailyFirst && !monthlyRoute} annualFirst={annualFirst} money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
           : <p className="p-8" role="status">星の見通しの計算を開始しています…</p>}
     </div>}
     <footer aria-label="法務情報" className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-slate-200/90 bg-[#f8fafc] px-4 py-5 text-center text-xs text-[#0A192F]/70">

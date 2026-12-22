@@ -20,7 +20,7 @@ test("one map implementation is shared and paid entry is lazy", () => {
   assert.match(app, /const scope = \[session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision\(\), profileEpoch\(\)/);
   assert.match(app, /const Boundary = money \? Workspace : MemberWorkspace/);
   assert.match(app, /<Boundary key=\{scope\}/);
-  assert.match(app, /<DeviceTimeBoundary refreshReading=\{postJson\} deferReading=\{annualFirst\}>/);
+  assert.match(app, /<DeviceTimeBoundary refreshReading=\{postJson\} deferReading=\{annualFirst \|\| directDaily\}>/);
   assert.match(app, /featurePolicy\(props.session\).stellarForecast && profileRevision\(\) != null/);
   assert.match(app, /forecastSelection\(\)\?\.view === "annual"/);
   assert.match(app, /watchForecastNavigation\(sync\)/);

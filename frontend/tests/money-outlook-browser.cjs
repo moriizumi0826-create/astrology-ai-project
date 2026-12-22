@@ -510,7 +510,7 @@ async function dailyCase(t,width){
       path.join(process.env.DAILY_PROOF,name+"-"+width+".json"),
       JSON.stringify({width,selected,date,display:await daily.innerText(),targets,dated},null,2));
   }
-  return {p,view,daily,waitDay,proof,enterToday,requests};
+  return {p,view,daily,waitDay,proof,enterToday,requests,failures};
 }
 
 // Deliberately vary delivery order. A matching heading alone is insufficient:
@@ -530,6 +530,75 @@ async function expectReading(ctx,response,date){
   assert.ok(normalize(await ctx.p.innerText("body")).includes(normalize(text)));
 }
 const paidDates=ctx=>ctx.requests.filter(([api])=>api===paidPath).map(([,date])=>date);
+
+// Keep the real day calculation and hold the entire year at the network
+// boundary. A painted heading alone would not prove the page is usable.
+for (const width of [1280, 390]) test("daily first stays usable before annual response " + width, async t => {
+  const ctx = await dailyCase(t, width);
+  const {p, view, waitDay, failures} = ctx;
+  let resume;
+  const hold = new Promise(resolve => { resume = resolve; });
+  const paths = [];
+  p.on("request", r => {
+    const u = new URL(r.url());
+    if (u.pathname.startsWith("/api/")) paths.push(u.pathname + u.search);
+  });
+  await p.route("**/yearly-forecast?*", async route => {
+    await hold;
+    await route.continue();
+  });
+  const year = p.waitForRequest(r => r.url().includes("include_annual=true"));
+  const month = p.waitForResponse(r => r.url().includes("month_only=true"));
+  await p.goto(origin + "/index.html#forecast");
+  try {
+    await waitDay(fixedToday);
+    await year;
+    await p.getByText("デイリーパフォーマンス",{exact:true}).first().waitFor();
+    await p.getByText("R＝逆行",{exact:true}).first().waitFor();
+    assert.equal(paths.filter(x => x.includes("day_only=true")).length, 1);
+    assert.equal(paths.filter(x => x.includes("scope=month")).length, 0);
+    assert.equal(paths.filter(x => x.includes("/readings?") || x.includes("/readings/deferred")).length, 0);
+    const next = waitReading(p,"2026-12-21");
+    await view("次の日の星の流れを表示").click();
+    await expectReading(ctx, await next, "2026-12-21");
+  } finally { resume(); }
+  assert.equal((await month).status(), 200);
+  await p.waitForLoadState("networkidle");
+  await waitDay("2026-12-21");
+  const count = () => paths.filter(s=>s.includes("/yearly-forecast")).length;
+  const before = count();
+  await view("月間").click();
+  await p.locator("[data-peak-category]").first().waitFor();
+  await view("年間").click();
+  await p.getByRole("group",{name:"年間の分野"}).first().waitFor();
+  await p.waitForLoadState("networkidle");
+  assert.equal(count(), before);
+  assert.deepEqual(failures, []);
+});
+
+test("daily first retains the map when background fetch fails and retries on demand", async t => {
+  const {p,view,waitDay,failures} = await dailyCase(t,390);
+  let attempts = 0;
+  // The map may paint before the first annual request, even after networkidle.
+  const failed = p.waitForEvent("requestfailed", r =>
+    new URL(r.url()).pathname === "/api/v3/yearly-forecast");
+  await p.route("**/yearly-forecast?*", route => {
+    if (++attempts === 1) return route.abort("failed");
+    return route.continue();
+  });
+  await p.goto(origin + "/index.html#forecast");
+  await waitDay(fixedToday);
+  await p.getByText("R＝逆行",{exact:true}).first().waitFor();
+  await failed;
+  await p.waitForLoadState("networkidle");
+  assert.equal(attempts, 1);
+  assert.doesNotMatch(await p.innerText("main"), /年間予測の取得に失敗|Failed to fetch/);
+  await view("年間").click();
+  await view("再試行").click();
+  await p.getByRole("group",{name:"年間の分野"}).first().waitFor();
+  assert.equal(attempts, 2);
+  assert.deepEqual(failures, []);
+});
 
 for(const [scope,width,direction,date] of [
   ["day",1280,"次","2026-12-21"],["month",390,"前","2026-12-19"]
