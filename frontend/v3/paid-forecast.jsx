@@ -3147,7 +3147,9 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst, d
     const widgetRequest = needsDeferredWidgets
       ? postJson("/api/readings/deferred", formPayload)
       : Promise.resolve(null);
-    const firstMonth = !storedForecast && (startWithDay || resume?.view === "monthly") && activeUnifiedView === "monthly"
+    // Keep the year warm on a daily entry even if the user switches to
+    // month before the day snapshot arrives. Only a month entry is month-only.
+    const firstMonth = !storedForecast && resume?.view === "monthly" && activeUnifiedView === "monthly"
       ? selectedMonthlyMonthIndex + 1 : undefined;
     const forecastRequest = needsInitialForecast
       ? loadYear(formPayload, activeYear, { firstMonth, backgroundAnnual:startWithDay && !storedForecast })
