@@ -3058,28 +3058,11 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
       active = false;
     };
   }, [forceRefresh]);
-  // Annual navigation needs only the verified profile and its saved form.
-  // Hydrate the same paid dashboard once, on the first actual daily visit.
+  // The annual view does not depend on the daily dashboard. Prepare it once
+  // in parallel, retaining the in-flight request across view changes.
   const [dailyReady, setDailyReady] = useState(!annualFirst);
   const [dailyError, setDailyError] = useState("");
   const [dailyRetry, retryDaily] = useState(0);
-  useEffect(() => {
-    if (dailyReady || activeUnifiedView !== "daily") return;
-    let active = true;
-    setDailyError("");
-    postJson("/api/paid-reading", getStoredReadingForm()).then(result => {
-      if (!active || requestEpoch.current !== epoch) return;
-      setReadingPayload(result);
-      storeReadingResult(result);
-      setDailyReady(true);
-    }).catch(error => {
-      if (!active || requestEpoch.current !== epoch) return;
-      if ([401,403,409,503].includes(error.status)) { reset(error); return; }
-      setDailyError(readableErrorMessage(error, "日別予報の取得に失敗しました。"));
-    });
-    return () => { active = false; };
-  }, [activeUnifiedView, dailyReady, dailyRetry]);
-
   const storedDashboard = readingPayload?.dashboard_data || readingPayload?.dashboardData || {};
   const needsDeferredWidgets = readingStorageHydrated && !forceRefresh && storedDashboard?.deferred_widgets_pending === true;
   const needsInitialForecast = CAN_ACCESS_PREMIUM && activeYear>=MIN_FORECAST_YEAR && activeYear<=MAX_FORECAST_YEAR && (!money || supported(session) && profileRevision()!=null)
@@ -3177,6 +3160,24 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst })
       active = false;
     };
   }, [activeYear, forceRefresh, needsDeferredWidgets, needsInitialForecast, needFullYear]);
+
+  useEffect(() => {
+    if (dailyReady) return;
+    let active = true;
+    setDailyError("");
+    postJson("/api/paid-reading", getStoredReadingForm()).then(result => {
+      if (!active || requestEpoch.current !== epoch) return;
+      setReadingPayload(result);
+      storeReadingResult(result);
+      setDailyReady(true);
+    }).catch(error => {
+      if (!active || requestEpoch.current !== epoch) return;
+      if ([401,403,409,503].includes(error.status)) { reset(error); return; }
+      setDailyError(readableErrorMessage(error, "日別予報の取得に失敗しました。"));
+    });
+    return () => { active = false; };
+  }, [dailyReady, dailyRetry]);
+
   useEffect(() => {
     if (!yearDialogOpen) {
       setTargetYear(String(activeYear));

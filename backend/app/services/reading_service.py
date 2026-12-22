@@ -894,6 +894,65 @@ def build_basic_interpretations_from_chart_rows(
     return basic_rows
 
 
+def _best_aspect_row(rows):
+    """Same order as _pick_highest_priority, including first row on a tie."""
+    if len(rows) == 1:
+        return rows[0]
+
+    def numeric(value, default):
+        if pd.isna(value):
+            return default
+        if isinstance(value, (float, int)):
+            return value
+        value = pd.to_numeric(value, errors="coerce")
+        return default if pd.isna(value) else value
+
+    def rank(row):
+        fields = ("Score_Impact", "Priority", "Text_Description", "Advised_Task", "Countdown_ID")
+        return (sum(pd.notna(row.get(key)) for key in fields),
+                numeric(row.get("Priority"), 0), numeric(row.get("Score_Impact"), -999))
+
+    return max(rows, key=rank)
+
+
+def _select_aspect_row(base_candidates, house, is_retrograde):
+    # Index entries all come from the same DataFrame, including optional columns.
+    # Keep the same fallback order and Applying copy in both reading paths.
+    columns = base_candidates[0]
+    text_orb_status = "Applying"
+    fallback_filter_sets = [
+        ("N_House", "T_Retrograde_Flag", "Orb_Status"),
+        ("N_House", "T_Retrograde_Flag"),
+        ("T_Retrograde_Flag", "Orb_Status"),
+        ("T_Retrograde_Flag",),
+        ("N_House", "Orb_Status"),
+        ("N_House",),
+        ("Orb_Status",),
+        (),
+    ]
+
+    for filter_names in fallback_filter_sets:
+        candidates = base_candidates
+        if "N_House" in filter_names and "N_House" in columns:
+            candidates = [row for row in candidates if _normalize_int(row.get("N_House")) == house]
+        if "T_Retrograde_Flag" in filter_names and "T_Retrograde_Flag" in columns:
+            candidates = [
+                row
+                for row in candidates
+                if _normalize_bool_flag(row.get("T_Retrograde_Flag")) == int(is_retrograde)
+            ]
+        if "Orb_Status" in filter_names and "Orb_Status" in columns:
+            candidates = [
+                row
+                for row in candidates
+                if _normalize_orb_status(row.get("Orb_Status")) == _normalize_orb_status(text_orb_status)
+            ]
+        if not candidates:
+            continue
+        return _best_aspect_row(candidates)
+    return None
+
+
 def get_aspect_interpretation(
     t_planet: str,
     n_planet: str,
@@ -937,37 +996,12 @@ def get_aspect_interpretation(
             angle,
         )
         return {}
-    base_candidates = pd.DataFrame(base_candidate_rows)
-    text_orb_status = "Applying"
-
-    optional_filters = [
-        ("N_House", lambda df: _series_int_equals(df["N_House"], house)),
-        ("T_Retrograde_Flag", lambda df: _series_bool_equals(df["T_Retrograde_Flag"], is_retrograde)),
-        ("Orb_Status", lambda df: _series_orb_equals(df["Orb_Status"], text_orb_status)),
-    ]
-    fallback_filter_sets = [
-        ("N_House", "T_Retrograde_Flag", "Orb_Status"),
-        ("N_House", "T_Retrograde_Flag"),
-        ("T_Retrograde_Flag", "Orb_Status"),
-        ("T_Retrograde_Flag",),
-        ("N_House", "Orb_Status"),
-        ("N_House",),
-        ("Orb_Status",),
-        (),
-    ]
-    available_filters = {name: condition for name, condition in optional_filters if name in base_candidates.columns}
-
-    for filter_names in fallback_filter_sets:
-        candidates = base_candidates
-        for filter_name in filter_names:
-            if filter_name in available_filters:
-                candidates = candidates[available_filters[filter_name](candidates)]
-        selected = _pick_highest_priority(candidates)
-        if selected is not None:
-            hydrated = _hydrate_aspect_interpretation_row(selected)
-            _remember_aspect_interpretation(cache_key, hydrated)
-            return hydrated
-    return {}
+    selected = _select_aspect_row(base_candidate_rows, house, is_retrograde)
+    if selected is None:
+        return {}
+    hydrated = _hydrate_aspect_interpretation_row(selected)
+    _remember_aspect_interpretation(cache_key, hydrated)
+    return hydrated
 
 
 def _normalize_aspect_input(aspect: dict[str, Any]) -> dict[str, Any]:

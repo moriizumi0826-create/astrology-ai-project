@@ -419,4 +419,4 @@ def test_yearly_aspect_order_matches_dataframe_reference():
         rows = [dict(full, name="first"), dict(rival, name="second")]
         for order in (rows, rows[::-1]):
             reference = m.reading._pick_highest_priority(pd.DataFrame(order))
-            assert api.yearly._best_aspect_row(order)["name"] == reference["name"]
+            assert m.reading._best_aspect_row(order)["name"] == reference["name"]

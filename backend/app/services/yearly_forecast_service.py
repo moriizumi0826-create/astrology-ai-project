@@ -335,27 +335,6 @@ def _aspect_master_index() -> dict[tuple[str, str, int], list[dict[str, Any]]]:
     return reading_service.aspect_master_snapshot()[1]
 
 
-def _best_aspect_row(rows):
-    """Same order as _pick_highest_priority, including first row on a tie."""
-    if len(rows) == 1:
-        return rows[0]
-
-    def numeric(value, default):
-        if pd.isna(value):
-            return default
-        if isinstance(value, (float, int)):
-            return value
-        value = pd.to_numeric(value, errors="coerce")
-        return default if pd.isna(value) else value
-
-    def rank(row):
-        fields = ("Score_Impact", "Priority", "Text_Description", "Advised_Task", "Countdown_ID")
-        return (sum(pd.notna(row.get(key)) for key in fields),
-                numeric(row.get("Priority"), 0), numeric(row.get("Score_Impact"), -999))
-
-    return max(rows, key=rank)
-
-
 def _indexed_aspect_interpretation(
     t_planet: str,
     n_planet: str,
@@ -373,40 +352,8 @@ def _indexed_aspect_interpretation(
     if not base_candidates:
         return {}
 
-    text_orb_status = "Applying"
-    fallback_filter_sets = [
-        ("N_House", "T_Retrograde_Flag", "Orb_Status"),
-        ("N_House", "T_Retrograde_Flag"),
-        ("T_Retrograde_Flag", "Orb_Status"),
-        ("T_Retrograde_Flag",),
-        ("N_House", "Orb_Status"),
-        ("N_House",),
-        ("Orb_Status",),
-        (),
-    ]
-
-    for filter_names in fallback_filter_sets:
-        candidates = base_candidates
-        if "N_House" in filter_names:
-            candidates = [row for row in candidates if reading_service._normalize_int(row.get("N_House")) == house]
-        if "T_Retrograde_Flag" in filter_names:
-            candidates = [
-                row
-                for row in candidates
-                if reading_service._normalize_bool_flag(row.get("T_Retrograde_Flag")) == int(is_retrograde)
-            ]
-        if "Orb_Status" in filter_names:
-            candidates = [
-                row
-                for row in candidates
-                if reading_service._normalize_orb_status(row.get("Orb_Status")) == reading_service._normalize_orb_status(text_orb_status)
-            ]
-        if not candidates:
-            continue
-        selected = _best_aspect_row(candidates)
-        if selected is not None:
-            return reading_service._hydrate_aspect_interpretation_row(selected)
-    return {}
+    row = reading_service._select_aspect_row(base_candidates, house, is_retrograde)
+    return reading_service._hydrate_aspect_interpretation_row(row)
 
 
 def _sample_local_datetime(day: date) -> datetime:

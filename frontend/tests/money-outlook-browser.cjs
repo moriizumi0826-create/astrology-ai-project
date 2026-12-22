@@ -62,6 +62,13 @@ for (const legacy of [false,true]) test("annual first avoids unrelated readings 
   await p.goto(direct+"?date=2026-12-23");
   await axesReady(p);
   const start=calls.length;
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  t.after(release);
+  await p.route("**/api/v3/paid-reading",async route=>{
+    await gate;
+    await route.continue();
+  });
   const requested=p.waitForRequest(r=>r.url().includes("include_annual=true"));
   await view("年間").click();
   await requested;
@@ -74,7 +81,8 @@ for (const legacy of [false,true]) test("annual first avoids unrelated readings 
   const annualCalls=calls.slice(start);
   assert.equal(annualCalls.filter(c=>c.endsWith("/yearly-forecast")).length,1);
   assert.equal(annualCalls.filter(c=>c.endsWith("/yearly-forecast/detail")).length,legacy?1:0);
-  assert.deepEqual(annualCalls.filter(c=>/\/(readings|paid-reading|deferred)$/.test(c)),[]);
+  assert.deepEqual(annualCalls.filter(c=>/\/(readings|deferred)$/.test(c)),[]);
+  release();
   await view("日別").click();
   await p.getByText("今日の星の流れ",{exact:true}).first().waitFor();
   await view("年間").click();
