@@ -234,7 +234,7 @@ def _contacts(solar, days, month, start, events):
     day = matches[selected][2]
     prefix = f"{day}日頃、" if day != start else ""
     reading = readings[selected[1]]
-    if len(pairs) > 1:
+    if len(pairs) > 1 and solar == 4:
         reading = "自分の企画を言葉にして人を誘いやすくなりそうです。話が弾むと、試しに見せるつもりが完成の約束に変わることも。"
         details.append("MCは社会的な役割、水星と木星の重なりは、提案が膨らみやすいことと結びつけました。")
     return prefix + reading, "".join(details) + "角度差は各日の計算時点の値です。"
