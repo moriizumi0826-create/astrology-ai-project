@@ -1413,7 +1413,7 @@ async function observeRecovery(p,anchor) {
   await anchor.evaluate(el=>{
     window.retainedNode=el;
     window.sawUnsafe=false;
-    const unsafe=/会員情報を確認できませんでした|Failed to fetch|利用状態を確認しています|星の見通しの計算を開始しています|ログイン画面へ|通信が不安定/;
+    const unsafe=/会員情報を確認できませんでした|Failed to fetch|利用状態を確認しています|星の見通しを読み込んでいます|星の見通しの計算を開始しています|ログイン画面へ|通信が不安定/;
     const check=records=>{
       for(const record of records)for(const node of record.addedNodes)
         if(unsafe.test(node.textContent))window.sawUnsafe=true;
@@ -1919,7 +1919,7 @@ async function checkForecastVisit() {
   const waits=[];
   const observer=new MutationObserver(records=>{
     for(const record of records)for(const node of record.addedNodes)
-      if(/利用状態を確認しています|星の見通しの計算を開始しています/.test(node.textContent))waits.push(node.textContent.slice(0,60));
+      if(/利用状態を確認しています|星の見通しを読み込んでいます|星の見通しの計算を開始しています/.test(node.textContent))waits.push(node.textContent.slice(0,60));
   });
   observer.observe(document.body,{subtree:true,childList:true});
   const positions=[];
@@ -1980,5 +1980,96 @@ for(const width of [1280,390]) test("forecast visit menu, traversal and persiste
   const result=await p.evaluate(checkForecastVisit);
   assert.deepEqual(result.waits,[]);
   assert.deepEqual(result.added,[]);
+  assert.deepEqual(failures,[]);
+});
+
+// A tab coming back into focus can see an invalidation before the browser
+// dispatches the storage event for the same write.
+for (const width of [1280,390]) test("forecast wake joins the same change and protects a newer one "+width,async t=>{
+  const {p,calls,failures}=await openForecast(t,width);
+  const view=p.locator(".mo-focus[data-member=true]");
+  const count=()=>calls.filter(path=>path==="/api/v3/session").length;
+  const previous=count();
+  const wake=stamp=>p.evaluate(value=>{
+    const key="celestial-atelier:v3:forecast-invalidation";
+    localStorage.setItem(key,value);
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new StorageEvent("storage",{key,newValue:value}));
+    document.dispatchEvent(new Event("visibilitychange"));
+  },stamp);
+  let release;
+  const pending=new Promise(done=>{release=done});
+  await p.route("**/api/v3/session",async route=>{await pending;await route.continue()});
+  try {
+    await wake("one");
+    await p.getByText("星の見通しを読み込んでいます…",{exact:true}).waitFor({timeout:4000});
+    assert.equal(count()-previous,1);
+    assert.equal(await view.count(),0);
+    await wake("two");
+  } finally {release()}
+  await view.waitFor();
+  assert.equal(count()-previous,2);
+  assert.deepEqual(failures,[]);
+});
+
+for (const width of [1280,390]) test("forecast reload loads public code in parallel and waits for access "+width,async t=>{
+  const {p,calls,failures}=await setup(t,width);
+  await p.goto(origin+"/index.html#forecast");
+  await p.getByText("デイリーパフォーマンス",{exact:true}).first().waitFor();
+  let release;
+  const pending=new Promise(done=>{release=done});
+  await p.route("**/api/v3/session",async route=>{await pending;await route.continue()});
+  const start=calls.length;
+  const code=p.waitForRequest(r=>/\/paid-forecast-[^/]+\.js$/.test(r.url()),{timeout:8000});
+  try {
+    await Promise.all([code,p.reload({waitUntil:"domcontentloaded"})]);
+    await p.getByText("星の見通しを読み込んでいます…",{exact:true}).waitFor({timeout:4000});
+    assert.equal(await p.getByText(/利用状態を確認しています|デイリーパフォーマンス/).count(),0);
+    assert.deepEqual(calls.slice(start).filter(path=>/profile|paid-reading|yearly-forecast/.test(path)),[]);
+  } finally {release()}
+  await p.getByText("デイリーパフォーマンス",{exact:true}).first().waitFor();
+  assert.deepEqual(failures,[]);
+});
+
+for(const [width,appUpdate] of [[1280,false],[390,true]]) test("single forecast update action "+width,async t=>{
+  const {p,calls,failures}=await setup(t,width);
+  p.setDefaultTimeout(90000);
+  let stale=true;
+  await p.route("**/api/v3/master-version",r=>stale
+    ? r.fulfill({json:{master_version:"fixture-new-version"}}) : r.continue());
+  if(appUpdate) await p.route("**/version.json?*",r=>stale
+    ? r.fulfill({json:{buildId:"fixture-new-build"}}) : r.continue());
+  const master=()=>p.waitForResponse(r=>r.url().endsWith("/master-version") && r.ok());
+  const first=master();
+  await p.goto(origin+"/index.html#forecast");
+  await first;
+  const button=name=>p.getByRole("button",{name,exact:true});
+  const menu=p.getByRole("button",{name:/^更新メニュー/});
+  const update=button("最新版に更新");
+  const reads=()=>calls.filter(path=>path.endsWith("/paid-reading")).length;
+  const before=reads();
+  await menu.click();
+  await update.waitFor();
+  assert.equal(await p.getByRole("button",{name:/鑑定データを更新/}).count(),0);
+  const next=master();
+  if(!appUpdate) stale=false;
+  await update.click();
+  if(appUpdate) {
+    await button("キャンセル").click();
+    assert.equal(reads(),before);
+    await update.click();
+    await button("更新する").waitFor();
+  }
+  stale=false;
+  if(appUpdate) {
+    await button("更新する").click();
+    await p.waitForURL(/_app_refresh=.*#forecast$/);
+  }
+  await next;
+  assert.equal(reads()-before,1);
+  assert.equal(p.url().includes("_app_refresh="),appUpdate);
+  await menu.click();
+  await update.waitFor();
+  await p.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(b=>b.textContent==="最新版に更新" && b.disabled));
   assert.deepEqual(failures,[]);
 });

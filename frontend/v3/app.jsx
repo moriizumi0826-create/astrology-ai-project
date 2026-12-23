@@ -29,7 +29,25 @@ import { authSnapshot, isMemberMode } from "./auth-client.mjs";
 import { canResumeVisit, forecastClock, forecastEntry, visitKey, visitStamp } from "./forecast-visit.mjs";
 import { supported } from "./money-outlook.mjs";
 
-const PaidForecast = lazy(() => import("./paid-forecast.jsx"));
+const loadForecast = () => import("./paid-forecast.jsx");
+const PaidForecast = lazy(loadForecast);
+
+// Load only the public code alongside session verification. A discarded tab
+// needs a fresh authorization check before any member data can be displayed.
+if (location.hash === "#forecast" || moneyRoute()) {
+  loadForecast().catch(() => {}); // React.lazy handles errors when this view is requested.
+}
+
+function ForecastPending() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 400);
+    return () => clearTimeout(timer);
+  }, []);
+  return <div className="p-8" role="status" aria-label="星の見通しを読み込んでいます">
+    {slow && "星の見通しを読み込んでいます…"}
+  </div>;
+}
 
 function Horoscope({ onForecast, session }) {
   const calendarNotes = useCalendarNotes();
@@ -203,7 +221,7 @@ function Workspace({ session, money, refresh, horoscope, entry, annualFirst = fa
       {error
         ? <section className="p-8"><p role="alert">{error}</p><button onClick={() => setRetry(value => value + 1)}>再試行</button><button className="ml-5" onClick={() => navigate("horoscope")}>Horoscopeへ戻る</button></section>
         : annualFirst || monthlyRoute || paidReady
-          ? <Suspense fallback={<p className="p-8" role="status">星の見通しを読み込んでいます…</p>}><PaidForecast dailyFirst={dailyFirst && !monthlyRoute} annualFirst={annualFirst} money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
+          ? <Suspense fallback={<ForecastPending />}><PaidForecast dailyFirst={dailyFirst && !monthlyRoute} annualFirst={annualFirst} money={monthlyRoute} refresh={refresh} onHoroscope={() => navigate("horoscope")} /></Suspense>
           : <p className="p-8" role="status">星の見通しの計算を開始しています…</p>}
     </div>}
     <footer aria-label="法務情報" className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-slate-200/90 bg-[#f8fafc] px-4 py-5 text-center text-xs text-[#0A192F]/70">
@@ -317,8 +335,13 @@ function App() {
       root.style.visibility = "hidden";
     }
     const changed = event => {
-      if (!frozen.current && (event.key === visitKey || event.key === null) &&
-          currentSession.current?.user_id && visit.current?.stamp !== visitStamp()) sync(true);
+      if (frozen.current || (event.key !== visitKey && event.key !== null)) return;
+      // On wake, focus can observe a profile change before its storage event.
+      // Join that check, but never reuse a request from before a newer change.
+      const stamp = visitStamp();
+      if (stamp !== null && requestStamp.current === stamp) return;
+      if ((currentSession.current?.user_id || requestStamp.current !== undefined) &&
+          visit.current?.stamp !== stamp) sync(true);
     };
     // A calendar edit replaces the live entry. Capture it before a later
     // browser Back changes location and history.state to the destination.
@@ -345,6 +368,7 @@ function App() {
   const currentSession = useRef(null);
   const displayedProfile = useRef(null);
   const refreshing = useRef(false);
+  const requestStamp = useRef();
   const generation = useRef(0);
   const verifiedAt = useRef(null);
   const dueTimer = useRef(null);
@@ -360,6 +384,7 @@ function App() {
     clearTimeout(recovery.current?.timer);
     recovery.current?.controller.abort();
     recovery.current = null;
+    requestStamp.current = undefined;
     refreshing.current = leaving;
     blocked.current = false;
   }
@@ -406,6 +431,7 @@ function App() {
     if (backgroundForecast && (document.hidden || !forecastCheckDue(verifiedAt.current))) return;
     const stamp = visitStamp();
 
+    requestStamp.current = stamp;
     refreshing.current = true;
     const started = generation.current;
     const current = () => {
@@ -528,6 +554,7 @@ function App() {
       if (current()) {
         clearTimeout(recovery.current?.timer);
         recovery.current = null;
+        requestStamp.current = undefined;
         refreshing.current = false;
       }
     }
@@ -599,6 +626,7 @@ function App() {
     <button className="mt-4 rounded border border-current px-4 py-2" onClick={() => { blocked.current = false; refresh(); }}>再試行</button>
     {error.signIn && <a className="ml-5 underline" href="/login.html">ログイン画面へ</a>}
   </section>;
+  if (!session && (money || location.hash === "#forecast" || (!location.hash && currentSession.current?.money_version))) return <ForecastPending />;
   if (!session) return <p className="p-8" role="status">利用状態を確認しています…</p>;
   const scope = [session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision(), profileEpoch(), featurePolicy(session).stellarForecast, routeKey].join(":");
   if (!money && session.money_version && !supported(session) && featurePolicy(session).stellarForecast && location.hash !== "#horoscope")

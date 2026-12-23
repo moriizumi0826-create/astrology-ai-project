@@ -62,6 +62,16 @@ export function UpdateMenu({ versionState, onRefreshLatest, refreshingLatest = f
     };
   }, [open]);
 
+  const canUpdate = !refreshingLatest && (hasAppUpdate ||
+    (hasDataUpdate && !checking && !versionState.checking && !!onRefreshLatest));
+  const requestUpdate = () => {
+    if (!canUpdate) return;
+    // Reloading also rebuilds the member's in-memory reading on the new version.
+    if (hasAppUpdate) return setPage("refresh");
+    setOpen(false);
+    onRefreshLatest();
+  };
+
   const refresh = () => {
     if (!hasAppUpdate) return;
     setOpen(false);
@@ -78,8 +88,7 @@ export function UpdateMenu({ versionState, onRefreshLatest, refreshingLatest = f
       {page === "main" ? <>
         <h2 className="border-b border-slate-100 px-3 py-3 text-sm font-semibold leading-6">{heading}</h2>
         <div className="flex flex-col py-1 text-left text-xs [&>button]:min-h-11 [&>button]:rounded-lg [&>button]:px-3 [&>button]:text-left [&>button:hover]:bg-slate-100">
-          <button type="button" onClick={() => setPage("refresh")} disabled={!hasAppUpdate} className="font-semibold disabled:cursor-not-allowed disabled:text-slate-400">最新版に更新</button>
-          {hasDataUpdate && <button type="button" onClick={() => { setOpen(false); onRefreshLatest?.(); }} disabled={refreshingLatest || versionState?.checking || !onRefreshLatest} className="disabled:text-slate-400">{refreshingLatest ? "鑑定データを更新中…" : "鑑定データを更新（再計算）"}</button>}
+          <button type="button" onClick={requestUpdate} disabled={!canUpdate} className="font-semibold disabled:cursor-not-allowed disabled:text-slate-400">最新版に更新</button>
           {appState?.error && <button type="button" onClick={() => appVersion?.check(true)} disabled={checking}>更新状況を再確認</button>}
           <button type="button" onClick={() => openContent("history")}>更新履歴{unread.history && <span className="ml-2 text-[9px] font-bold text-blue-600">NEW</span>}</button>
           <button type="button" onClick={() => openContent("news")}>お知らせ{unread.news && <span className="ml-2 text-[9px] font-bold text-blue-600">NEW</span>}</button>
