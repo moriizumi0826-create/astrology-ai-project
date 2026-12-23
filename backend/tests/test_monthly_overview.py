@@ -17,6 +17,7 @@ class MonthlyOverviewLoaderTestCase(unittest.TestCase):
                 "2026_LIBRA": 144,
                 "2026_SCORPIO": 144,
                 "2026_SAGITTARIUS": 144,
+                "2027_CAPRICORN": 144,
             },
         )
 
@@ -26,6 +27,7 @@ class MonthlyOverviewLoaderTestCase(unittest.TestCase):
             ("2026_10", 372, 720, 240),
             ("2026_11", 396, 432, 276),
             ("2026_12", 696, 432, 240),
+            ("2027_01", 540, 432, 241),
         ):
             with self.subTest(month_id=month_id):
                 event_paragraphs = (

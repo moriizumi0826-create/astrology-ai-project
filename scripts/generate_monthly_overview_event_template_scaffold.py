@@ -15,6 +15,7 @@ SIGN_INGRESS_SECTION_ORDERS = (30, 35, 40, 50, 55)
 NATAL_DIRECTIONS_BY_MONTH = {
     "2026-11": {("MERCURY", "SCORPIO"): (1, -1), ("VENUS", "LIBRA"): (1, -1)},
     "2026-12": {("JUPITER", "LEO"): (1, -1)},
+    "2027-01": {("MARS", "VIRGO"): (1, -1), ("JUPITER", "LEO"): (-1,)},
 }
 
 FIELDNAMES = [

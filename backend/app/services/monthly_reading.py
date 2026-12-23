@@ -252,7 +252,7 @@ def compose(month, overviews, days, calendar_state):
         return None
     arc = ARCS[solar]
     events = _events(rows, month)
-    sun = next((key for key, event in events.items() if key[1] == "SUN" and key[0] >= 21
+    sun = next((key for key, event in events.items() if key[1] == "SUN" and key[0] >= 19
                 and "sign" in event and _house(event["sign"].get("Solar_House_To")) == solar % 12 + 1), None)
     if not sun:
         return None
