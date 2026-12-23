@@ -1,5 +1,7 @@
 """Local-only V3 API shell. Deliberately does not mount the legacy API."""
 
+import asyncio
+from contextlib import asynccontextmanager
 from ipaddress import ip_address
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -26,6 +28,7 @@ from backend.v3.deployment import (
     require_expected_supabase_project,
 )
 from backend.v3.location_search import database_ready
+from backend.v3.forecast_snapshots import ForecastSnapshots
 from backend.v3.rate_limit import SlidingWindowLimiter
 from backend.v3.map_assistant import router as map_assistant_router
 from backend.v3.map_chat_quota import LocalChatQuota
@@ -44,15 +47,34 @@ API_SECURITY_HEADERS = {
 }
 
 
+@asynccontextmanager
+async def forecast_lifespan(app):
+    # Sweep idle accounts even without a subsequent request. Reads separately
+    # enforce the precise expiry, irrespective of when the sweep runs.
+    async with lifespan(app):
+        loop = asyncio.get_running_loop()
+        def sweep():
+            nonlocal timer
+            app.state.forecast_snapshots.expire()
+            timer = loop.call_later(30, sweep)
+
+        timer = loop.call_later(30, sweep)
+        try:
+            yield
+        finally:
+            timer.cancel()
+
+
 def create_app(*, auth_mode: str | None = None) -> FastAPI:
     deployment = environment()
     origins = allowed_origins()
     hosts = allowed_hosts()
-    app = FastAPI(title=f"Celestial Atelier V3 — {deployment}", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(title=f"Celestial Atelier V3 — {deployment}", docs_url=None, redoc_url=None, lifespan=forecast_lifespan)
     app.state.v3_environment = deployment
     app.state.v3_allowed_origins = origins
     app.state.owner_access_user_id = owner_access_user_id(deployment)
     app.state.v3_rate_limiter = SlidingWindowLimiter()
+    app.state.forecast_snapshots = ForecastSnapshots()
     provider = None if auth_mode == "local_test" else SupabaseAuth(deployment)
     if deployment != "local" and (provider is None or not provider.configured):
         raise RuntimeError("公開環境にはSupabase認証設定が必要です。")

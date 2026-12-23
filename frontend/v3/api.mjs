@@ -19,7 +19,16 @@ export function formatApiError(detail, fallback) {
 export async function requestJson(path, payload, method = "POST", timeoutMs = 180000) {
   const identity = await authSnapshot();
   const normalized = payload?.birth_date ? normalizeReadingRequest(payload) : payload;
-  const { response, data } = await requestJsonWithTimeout(apiUrl(apiPath(path)), {
+  let endpoint = apiPath(path);
+  if (method === "POST" && typeof window !== "undefined" &&
+      /^\/api\/v3\/(paid-reading|yearly-forecast|money\/forecast|readings\/deferred)(?:[/?]|$)/.test(endpoint)) {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get("refresh") === "1" || (query.has("_app_refresh") &&
+        window.performance?.getEntriesByType?.("navigation")?.[0]?.type === "navigate")) {
+      endpoint += (endpoint.includes("?") ? "&" : "?") + "fresh=true";
+    }
+  }
+  const { response, data } = await requestJsonWithTimeout(apiUrl(endpoint), {
     method, headers: { "Content-Type": "application/json", ...identity.headers }, cache: "no-store",
     body: method === "GET" || normalized === undefined ? undefined : JSON.stringify(normalized),
   }, timeoutMs);

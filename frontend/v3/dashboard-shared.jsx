@@ -1,4 +1,5 @@
 import { dailyForecastRange } from "./money-navigation.mjs";
+import { profileRevision } from "./profile.mjs";
 import { postJson } from "./api.mjs";
 import { CalendarNotesDay, useCalendarNotes } from "./calendar-workspace.jsx";
 import { GoogleCalendarButton } from "./google-calendar-button.jsx";
@@ -2388,7 +2389,7 @@ function DashboardDailyDetailLayerBase({
         setFailure(dailyRequests);
         return;
       }
-      request = postDashboardJson("/api/readings", { ...form, target_date: target })
+      request = postDashboardJson("/api/readings", { ...form, target_date: target, resume_revision:profileRevision() })
         .then(payload => {
           const day = dashboardDataFromReadingPayload(payload);
           if (!day || dashboardDataDate(day) !== target) throw new Error("日付が一致しません。");

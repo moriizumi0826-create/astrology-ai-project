@@ -96,7 +96,7 @@ function cx(...values) {
   return values.filter(Boolean).join(" ");
 }
 
-async function requestYearlyForecast(payload, year, { retryTransient = false, firstMonth, includeAnnual = false } = {}) {
+async function requestYearlyForecast(payload, year, { retryTransient = false, firstMonth, includeAnnual = false, fresh = false } = {}) {
   const normalizedPayload = payload?.birth_date ? normalizeReadingRequest(payload) : payload;
   // Never share personal data across sessions, profile revisions or master changes.
   if (normalizedPayload?.money_version) {
@@ -117,7 +117,7 @@ async function requestYearlyForecast(payload, year, { retryTransient = false, fi
     }
     // Older APIs ignore the opt-in flag and the existing detail effect still runs.
     const bundle = includeAnnual ? "&include_annual=true" : "";
-    return postJson(`/api/yearly-forecast?year=${year}${bundle}`, normalizedPayload).then(data => {
+    return postJson(`/api/yearly-forecast?year=${year}${bundle}${fresh ? "&fresh=true" : ""}`, normalizedPayload).then(data => {
       checkForecast(data, normalizedPayload.profile_revision);
       if (forecastYear(data) !== year)
         throw new Error(reloadMessage);
@@ -3162,7 +3162,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst, d
     setDeferredContentLoading(true);
     setDeferredContentError("");
     const widgetRequest = needsDeferredWidgets
-      ? postJson("/api/readings/deferred", formPayload)
+      ? postJson("/api/readings/deferred", { ...formPayload, resume_revision:profileRevision() })
       : Promise.resolve(null);
     // Keep the year warm on a daily entry even if the user switches to
     // month before the day snapshot arrives. Only a month entry is month-only.
@@ -3245,7 +3245,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst, d
     setDailyError("");
     // Start the annual request first. Prepare the small daily payload in parallel,
     // then fetch its widgets without blocking the annual view or saving partial data.
-    const form = getStoredReadingForm();
+    const form = { ...getStoredReadingForm(), resume_revision:profileRevision() };
     const current = () => active && requestEpoch.current === epoch;
     postJson("/api/paid-reading?defer_widgets=true", form).then(async result => {
       if (!current()) return;
@@ -3549,7 +3549,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst, d
         throw new Error(`ホロスコープの再計算に失敗しました: ${readableErrorMessage(error, "API通信に失敗しました")}`);
       });
       if (epoch !== requestEpoch.current) return;
-      const nextForecastPayload = await loadYear(formPayload, activeYear, { retryTransient: true }).catch((error) => {
+      const nextForecastPayload = await loadYear(formPayload, activeYear, { retryTransient: true, fresh:true }).catch((error) => {
         throw new Error(`年次予測の再計算に失敗しました: ${readableErrorMessage(error, "API通信に失敗しました")}`);
       });
       if (epoch !== requestEpoch.current) return;

@@ -14,6 +14,7 @@ from backend.v3.rate_limit import check_request_limit
 from backend.v3.deployment import require_allowed_origin
 
 from .money_routes import router as forecast_router
+from .forecast_snapshots import reuse_forecast
 
 router = APIRouter(prefix="/api/v3")
 router.include_router(forecast_router)
@@ -140,8 +141,28 @@ def playback_charts(payload: TransitChartsRequest, request: Request, access: Acc
     check_request_limit(request, category, access.user_id)
     return legacy.create_transit_charts(payload)
 
-for path, endpoint in [
-    ("/paid-reading", legacy.create_reading),
-    ("/readings/deferred", legacy.create_deferred_reading_widgets),
-]:
-    router.add_api_route(path, endpoint, methods=["POST"], dependencies=[Depends(require_paid_access)])
+
+class DashboardRequest(ReadingRequest):
+    # Only the saved member dashboard opts in. Never use this as proof of identity.
+    resume_revision: int | None = Field(default=None, strict=True, ge=0)
+
+
+@router.post("/paid-reading")
+def paid_reading(payload: DashboardRequest, request: Request, defer_widgets: bool = False,
+                 access: AccessSnapshot = Depends(require_paid_access)):
+    def generate():
+        return legacy.create_reading(payload, defer_widgets=defer_widgets)
+
+    if payload.resume_revision is None:
+        return generate()
+    return reuse_forecast(request, access, payload, ("reading", defer_widgets), generate)
+
+
+@router.post("/readings/deferred")
+def deferred(payload: DashboardRequest, request: Request, access: AccessSnapshot = Depends(require_paid_access)):
+    def generate():
+        return legacy.create_deferred_reading_widgets(payload)
+
+    if payload.resume_revision is None:
+        return generate()
+    return reuse_forecast(request, access, payload, ("widgets",), generate)

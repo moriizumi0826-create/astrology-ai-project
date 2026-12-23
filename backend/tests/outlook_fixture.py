@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.v3 import money, money_routes, routes
 from backend.v3.access import AccessContext, get_access_context, get_access_snapshot
+from backend.v3.forecast_snapshots import ForecastSnapshots
 from backend.v3.rate_limit import SlidingWindowLimiter
 
 PROFILE = dict(full_name="テスト", birth_date="1990-06-15", birth_time="12:00",
@@ -19,6 +20,7 @@ PROFILE = dict(full_name="テスト", birth_date="1990-06-15", birth_time="12:00
 def fixture(monkeypatch=None):
     app = FastAPI()
     app.state.v3_rate_limiter = SlidingWindowLimiter()
+    app.state.forecast_snapshots = ForecastSnapshots()
     app.include_router(money.router)
     app.include_router(routes.router)
 

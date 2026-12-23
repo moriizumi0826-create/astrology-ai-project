@@ -11,6 +11,7 @@ from backend.app.services import yearly_forecast_service as yearly
 from . import money_forecast as calc, profiles
 from .access import PROFILE_MODE, AccessSnapshot, require_paid_access
 from .rate_limit import check_request_limit
+from .forecast_snapshots import reuse_forecast
 
 router = APIRouter()
 RELOAD = "予報が更新されました。ページを再読み込みしてください。"
@@ -99,10 +100,14 @@ def outlook(payload: ForecastRequest, request: Request, access=Depends(authorize
     tag, table = calc.master()
     result = dict(money_version=calc.VERSION, money_master=tag, money_status=status,
                   money_profile_mode=PROFILE_MODE, profile_revision=payload.profile_revision if chart else None)
-    if chart:
-        result.update(calc.period(chart, payload.date, payload.view, table),
-                      first_year=1900, last_year=last_year)
-    return result
+    if not chart:
+        return result
+
+    def generate():
+        return dict(result, **calc.period(chart, payload.date, payload.view, table),
+                    first_year=1900, last_year=last_year)
+
+    return reuse_forecast(request, access, payload, ("money", tag, tuple(map(str, chart.natal)), int(chart.rising), last_year), generate)
 
 
 def _money_aspects(periods):
@@ -133,7 +138,7 @@ def _without_money(aspect):
     return clean
 
 
-def annual_response(request, payload, year, scope=None, day_date=None, month=None, *, month_only=False, include_annual=False, day_only=False):
+def annual_response(request, access, payload, year, scope=None, day_date=None, month=None, *, month_only=False, include_annual=False, day_only=False):
     if not calc.enabled():
         if scope:
             return legacy.create_yearly_forecast_detail(payload, year, scope, day_date, month)
@@ -141,77 +146,94 @@ def annual_response(request, payload, year, scope=None, day_date=None, month=Non
     try:
         requested = legacy._yearly_birth_input(payload)
         chart, status = resolve(request, payload, requested)
-        if day_only:
-            if scope != "day" or not day_date or day_date.year != year:
-                raise ValueError("day outside requested year")
-            row, points, cusps = yearly.generate_map_day(requested, day_date)
-            tag, table = calc.master()
-            cash = calc.daily(chart, day_date, table, reasons=False) if chart else calc.missing(day_date)
-            row["scores"] = calc.graph_scores(row["scores"], cash["money"])
-            version = legacy._master_version_payload()["masterVersion"]
-            return dict(day_only=True, detail_scope="day", detail_date=day_date.isoformat(),
-                        yearly_data=[row], natal_points=points, natal_house_cusps=cusps,
-                        money_version=calc.VERSION, money_master=tag, money_status=status,
-                        money_profile_mode=PROFILE_MODE, profile_revision=payload.profile_revision if chart else None,
-                        masterVersion=version, master_version=version)
-        partial = month_only and scope == "month" and month is not None
-        if partial:
-            base = yearly.generate_month_forecast(requested, year, month, money_allowed=bool(chart and status == "ok"))
-            forecast = calc.merge_year(base, year, chart, status, only_month=month)
-        else:
-            base = yearly.generate_yearly_forecast(
-                requested, year, exclude_money=True, defer_overviews=scope != "month", overview_month=month,
-            )
-            forecast = calc.merge_year(base, year, chart, status)
-        # Build both projections from the same authorized computation. Do not
-        # cache merged money data or return unfiltered category aspects.
-        bundled = include_annual and scope is None
-        if bundled:
-            scope = "annual"
-        if scope is None:
-            result = yearly.build_yearly_forecast_summary(forecast)
-        else:
-            result = yearly.build_yearly_forecast_detail(
-                forecast, scope=scope, year=year, month=month,
-                day_date=day_date.isoformat() if day_date else None)
-            if partial:
-                # Allow-list the same graph and map fields as the full summary.
-                summary = yearly.build_yearly_forecast_summary(forecast)
-                result.update(month_only=True, yearly_data=summary["yearly_data"],
-                              natal_points=summary["natal_points"], natal_house_cusps=summary["natal_house_cusps"])
-                periods = result["monthly_peak_periods"].pop("money", None)
-                if chart and status == "ok" and periods is not None:
-                    result["monthly_peak_periods"]["money"] = yearly.public_money_periods(periods)
-            elif scope == "month" and chart and status == "ok":
-                periods = yearly.monthly_money_event_periods(requested, year, month)
-                if periods is not None:
-                    result["monthly_peak_periods"]["money"] = periods
-            for key in yearly.YEARLY_FORECAST_SUMMARY_KEYS:
-                if key.startswith("money_"):
-                    result[key] = forecast[key]
-            if scope in ("annual", "month") and chart and status == "ok":
-                result["money_aspects"] = _money_aspects(result["annual_category_aspects"])
-            if "annual_category_aspects" in result:
-                result["annual_category_aspects"] = [_without_money(item) for item in result["annual_category_aspects"]]
-        if bundled:
-            result.update(yearly.build_yearly_forecast_summary(forecast))
-            result["detail_loaded"]["annual"] = True
-        version = legacy._master_version_payload()["masterVersion"]
-        result.update(masterVersion=version, master_version=version, money_profile_mode=PROFILE_MODE,
-                      profile_revision=payload.profile_revision if chart else None)
-        return result
+
+        def generate():
+            return _project(requested, chart, status, payload, year, scope, day_date, month,
+                            month_only, include_annual, day_only)
+
+        # Always check the saved profile and the caller's current access first.
+        if status != "ok" or not chart:
+            return generate()
+        tag, _ = calc.master()
+        key = ("year", year, scope, day_date.isoformat() if day_date else None, month,
+               month_only, include_annual, day_only, tag)
+        return reuse_forecast(request, access, payload, key, generate)
     except (ValueError, FileNotFoundError):
         raise HTTPException(400, "出生情報と対象期間を確認してください。") from None
 
 
-@router.post("/yearly-forecast", dependencies=[Depends(authorize)])
+def _project(requested, chart, status, payload, year, scope, day_date, month,
+             month_only, include_annual, day_only):
+    if day_only:
+        if scope != "day" or not day_date or day_date.year != year:
+            raise ValueError("day outside requested year")
+        row, points, cusps = yearly.generate_map_day(requested, day_date)
+        tag, table = calc.master()
+        cash = calc.daily(chart, day_date, table, reasons=False) if chart else calc.missing(day_date)
+        row["scores"] = calc.graph_scores(row["scores"], cash["money"])
+        version = legacy._master_version_payload()["masterVersion"]
+        return dict(day_only=True, detail_scope="day", detail_date=day_date.isoformat(),
+                    yearly_data=[row], natal_points=points, natal_house_cusps=cusps,
+                    money_version=calc.VERSION, money_master=tag, money_status=status,
+                    money_profile_mode=PROFILE_MODE, profile_revision=payload.profile_revision if chart else None,
+                    masterVersion=version, master_version=version)
+    partial = month_only and scope == "month" and month is not None
+    if partial:
+        base = yearly.generate_month_forecast(requested, year, month, money_allowed=bool(chart and status == "ok"))
+        forecast = calc.merge_year(base, year, chart, status, only_month=month)
+    else:
+        base = yearly.generate_yearly_forecast(
+            requested, year, exclude_money=True, defer_overviews=scope != "month", overview_month=month,
+        )
+        forecast = calc.merge_year(base, year, chart, status)
+    # Build both projections from the same authorized computation. Do not
+    # put money data in the shared engine cache or send unfiltered aspects.
+    bundled = include_annual and scope is None
+    if bundled:
+        scope = "annual"
+    if scope is None:
+        result = yearly.build_yearly_forecast_summary(forecast)
+    else:
+        result = yearly.build_yearly_forecast_detail(
+            forecast, scope=scope, year=year, month=month,
+            day_date=day_date.isoformat() if day_date else None)
+        if partial:
+            # Allow-list the same graph and map fields as the full summary.
+            summary = yearly.build_yearly_forecast_summary(forecast)
+            result.update(month_only=True, yearly_data=summary["yearly_data"],
+                          natal_points=summary["natal_points"], natal_house_cusps=summary["natal_house_cusps"])
+            periods = result["monthly_peak_periods"].pop("money", None)
+            if chart and status == "ok" and periods is not None:
+                result["monthly_peak_periods"]["money"] = yearly.public_money_periods(periods)
+        elif scope == "month" and chart and status == "ok":
+            periods = yearly.monthly_money_event_periods(requested, year, month)
+            if periods is not None:
+                result["monthly_peak_periods"]["money"] = periods
+        for key in yearly.YEARLY_FORECAST_SUMMARY_KEYS:
+            if key.startswith("money_"):
+                result[key] = forecast[key]
+        if scope in ("annual", "month") and chart and status == "ok":
+            result["money_aspects"] = _money_aspects(result["annual_category_aspects"])
+        if "annual_category_aspects" in result:
+            result["annual_category_aspects"] = [_without_money(item) for item in result["annual_category_aspects"]]
+    if bundled:
+        result.update(yearly.build_yearly_forecast_summary(forecast))
+        result["detail_loaded"]["annual"] = True
+    version = legacy._master_version_payload()["masterVersion"]
+    result.update(masterVersion=version, master_version=version, money_profile_mode=PROFILE_MODE,
+                  profile_revision=payload.profile_revision if chart else None)
+    return result
+
+
+@router.post("/yearly-forecast")
 def summary(payload: YearRequest, request: Request, year: int = Query(2026, ge=1900, le=2027),
-            include_annual: bool = False):
-    return annual_response(request, payload, year, include_annual=include_annual)
+            include_annual: bool = False, access=Depends(authorize)):
+    return annual_response(request, access, payload, year, include_annual=include_annual)
 
 
-@router.post("/yearly-forecast/detail", dependencies=[Depends(authorize)])
+@router.post("/yearly-forecast/detail")
 def detail(payload: YearRequest, request: Request, scope: Literal["day", "month", "annual"],
            year: int = Query(2026, ge=1900, le=2027), day_date: date | None = Query(None, alias="date"),
-           month: int | None = Query(None, ge=1, le=12), month_only: bool = False, day_only: bool = False):
-    return annual_response(request, payload, year, scope, day_date, month, month_only=month_only, day_only=day_only)
+           month: int | None = Query(None, ge=1, le=12), month_only: bool = False, day_only: bool = False,
+           access=Depends(authorize)):
+    return annual_response(request, access, payload, year, scope, day_date, month, month_only=month_only, day_only=day_only)

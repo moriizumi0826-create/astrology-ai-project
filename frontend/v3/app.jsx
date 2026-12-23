@@ -205,7 +205,7 @@ function Workspace({ session, money, refresh, horoscope, entry, annualFirst = fa
     let active = true;
     setError("");
     const path = dailyFirst ? "/api/paid-reading" : "/api/paid-reading?defer_widgets=true";
-    postJson(path, getStoredReadingForm()).then(async result => {
+    postJson(path, { ...getStoredReadingForm(), resume_revision:profileRevision() }).then(async result => {
       if (!active) return;
       await storeReadingResult(result);
       if (active) setPaidReady(true);

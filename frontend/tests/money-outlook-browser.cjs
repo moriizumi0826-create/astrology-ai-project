@@ -2172,3 +2172,53 @@ for(const width of [1280,390]) test("forecast wake restores daily and annual sel
   assert.ok(Math.abs(restoredChartTop-chartTop)<3);
   assert.deepEqual(failures,[]);
 });
+
+for (const width of [1280,390]) test("private forecast survives document loss after fresh access checks "+width, async t=>{
+  const {p,failures,calls}=await setup(t,width);
+  p.setDefaultTimeout(90000);
+  const day=p.locator('[aria-label="前の日の星の流れを表示"] + p');
+  const ready=()=>p.getByText("デイリーパフォーマンス",{exact:true}).first().waitFor();
+  const enter=async (action, expected)=>{
+    const start=calls.length;
+    const reading=p.waitForResponse(r=>new URL(r.url()).pathname===paidPath);
+    await action();
+    const response=await reading;
+    assert.equal(response.status(),200);
+    assert.equal(response.headers()["x-forecast-cache"],expected);
+    const order=calls.slice(start);
+    assert(order.indexOf("/api/v3/session")>=0);
+    assert(order.indexOf("/api/v3/profile")>order.indexOf("/api/v3/session"));
+    assert(order.indexOf(paidPath)>order.indexOf("/api/v3/profile"));
+    await ready();
+    return response.json();
+  };
+  const original=await enter(()=>p.goto(origin+"/index.html#forecast"),"miss");
+  const originalDay=await day.innerText();
+  const restored=await enter(()=>p.reload(),"hit");
+  assert.deepEqual(restored,original);
+  assert.equal(await day.innerText(),originalDay);
+  const next=p.waitForResponse(r=>new URL(r.url()).pathname===paidPath);
+  await p.getByRole("button",{name:"次の日の星の流れを表示"}).click();
+  const selected=(await next).request().postDataJSON().target_date;
+  await day.filter({hasText:selected}).waitFor();
+  // A discard follows a hidden tab. Wait until the selection has actually
+  // been saved in the old document before discarding its JS context.
+  await setHidden(p,true);
+  assert.equal(await p.evaluate(()=>history.state?.forecastPosition?.date),selected);
+  const recovered=waitReading(p,selected);
+  await p.reload();
+  assert.equal((await recovered).headers()["x-forecast-cache"],"hit");
+  await day.filter({hasText:selected}).waitFor();
+  // A different member with the same input and revision cannot hit that entry.
+  await p.context().addCookies([{url:origin,name:"demo_case",value:require("node:crypto").randomBytes(12).toString("hex")}]);
+  await enter(()=>p.reload(),"miss");
+  await enter(()=>p.goto(origin+"/index.html?_app_refresh=1#forecast"),"miss");
+  await p.setExtraHTTPHeaders({"x-fixture":"expired"});
+  const start=calls.length;
+  await p.reload();
+  await p.waitForLoadState("networkidle");
+  assert(calls.slice(start).includes("/api/v3/session"));
+  assert(!calls.slice(start).includes(paidPath));
+  assert.equal(await day.count(),0);
+  assert.deepEqual(failures,[]);
+});
