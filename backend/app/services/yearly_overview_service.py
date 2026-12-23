@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from backend.app.services import yearly_reading
 from backend.app.services.chart_calculator import get_house
 
 
@@ -341,6 +342,13 @@ def build_yearly_overview(
     house_cusps: list[float],
     natal_sun_sign: str,
 ) -> dict[str, Any] | None:
+    if year == 2027:
+        return yearly_reading.compose_2027(
+            natal_points=natal_points,
+            house_cusps=house_cusps,
+            natal_sun_sign=natal_sun_sign,
+            calendar=_calendar_rows(year),
+        )
     data = _overview_rows(year)
     if not data["editorial"] or len(house_cusps) != 12 or natal_sun_sign not in SIGNS:
         return None

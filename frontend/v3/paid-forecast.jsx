@@ -3126,6 +3126,7 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst, d
       !forecast
       || !hasAnnualAspectGenreDescriptions(forecast)
       || (activeYear === 2026 && Number(forecast?.yearly_overview_schema || 0) < 1)
+      || (activeYear === 2027 && Number(forecast?.yearly_overview_schema || 0) < 2)
     );
   const [retryBackground, setRetryBackground] = useState(0);
   useEffect(() => {
