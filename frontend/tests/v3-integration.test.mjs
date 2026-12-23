@@ -16,7 +16,9 @@ test("one map implementation is shared and paid entry is lazy", () => {
   const app = readFileSync(new URL("../v3/app.jsx", import.meta.url), "utf8");
   assert.match(paid, /from "\.\/horoscope-map\.jsx"/);
   assert.doesNotMatch(paid, /function TransitNatalSunMap/);
-  assert.match(app, /lazy\(\(\) => import\("\.\/paid-forecast\.jsx"\)\)/);
+  assert.match(app, /const loadForecast = \(\) => import\("\.\/paid-forecast\.jsx"\)/);
+  assert.match(app, /const PaidForecast = lazy\(loadForecast\)/);
+  assert.match(app, /if \(location\.hash === "#forecast" \|\| moneyRoute\(\)\) \{\s*loadForecast\(\)/);
   assert.match(app, /const scope = \[session.user_id, session.state, session.money_version, session.money_profile_mode, profileRevision\(\), profileEpoch\(\)/);
   assert.match(app, /const Boundary = money \? Workspace : MemberWorkspace/);
   assert.match(app, /<Boundary key=\{scope\}/);

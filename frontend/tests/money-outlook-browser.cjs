@@ -1959,6 +1959,12 @@ async function checkForecastVisit() {
   window.dispatchEvent(new Event("focus"));
   window.dispatchEvent(new PopStateEvent("popstate",{state:history.state}));
   await retained("pageshow");
+  for(let i=0;i<5;i++){
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new PopStateEvent("popstate",{state:history.state}));
+  }
+  await retained("repeat wake");
   check(!root.inert,"not restored");
   const added=requests.slice();
   check(!added.length,"repeated "+added.join(","));
@@ -2071,5 +2077,98 @@ for(const [width,appUpdate] of [[1280,false],[390,true]]) test("single forecast 
   await menu.click();
   await update.waitFor();
   await p.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(b=>b.textContent==="最新版に更新" && b.disabled));
+  assert.deepEqual(failures,[]);
+});
+
+// Emulate a suspended mobile tab losing its scroll, then discard its entire
+// JS context with a real reload. Check the view itself, not the waiting text.
+for(const width of [1280,390]) test("forecast wake restores plot and matrix after scroll loss and reload "+width,async t=>{
+  const {p,calls,failures}=await openForecast(t,width);
+  await axesReady(p);
+  const plot=p.locator(".mo-plot");
+  await plot.press("ArrowLeft");
+  const capture=()=>p.evaluate(()=>{
+    const chart=document.querySelector(".mo-plot");
+    return [history.state.monthly.date,history.state.monthly.tab,chart.getAttribute("aria-valuetext"),
+      Math.round(chart.getBoundingClientRect().top),document.querySelector(".mo-scroll").scrollLeft];
+  });
+  await p.evaluate(()=>{
+    const plot=document.querySelector(".mo-plot");
+    window.savedChart=plot;
+    window.scrollBy({top:plot.getBoundingClientRect().top-105,behavior:"instant"});
+    document.querySelector(".mo-scroll").scrollLeft=73;
+  });
+  const before=await capture(), count=checks(calls).length;
+  await setHidden(p,true);
+  await p.evaluate(()=>{window.scrollTo({top:0,behavior:"instant"});document.querySelector(".mo-scroll").scrollLeft=0});
+  await setHidden(p,false);
+  await burst(p);
+  await p.waitForTimeout(220);
+  const after=await capture();
+  assert.equal(await p.evaluate(()=>window.savedChart===document.querySelector(".mo-plot")),true);
+  assert.equal(checks(calls).length,count);
+  await p.evaluate(()=>{window.scrollTo({top:window.scrollY+document.querySelector(".mo-plot").getBoundingClientRect().top-105,behavior:"instant"});document.querySelector(".mo-scroll").scrollLeft=73});
+  await setHidden(p,true);
+  await p.reload();
+  await axesReady(p);
+  await p.waitForTimeout(500);
+  const reloaded=await capture();
+  console.log({width,before,after,reloaded});
+  assert.deepEqual(after,before);
+  assert.deepEqual(reloaded,before);
+  assert.deepEqual(failures,[]);
+});
+
+for(const width of [1280,390]) test("forecast wake restores daily and annual selections on reload "+width,async t=>{
+  const {p,failures}=await setup(t,width);
+  p.setDefaultTimeout(90000);
+  const button=name=>p.getByRole("button",{name,exact:true}).first();
+  const date=p.locator('[aria-label="前の日の星の流れを表示"] + p').first();
+  await p.goto(origin+"/index.html#forecast");
+  await date.waitFor();
+  await p.waitForFunction(()=>/^\d{4}-/.test(document.querySelector('[aria-label="前の日の星の流れを表示"] + p')?.innerText));
+  const today=await date.innerText();
+  await button("次の日の星の流れを表示").click();
+  await p.waitForFunction(today=>{
+    const day=document.querySelector('[aria-label="前の日の星の流れを表示"] + p')?.innerText;
+    return /^\d{4}-/.test(day) && day!==today;
+  },today);
+  const selected=await date.innerText();
+  assert.notEqual(selected,today);
+  const place=async loc=>loc.evaluate(el=>window.scrollBy({top:el.getBoundingClientRect().top-99,behavior:"instant"}));
+  const top=loc=>loc.evaluate(el=>Math.round(el.getBoundingClientRect().top));
+  await place(date);
+  const dateTop=await top(date);
+  await setHidden(p,true);
+  await p.reload();
+  await p.waitForFunction(day=>document.querySelector('[aria-label="前の日の星の流れを表示"] + p')?.innerText===day,selected);
+  await p.waitForTimeout(450);
+  assert.equal(await date.innerText(),selected);
+  const restoredDateTop=await top(date);
+  console.log({width,selected,dateTop,restoredDateTop});
+  assert.ok(Math.abs(restoredDateTop-dateTop)<3);
+  await button("年間").click();
+  const topic=p.getByRole("group",{name:"年間の分野"}).first().getByRole("button",{name:"お金",exact:true});
+  await topic.click();
+  const chart=p.locator('[aria-label="年間運勢スコアグラフ"]').first();
+  await chart.waitFor();
+  await chart.locator("path[stroke=transparent]").first().evaluate(el=>{
+    const box=el.ownerSVGElement.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:box.left+box.width*.35}));
+  });
+  await place(chart);
+  const chartTop=await top(chart);
+  const plotState=()=>chart.evaluate(el=>[el.querySelector("path[stroke-width='4.6']").getAttribute("stroke"),el.querySelector("line[stroke-dasharray]")?.getAttribute("x1"),el.querySelector("circle")?.getAttribute("cx")]);
+  const series=await plotState();
+  await setHidden(p,true);
+  await p.reload();
+  await topic.waitFor();
+  await chart.waitFor();
+  await p.waitForTimeout(500);
+  assert.equal(await topic.getAttribute("aria-pressed"),"true");
+  assert.deepEqual(await plotState(),series);
+  const restoredChartTop=await top(chart);
+  console.log({width,chartTop,restoredChartTop});
+  assert.ok(Math.abs(restoredChartTop-chartTop)<3);
   assert.deepEqual(failures,[]);
 });

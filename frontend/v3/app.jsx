@@ -253,11 +253,13 @@ function App() {
 
   useEffect(() => {
     let frozenEntry;
+    // A scroll checkpoint is not a navigation. Compare only routing state.
+    const routeEntry = () => JSON.stringify(forecastEntry(location.href, history.state));
     function sync(force = false) {
       if (frozen.current) return;
       // Traversing to a cached document can also emit popstate immediately
       // after pageshow. A different history entry must still be processed.
-      if (!force && frozenEntry && frozenEntry === JSON.stringify([location.href, history.state])) {
+      if (!force && frozenEntry && frozenEntry === routeEntry()) {
         frozenEntry = null;
         return;
       }
@@ -316,7 +318,7 @@ function App() {
       }
       if (snapshot !== generation.current || previous !== currentSession.current) safe = false;
       frozen.current = false;
-      const changedEntry = frozenEntry && frozenEntry !== JSON.stringify([location.href, history.state]);
+      const changedEntry = frozenEntry && frozenEntry !== routeEntry();
       setTimeout(() => { frozenEntry = null; }, 0);
       if (!blocked.current) {
         if (safe && visit.current?.stamp === visitStamp()) {
@@ -328,7 +330,7 @@ function App() {
     }
     function hide(e) {
       frozen.current = true;
-      frozenEntry = JSON.stringify([location.href, history.state]);
+      frozenEntry = routeEntry();
       if (!e.persisted) invalidate(true);
       const root = document.getElementById("forecast-detail-root");
       root.inert = true;

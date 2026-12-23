@@ -1,4 +1,5 @@
 import { calendarDays } from "./monthly-model.mjs";
+import { resumeDisplay, useForecastPosition } from "./forecast-position.mjs";
 import { isForecastGuest, validDay, monthlyOrigin, openTopic, openDailyToday, restoreViewedMonth, japanDay } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
 import { MonthlyChart, MoneyPeaks, useMonth, axisKeys } from "./money-detail.jsx";
@@ -1359,7 +1360,7 @@ function ForecastCategories({
     }
   }
   React.useLayoutEffect(()=>{
-    if (!direct) return;
+    if (!direct || origin?.position) return;
     const frame=requestAnimationFrame(()=>document.getElementById("monthly-graph")?.scrollIntoView({block:"start",behavior:"instant"}));
     return ()=>cancelAnimationFrame(frame);
   },[direct]);
@@ -1416,6 +1417,14 @@ function ForecastCategories({
   );
   const forecastMapIsCollapsible = activeUnifiedView === "monthly" || activeUnifiedView === "annual";
   const forecastMapIsExpanded = !standaloneMonth && (!forecastMapIsCollapsible || Boolean(expandedForecastMapViews[activeUnifiedView]));
+  useForecastPosition({
+    enabled: !!session.money_version && model.allowed,
+    view: activeUnifiedView, origin,
+    date: monthly ? model.date : activeUnifiedView === "daily" ? dailyOverviewDate : mapDate,
+    topic: annualTopic, series: selectedSeriesKey, month: selectedMonthIndex,
+    ready: monthly ? !model.notice && !monthlyDetailPending :
+      activeUnifiedView === "annual" ? !annualDetailPending : !dailyPlaceholder,
+  });
   const forecastMapTitle = activeUnifiedView === "monthly" ? "今月の星の配置" : "年間の星の配置";
   const forecastMapRegionId = `forecast-${activeUnifiedView}-star-map`;
   const toggleForecastMap = () => {
@@ -2440,9 +2449,13 @@ function MonthlyScoreMatrix({model, v2, selectedSeriesKey, setSelectedSeriesKey}
   const scroller=React.useRef(null);
   React.useLayoutEffect(()=>{
     const box=scroller.current;
+    // ResizeObserver also fires at registration. Do not undo a restored or
+    // manually scrolled column unless the usable width actually changes.
+    let width=0;
     const reveal=()=>{
       const cell=box.querySelector("thead [aria-pressed=true]");
-      if (!cell || !box.clientWidth) return;
+      if (!cell || !box.clientWidth || width===box.clientWidth) return;
+      width=box.clientWidth;
       const fixed=box.querySelector("th").offsetWidth;
       const start=cell.getBoundingClientRect().left-box.getBoundingClientRect().left;
       if (start<fixed-1 || start+cell.offsetWidth>box.clientWidth+1)
@@ -3053,7 +3066,10 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst, d
   const [storedForecast, setForecast] = useState(() => (CAN_ACCESS_PREMIUM && !money && !v2 ? getForecast() : null));
   const [readingPayload, setReadingPayload] = useState(() => money || annualFirst ? {} : getStoredReadingResult({ allowStale: true }) || {});
   const [readingStorageHydrated, setReadingStorageHydrated] = useState(forceRefresh || !!money || annualFirst);
-  const [resume] = useState(()=>monthlyOrigin(money, history.state, japanDay(), isForecastGuest(session)));
+  const [resume] = useState(() => {
+    const origin = monthlyOrigin(money, history.state, japanDay(), isForecastGuest(session));
+    return CAN_ACCESS_PREMIUM && v2 ? resumeDisplay(origin) : origin;
+  });
   const [activeUnifiedView, setActiveUnifiedView] = useState(resume?.view || "daily");
   const needFullYear = storedForecast?.month_only && activeUnifiedView !== "monthly";
   const forecast = needFullYear ? null : storedForecast;
@@ -3307,7 +3323,11 @@ function ForecastDetailPage({ onHoroscope, reset, refresh, money, annualFirst, d
   const data = useMemo(() => monthlyData(forecast), [forecast]);
   const stats = useMemo(() => aggregateStats(data), [data]);
   const [selectedSeriesKey, setSelectedSeriesKey] = useState(resume?.series || "general");
-  const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => resume ? Number(resume.date.slice(5,7))-1 : realtimeMonthIndex(data));
+  const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => {
+    if (resume?.view === "annual" && Number.isInteger(resume.position?.month))
+      return clamp(resume.position.month,0,11);
+    return resume ? Number(resume.date.slice(5,7))-1 : realtimeMonthIndex(data);
+  });
   const [selectedMonthlyMonthIndex, setSelectedMonthlyMonthIndex] = useState(() => resume && resume.view !== "daily" ? Number(resume.date.slice(5,7))-1 : workdayMonthIndex());
   const [activeView, setActiveView] = useState(CAN_ACCESS_PREMIUM || money ? "unified" : "horoscope");
   const [dailyViewResetKey, setDailyViewResetKey] = useState(0);

@@ -129,8 +129,14 @@ export function moneyReturn(consume = false) {
 const pushed = "v3-forecast-navigation";
 export function watchForecastNavigation(sync, target = window) {
   let poppedURL = null;
+  let activeKey = target.navigation?.currentEntry?.key;
   function onNavigation(event) {
     const url = target.location.href;
+    const key = target.navigation?.currentEntry?.key;
+    // A resumed tab can report its current entry again, even after pageshow.
+    // Only skip identical entries. Back/Forward to the same URL has a new key.
+    if (event.type === "popstate" && key && key === activeKey) return;
+    activeKey = key;
     if (event.type === "hashchange") {
       if (event.newURL && event.newURL !== url) return; // superseded navigation
       const alreadySynced = poppedURL === url;
