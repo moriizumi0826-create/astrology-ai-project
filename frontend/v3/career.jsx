@@ -123,6 +123,7 @@ function App() {
     <a className="career-back" href="/entry.html">← The Celestial Atelier</a>
     <header className="career-intro">
       <h1 className="diagnosis-title">向いてる仕事で何を極める？<span className="diagnosis-beta">β版</span></h1>
+      <p>賢者、それとも魔法使い？ あなたの持ち味をRPGのジョブにたとえます。</p>
       <p>出生図の2ハウス、6ハウス、10ハウス・MCから、稼ぐ持ち味とその育て方を探ります。</p>
     </header>
     <form className="career-form" onSubmit={submit} aria-busy={busy}>
