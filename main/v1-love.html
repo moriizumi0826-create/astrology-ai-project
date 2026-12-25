@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>恋愛の4つの波 | The Celestial Atelier</title>  <script type="module" crossorigin src="./assets/love-_vzDdff0.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/alignment-prefectures-DR3pU6n4.js">
+  <link rel="stylesheet" crossorigin href="./assets/love-CmvDcx-U.css">
+</head>
+<body><main>
+<header><a href="./index.html">← 試作一覧</a><small>THE CELESTIAL ATELIER　 /　 V1</small></header>
+<p class="over">LOVE　 /　 01 — 12</p>
+<h1>恋愛の4つの波</h1>
+<p>新しい人に会いたい時と、信頼を育てたい時。自分の気持ちの変化を一年の流れで見比べます。</p>
+<details id="edit"><summary>自分の出生情報で見る</summary>
+<form><label>生年月日<input type="date" required min="1952-01-01" id="date"></label>
+<label>出生時刻（日本時間）<input type="time" required id="time"></label>
+<label class="check"><input type="checkbox" id="unknown">時刻不明</label>
+<label>出生地（都道府県）<select id="place"></select></label>
+<button id="go" disabled>波を見る</button></form>
+<p>県庁所在地を使用。入力はこの画面内でのみ計算します。</p></details>
+<p id="status" role="status">共通配点表と天体位置を読み込み中…</p>
+<section id="result" hidden>
+<div class="top"><strong id="who"></strong><select id="year" aria-label="表示年"></select></div>
+<p id="scope"></p>
+<div class="panel">
+<div id="legend"></div>
+<div id="plot"></div>
+<div id="months"></div>
+<p>月を選ぶと4つの値が切り替わります。波の名前で注目する線を変更。</p>
+</div>
+<div id="why" aria-live="polite"></div>
+<details><summary>点数の読み方と仮設定</summary>
+<p>V1仮設定。毎日日本時間正午の10天体と出生10天体の角度を照合。主要な角度からの誤差が2°未満の組に、太陽と上昇星座を起点に数えたハウスと現行天体の合による倍率を適用します。</p>
+<p>月の値は50＋（追い風の日平均 − 逆風の日平均）÷ 2。0〜100で表示します。該当のない日は平均から外し、全日が対象外なら欠測です。時刻不明では出生当日の全域で成立する角の最も弱い寄与を使います。</p>
+<p>本人の関心を振り返る目安です。相手の気持ちや交際の成立確率は示しません。</p></details>
+<button id="reset">架空例に戻す</button></section></main></body></html>
