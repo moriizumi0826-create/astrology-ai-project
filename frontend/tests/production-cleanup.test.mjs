@@ -54,10 +54,10 @@ test("production build keeps the relocation URLs and linked trials, with no obso
   });
   const output = (Array.isArray(built) ? built : [built]).flatMap((bundle) => bundle.output);
   assert.deepEqual(output.filter((item) => item.fileName.endsWith(".html")).map((item) => item.fileName).sort(), [
-    "alignment.html", "career.html", "forecast-detail-v2.html", "forecast-detail.html", "index-v2.html", "index.html",
+    "alignment.html", "career.html", "forecast-detail-v2.html", "forecast-detail.html", "index-v2.html", "index.html", "v1-love.html", "v1-money.html", "v1-plan.html",
   ]);
   const landing = output.find((item) => item.fileName === "index.html");
-  for (const path of ["alignment.html", "career.html"]) {
+  for (const path of ["alignment.html", "career.html", "v1-love.html", "v1-money.html", "v1-plan.html"]) {
     assert.ok(String(landing.source).includes(`href="./${path}"`), `${path} must remain linked from the landing page`);
   }
   const modules = output.filter((item) => item.type === "chunk").flatMap((item) => Object.keys(item.modules));
