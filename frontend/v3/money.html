@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <title>金運診断｜出生図で読む、お金を稼ぐ・受け取る・増やす・守る力</title>
-  <meta name="description" content="生年月日・出生時刻・出生地（都道府県）をもとに、出生図からお金にまつわる4つの力を個別に診断します。解説だけなら入力は不要です。26項目の意味を採点なしで読めます。">
+  <meta name="description" content="生年月日・出生時刻・出生地（都道府県）をもとに、出生図からお金にまつわる4つの力を個別に診断します。">
   <link rel="canonical" href="https://thecelestialatelier.com/money.html">
   <link rel="stylesheet" href="/money.css">
   <link rel="stylesheet" href="/diagnosis-beta.css">
@@ -23,8 +23,6 @@
       <p>占星術の解釈です。収入や資産の増減を予測するものではありません。</p>
     </div>
     <form autocomplete="off" id="birth">
-      <button type="button" id="unknown" disabled>入力せず解説を読む</button>
-      <p class="reading-help">出生時刻がわからなくても、4つの力と26項目の意味を読めます。</p>
       <h2>出生情報で個別診断</h2>
       <div class="fields">
         <label>生年月日<input id="day" type="date" required min="1800-01-01"></label>
@@ -37,7 +35,7 @@
       </fieldset>
       <label id="repeat" hidden>重複する時刻<select id="fold"><option value="">選択してください</option><option value="0">1回目（時計を戻す前）</option><option value="1">2回目（時計を戻した後）</option></select></label>
       <div id="message" role="status"></div>
-      <button id="submit" disabled>4つの力を見る</button>
+      <button id="submit" disabled>4つの力を診断する</button>
       <p class="privacy">氏名は不要です。診断時に生年月日・時刻と都道府県の代表地点・時間帯を当サイトに送信します。入力内容と診断結果は保存しません。</p>
     </form>
   </section>

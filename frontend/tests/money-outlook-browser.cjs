@@ -252,10 +252,9 @@ test("money aspects distinguish no match and missing projection",async t=>{
 for(const width of [1280,390,320]) test("outlook navigation "+width,async t=>{
   const {p,shot,calls,failures}=await setup(t,width);
   await p.goto(origin+"/money.html");
-  await p.click("#unknown");
+  assert.equal(await p.locator("#unknown, .reading-help").count(),0);
   assert.equal(await p.locator(".free-outlook").count(),0);
   assert.equal(calls.length,0);
-  await p.click("#back");
   await p.fill("#day","1990-06-15"); await p.fill("#clock","12:00");
   const scored=p.waitForResponse(r=>r.url().endsWith("/money/score"));
   await p.click("#submit");
@@ -856,8 +855,7 @@ for (const width of widths) {
   test("daily independent diagnosis and history "+width,async t=>{
     const {p,view,enterToday,waitDay,proof}=await dailyCase(t,width);
     await p.goto(origin+"/money.html");
-    await p.click("#unknown");
-    await p.click("#back");
+    assert.equal(await p.locator("#unknown, .reading-help").count(),0);
     await p.fill("#day","1990-06-15");
     await p.fill("#clock","12:00");
     await p.click("#submit");

@@ -59,27 +59,8 @@ for (const width of [1280, 390, 320]) {
       assert.equal(await p.textContent("#result"),"");
       for(const id of ["day","clock","fold"]) assert.equal(await p.inputValue("#"+id),"");
       assert.equal(await p.inputValue("#prefecture"),"東京都");
-      assert(await p.isVisible("#unknown"));
+      assert.equal(await p.locator("#unknown, .reading-help").count(),0);
       assert(!await p.isVisible("#repeat"));
-    };
-    const unscored = async()=>{
-      const n=bodies.length;
-      const day = await p.inputValue("#day");
-      await click("#unknown");
-      assert.equal(await p.inputValue("#day"),day);
-      await p.waitForSelector("#result [role=status]");
-      assert.match(await p.innerText("#result"),/未採点.*低い評価ではありません/);
-      assert.equal(await p.locator("#result svg, .insight, .item-link, .method, .ledger, .track, #try-skill, .formula").count(),0);
-      for (let i=0;i<4;i++){
-        await click('[data-axis="'+i+'"]');
-        assert.equal(await p.locator(".item").count(),i?6:8);
-        assert.equal(await p.locator(".fortune-note").count(),0);
-        await click(".item > summary");
-        await click('[data-axis="'+i+'"]');
-        assert(await p.isVisible(".item[open] .explain b"));
-        await fit();
-      }
-      assert.equal(bodies.length,n);
     };
     assert.equal(await p.inputValue("#day"),"");
     assert.equal(await p.inputValue("#prefecture"),"東京都");
@@ -94,9 +75,11 @@ for (const width of [1280, 390, 320]) {
       assert.match(await p.innerText(".privacy"),/保存しません/);
       assert(await p.locator(".privacy").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
     }
-    await unscored();
-    await p.press("#back","Enter");
-    assert.equal(await focus(),"unknown");
+    assert.equal(await p.locator("#unknown, .reading-help").count(),0);
+    assert.doesNotMatch(await p.innerText("#birth"),/入力せず解説|出生時刻がわからなくても/);
+    assert.doesNotMatch(await p.locator('meta[name="description"]').getAttribute('content'),/入力は不要|採点なし/);
+    assert.equal(await p.locator("#birth button").count(),1);
+    assert.equal(await p.innerText("#submit"),"4つの力を診断する");
     assert(await p.isVisible("#day"));
     await click("#submit");
     assert.equal(await focus(),"day");
@@ -330,8 +313,6 @@ for (const width of [1280, 390, 320]) {
     await scored();
     assert.match(await p.innerText(".overview"),/太陽が星座の境界付近.*参考値/);
     assert.deepEqual(bodies.at(-1),{day:"2000-03-20",clock:"16:35",latitude:26.2125,longitude:127.68111,zone:"Asia/Tokyo",fold:null});
-    await click("#back");
-    await unscored();
     await reset();
     await dates("1991-02-04","11:37");
     await scored();

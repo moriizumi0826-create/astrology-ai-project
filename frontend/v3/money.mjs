@@ -3,14 +3,12 @@ import { PREFECTURES, prefectureLocation } from "./alignment-prefectures.mjs";
 import { EMPTY_BIRTH } from "./alignment-session.mjs";
 import { appendOutlook } from "./money-outlook.mjs";
 import { results } from "./money-result.mjs";
-import meanings from "./money-meanings.json";
 
 const $ = id => document.getElementById(id);
 const form = $("birth");
 const zone = "Asia/Tokyo";
 const today = new Intl.DateTimeFormat("sv-SE", {timeZone:zone});
 let request;
-let readingOnly = false;
 for (const {name} of PREFECTURES) {
   const initial = name === EMPTY_BIRTH.prefecture;
   $("prefecture").add(new Option(name, name, initial, initial));
@@ -49,9 +47,7 @@ function changed(event) {
   if (id === "prefecture") describeLocation();
 }
 
-function showResults(data, guideOnly = false) {
-  readingOnly = guideOnly;
-  $("back").textContent = readingOnly ? "← 個別診断に戻る" : "← 入力を直す";
+function showResults(data) {
   results($("result"), data);
   if (!data.reason) appendOutlook($("result"), data.outlook);
   $("intro").hidden = true;
@@ -59,12 +55,6 @@ function showResults(data, guideOnly = false) {
   $("result").focus({preventScroll:true});
   window.scrollTo(0,0);
 }
-
-$("unknown").disabled = false;
-$("unknown").onclick = () => {
-  cancel();
-  showResults({reason:"出生情報を使わないため、全項目が未採点です。低い評価ではありません。", axes:meanings}, true);
-};
 
 form.oninput = changed;
 form.noValidate = true;
@@ -132,7 +122,7 @@ function clear() {
 function returnToForm(reset) {
   if (reset) clear();
   else back();
-  $(!reset && readingOnly ? "unknown" : "day").focus();
+  $("day").focus();
 }
 $("back").onclick = () => returnToForm(false);
 $("clear").onclick = () => returnToForm(true);
