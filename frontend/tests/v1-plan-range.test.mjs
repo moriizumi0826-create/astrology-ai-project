@@ -4,6 +4,7 @@ import {readFile} from "node:fs/promises"
 import {weights,goals,periods,birth,combine,interval,extraSize,lastDay,pick} from "../src/v1-plan-core.mjs"
 import {calculator,ageAt,windowFor,iso,activeAt,day,driver,featurePeriods,bandAt} from "../src/v1-plan-range.mjs"
 import {meaning} from "../src/v1-plan-meaning.mjs"
+import {viewFor,selectionAt,readingAt} from "../src/v1-plan-view.mjs"
 import {initialBirth} from "../src/v1-profile.mjs"
 
 const raw=path=>readFile(new URL("../public/"+path,import.meta.url))
@@ -16,6 +17,54 @@ const age=(goal,n,mode="until")=>({unit:"age",age:n,goal,mode})
 const month=(goal,m,mode="until")=>({unit:"month",month:m,goal,mode})
 const compute=calculator({sky,extra,db},profile)
 const natal=birth(sky,profile.date,profile.time,profile.lat,profile.lon)
+
+test("描画と読みは入力行の半開区間のみ。期限・開始の前後と空白に値を出さない",()=>{
+  const source=compute([age(3,30),age(4,35,"from")])
+  const {plans}=viewFor(source)
+  assert.deepEqual(plans.map(p=>p.bands.length),[2,1])
+  assert.deepEqual(source.plans.map(p=>p.bands.length),[4,2])
+  for(const p of plans){
+    assert.equal(p.samples[0].from,p.from)
+    assert.equal(p.samples.at(-1).to,p.to)
+    for(const t of [p.from-1,p.to])assert.equal(readingAt(p,t),null)
+    for(const t of [p.from,p.to-day])assert.ok(readingAt(p,t))
+    assert.ok(p.bands.every(b=>p.from<=b.from&&b.to<=p.to))
+    for(const s of p.samples){
+      assert.ok(s.from<=s.point&&s.point<s.to)
+      assert.equal(s.r,source.series.find(g=>g[0].from===s.r.from)[p.goal])
+    }
+  }
+  assert.equal(selectionAt(plans,plans[0].to,undefined,true),undefined)
+  assert.equal(selectionAt(plans,plans[1].from-day,undefined),undefined)
+  assert.equal(selectionAt(plans,plans[1].from,undefined),plans[1])
+})
+
+test("誕生日で切れた帯のピーク、年月指定、旧節目範囲、一日だけの期間",()=>{
+  const {plans:[p,legacy,one]}=viewFor(compute([age(3,27),month(0,"2036-12"),age(3,0)]))
+  const {rows,peak,band}=readingAt(p,p.mark)
+  assert.equal(iso(band.to-day),"2011-08-26")
+  assert.equal(rows.length,2)
+  assert.equal(peak.label,"2011年4〜6月")
+  assert.equal(rows[1].label,"2011/07/01〜2011/08/26")
+  assert.equal(iso(legacy.candidateStart),"2027-01-01")
+  assert.equal(iso(legacy.samples[0].from),"2032-01-01")
+  assert.equal(legacy.samples.length,20)
+  assert.equal(one.samples.length,1)
+  assert.equal(one.samples[0].label,"1984/08/26")
+  const [start,end]=viewFor(compute([month(3,"2011-08","from"),month(3,"2011-08")])).plans
+  assert.equal(iso(start.bands[0].from),"2011-08-01")
+  assert.equal(iso(end.bands.at(-1).to-day),"2011-08-31")
+})
+
+test("同じ期間にある三つの帯を行ID順に巡回し、範囲外の行を選ばない",()=>{
+  const {plans}=viewFor(compute([3,0,3].map((goal,i)=>({...age(goal,30),id:i+1}))))
+  const time=Date.parse("2011-08-01")
+  for(const id of [1,2,3]){
+    assert.equal(selectionAt(plans,time,id,true).id,id%3+1)
+    assert.equal(selectionAt(plans,time,id).id,id)
+  }
+  assert.equal(selectionAt(plans,plans[0].to,1,true),undefined)
+})
 
 test("特徴期は同方向・同主因の連続期に限定。両側の境界、同率、弱い期・欠測・端",()=>{
   const plan={labels:db.labels[3],w:db.wishes[3],goal:3}

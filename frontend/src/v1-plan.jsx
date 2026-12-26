@@ -3,7 +3,8 @@ import {createRoot} from "react-dom/client"
 import {birthPlace,birthPlaces,initialBirth} from "./v1-profile.mjs"
 import {normalizeBirthDate, normalizeBirthTime} from "./birth-input.mjs"
 import {goals, weights, birth, extraSize, hash} from "./v1-plan-core.mjs"
-import {calculator,ageAt,bandAt,driver,clamp,day,today,iso} from "./v1-plan-range.mjs"
+import {calculator,ageAt,driver,clamp,day,today,iso} from "./v1-plan-range.mjs"
+import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
 import {Graph,colors} from "./v1-plan-graph.jsx"
 import {meaning} from "./v1-plan-meaning.mjs"
 import "./v1-plan.css"
@@ -72,46 +73,42 @@ function Wishes({items,change,remove,add}){
 
 function span(born,b){
   const age=t=>Math.floor(ageAt(born,t))
-  const month=t=>iso(t).slice(0,7).replace("-","年")+"月"
   const a=age(b.from),z=age(b.to-day)
-  return (a===z?a:a+"〜"+z)+"歳　"+month(b.from)+"〜"+month(b.to-day)
+  return (a===z?a:a+"〜"+z)+"歳　"+dateSpan(b)
 }
 
 function Reading({map,time,focus}){
-  const group=map.series.find(g=>g[0].from<=time&&time<g[0].to)
-  const selected=map.plans.find(p=>p.id===focus)||map.plans[0]
-  const visible=[selected]
-  for(const p of map.plans){
-    if(bandAt(p,time)&&!visible.some(other=>p.goal===other.goal))visible.push(p)
-  }
+  const p=selectionAt(map.plans,time,focus)
+  const reading=readingAt(p,time)
+  if(!reading)return null
+  const {sample,band,rows,peak}=reading
+  const {r}=sample,d=driver(p,r)
   return <section className="reading" aria-live="polite">
     <h2>この時期</h2>
-    {visible.map(p=>{
-      const r=group[p.goal],band=bandAt(p,time),d=driver(p,r)
-      const rows=band?map.series.map(g=>g[p.goal]).filter(q=>q.from>=band.from&&q.to<=band.to):[]
-      const peak=rows.reduce((a,b)=>!a||band.sign*(b.score-a.score)>0?b:a,null)
-      return <div className="insight" key={p.id} style={{"--tone":colors[p.slot]}} data-selected={p===selected}>
-        <div className="row"><strong>{p.slot+1}　{goals[p.goal]}</strong>
-          {d&&Math.abs(r.score-50)>=2&&<span>{d.axis}・{d.sign>0?"追い風":"逆風"}</span>}
-        </div>
-        <small className="period">{band?span(map.born,band):r.label}</small>
-        <p>{meaning(p,r)}{rows.length>1&&
-          (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
-        {r.score!=null&&<details>
-          <summary>点数と星の配置</summary>
-          {band&&<p>{rows.map(q=>q.label+" "+fmt(q.score)+"点").join(" ／ ")}</p>}
-          <Evidence plan={p} r={r}/>
-        </details>}
+    <div className="insight" key={p.id} style={{"--tone":colors[p.slot]}} data-selected="true">
+      <div className="row"><strong>{p.slot+1}　{goals[p.goal]}</strong>
+        {d&&Math.abs(r.score-50)>=2&&<span>{d.axis}・{d.sign>0?"追い風":"逆風"}</span>}
       </div>
-    })}
+      <small className="period">{band?span(map.born,band):sample.label}</small>
+      <p>{meaning(p,r)}{rows.length>1&&
+        (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
+      {r.score!=null&&<details>
+        <summary>点数と星の配置</summary>
+        {band&&<p>{rows.map(q=>q.label+" "+fmt(q.r.score)+"点").join(" ／ ")}</p>}
+        {(sample.partial||rows.some(q=>q.partial))&&<p>端の期間の点数は暦の四半期の値です。</p>}
+        <Evidence plan={p} r={r} partial={sample.partial}/>
+      </details>}
+    </div>
   </section>
 }
 
-function Evidence({plan,r,summary=true}){
+function Evidence({plan,r,summary=true,partial=false}){
   const d=driver(plan,r)
+  const showHit=!summary||contains(plan,r.hit.date)
   return <>
     {summary&&<p className="numbers">目安 {fmt(r.score)} / 100　追い風 {fmt(r.plus)}　逆風 {fmt(r.minus)}</p>}
-    <p>{r.label}のうち判定できた{r.days}日。 配置の一例　{r.why.split("。")[0]}。</p>
+    {!partial&&<p>{r.label}のうち判定できた{r.days}日。</p>}
+    {showHit&&<p>配置の一例　{r.why.split("。")[0]}。</p>}
     {d&&<p>最も影響した項目　{d.axis}（配分後の差 {d.value>0?"+":""}{fmt(d.value)}）</p>}
     <table>
       <caption>配分は追い風／逆風の順。各点は配分前の平均</caption>
@@ -119,7 +116,7 @@ function Evidence({plan,r,summary=true}){
       <tbody>{r.v.map((v,i)=><tr key={i}><th scope="row">{plan.labels[i]}</th>
         <td>{plan.w[i].join(" / ")}</td><td>{fmt(v[0])}</td><td>{fmt(v[1])}</td></tr>)}</tbody>
     </table>
-    <p>採用したハウス番号　{r.hit.houses.map(x=>x+1).join("・")||"使用なし"}。太陽、上昇星座の順で判定できた基準のみ。</p>
+    {showHit&&<p>採用したハウス番号　{r.hit.houses.map(x=>x+1).join("・")||"使用なし"}。太陽、上昇星座の順で判定できた基準のみ。</p>}
   </>
 }
 
@@ -206,7 +203,7 @@ function App(){
   const {map,error}=useMemo(()=>{
     try{
       const result=calc?.(items)
-      return {map:result?.plans.length?result:null,error:result?.issues.join(" ")}
+      return {map:result?.plans.length?viewFor(result):null,error:result?.issues.join(" ")}
     }
     catch(e){return {error:e.message}}
   },[calc,items])
