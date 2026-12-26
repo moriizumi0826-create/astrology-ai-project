@@ -113,7 +113,9 @@ async function run(){
         if(plan){
           // Explicitly use the original single-goal case, not the new two-row preview.
           await click('[aria-label="望み 2 を外す"]')
-          await page.selectOption('[aria-label="望み 1"]','0')
+          await click('.wish .goal')
+          await click('dialog .choices button:has-text("仕事")')
+          await click('dialog .choices button:has-text("独立")')
           await page.selectOption('[aria-label="年齢または年月 1"]','month')
           await page.fill('input[type=month]','2036-12')
         }

@@ -1,8 +1,8 @@
-import React, {useState, useRef, useEffect, useMemo} from "react"
+import React, {useState, useRef, useEffect, useLayoutEffect, useMemo} from "react"
 import {createRoot} from "react-dom/client"
 import {birthPlace,birthPlaces,initialBirth} from "./v1-profile.mjs"
 import {normalizeBirthDate, normalizeBirthTime} from "./birth-input.mjs"
-import {goals, weights, birth, extraSize, hash} from "./v1-plan-core.mjs"
+import {categories, goals, weights, birth, extraSize, hash} from "./v1-plan-core.mjs"
 import {calculator,ageAt,driver,clamp,day,today,iso} from "./v1-plan-range.mjs"
 import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
 import {Graph,colors} from "./v1-plan-graph.jsx"
@@ -40,16 +40,62 @@ async function load(){
   return {db,sky,extra}
 }
 
+function GoalPicker({goal,choose,dismiss}){
+  const dialog=useRef(null)
+  const [category,setCategory]=useState(null)
+  const last=useRef(null)
+  useLayoutEffect(()=>{
+    const el=dialog.current
+    if(!el.open)el.showModal()
+    const buttons=el.querySelectorAll(".choices button")
+    const backIndex=category?0:categories.indexOf(last.current)
+    buttons[Math.max(0,backIndex)].focus({preventScroll:true})
+  },[category])
+  function navigate(e){
+    const buttons=Array.from(e.currentTarget.querySelectorAll("button"))
+    const i=buttons.indexOf(e.target)
+    const steps={ArrowDown:i+1,ArrowRight:i+1,ArrowUp:i-1,ArrowLeft:i-1,Home:0,End:buttons.length-1}
+    if(!Object.hasOwn(steps,e.key))return
+    e.preventDefault()
+    buttons[(steps[e.key]+buttons.length)%buttons.length].focus()
+  }
+  return <dialog ref={dialog} className="goalPicker" aria-labelledby="goal-title" onClose={dismiss}
+    onClick={e=>{if(e.target===dialog.current)dialog.current.close()}}>
+    <section>
+      <h2 id="goal-title">{category?category.name+"の望み":"分野を選ぶ"}</h2>
+      <div className="choices" onKeyDown={navigate}>
+        {category?category.ids.map(id=>
+          <button type="button" key={id} aria-label={goals[id]} aria-pressed={goal===id} onClick={()=>{
+            dialog.current.close()
+            choose(id)
+          }}>{goals[id]}</button>
+        ):categories.map(c=>
+          <button type="button" key={c.name} onClick={()=>{last.current=c;setCategory(c)}}>
+            {c.name}<span aria-hidden="true">›</span>
+          </button>)}
+      </div>
+      <div className="row">
+        {category&&<button type="button" onClick={()=>setCategory(null)}>分野に戻る</button>}
+        <button type="button" onClick={()=>dialog.current.close()}>キャンセル</button>
+      </div>
+    </section>
+  </dialog>
+}
+
 function Wishes({items,change,remove,add}){
+  const [picker,setPicker]=useState(null)
+  const trigger=useRef(null)
   return <section className="wishes" aria-label="望みと目標">
     <div className="wish titles"><b>望み</b><b>目標時期</b></div>
     {items.map((item,i)=>{
       const {id,goal,unit,age,month,mode}=item
       const set=value=>change(id,value)
       return <div className="wish" key={id} style={{"--tone":colors[i]}}>
-        <select aria-label={"望み "+(i+1)} value={goal} onChange={e=>set({goal:+e.target.value})}>
-          {goals.map((g,j)=><option key={g} value={j}>{g}</option>)}
-        </select>
+        <button type="button" className="goal" aria-haspopup="dialog" aria-expanded={picker?.id===id}
+          aria-label={"望み "+(i+1)+" "+goals[goal]} onClick={e=>{
+            trigger.current=e.currentTarget
+            setPicker(item)
+          }}>{goals[goal]}</button>
         <div className="when">
           <select aria-label={"年齢または年月 "+(i+1)} value={unit==="month"?"month":age}
             onChange={e=>set(e.target.value==="month"?{unit:"month"}:{unit:"age",age:+e.target.value})}>
@@ -68,6 +114,8 @@ function Wishes({items,change,remove,add}){
     <div className="row add">
       {items.length<3?<button onClick={add}>＋ 望みを追加</button>:<small>望みは3つまで</small>}
     </div>
+    {picker&&<GoalPicker goal={picker.goal} choose={goal=>change(picker.id,{goal})}
+      dismiss={()=>{setPicker(null);trigger.current?.focus({preventScroll:true})}}/>}
   </section>
 }
 
@@ -211,7 +259,8 @@ function App(){
   const time=map?clamp(selection.time??target.mark,map.from,map.to-day):null
   function change(id,value){
     setItems(items.map(p=>p.id===id?{...p,...value}:p))
-    select({focus:id,time:value.goal!=null&&map?time:undefined})
+    const plan=map?.plans.find(p=>p.id===id)
+    select({focus:id,time:value.goal!=null&&plan&&contains(plan,time)?time:undefined})
   }
   function remove(id){
     setItems(items.filter(p=>p.id!==id))

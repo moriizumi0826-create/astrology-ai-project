@@ -44,9 +44,21 @@ section{scroll-margin-top:12px}
 .wish+.wish{margin-top:6px}
 .titles,.add small,.nav small{color:var(--muted);font-size:13px}
 .wish select,.wish input[type=month]{margin:0;padding:4px 6px;min-height:42px}
-.wish>select{border-left:3px solid var(--tone)}
+.wish .goal{display:flex;align-items:center;justify-content:space-between;min-width:0;min-height:42px;text-align:left;line-height:1.4;padding:4px 8px;border-left:3px solid var(--tone)}
+.goal::after{content:"";flex:none;width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin:0 2px 0 4px}
+.goalPicker{position:fixed;inset:0;margin:clamp(10px,calc(50dvh - 204px),25dvh) auto auto;padding:0;width:min(360px,100% - 24px);max-height:calc(100dvh - 20px);color:inherit;background:#14253b;border:1px solid #536c89;border-radius:18px;box-shadow:0 12px 44px #05091588;overscroll-behavior:contain}
+.goalPicker::backdrop{background:#040d1dc4}
+.goalPicker section{padding:18px}
+.goalPicker h2{margin:0 0 14px}
+.choices{display:grid;gap:7px}
+.choices button{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;line-height:1.5}
+.choices span{color:var(--muted);font-size:22px;line-height:1}
+.choices button[aria-pressed=true]::after{content:"✓"}
+.goalPicker .row{margin-top:14px}
+.goalPicker .row button{font-size:14px;padding:6px 8px;background:none;border-color:transparent;color:var(--gold)}
+.goalPicker .row button:last-child{margin-left:auto;color:var(--muted)}
 .wish input[type=month]{grid-column:2}
-.wish button,.add button{min-height:38px;border:none;background:transparent;padding:0;color:var(--muted);font-size:21px}
+.wish button:not(.goal),.add button{min-height:38px;border:none;background:transparent;padding:0;color:var(--muted);font-size:21px}
 .add button{color:var(--gold);font-size:14px}
 .add{min-height:38px;gap:4px}
 .chart{margin-top:4px;padding:12px;border-radius:16px;background:linear-gradient(150deg,#21354e,#111e32);border:1px solid #3b536e;overflow-anchor:none}
@@ -82,7 +94,7 @@ svg text{font:12px system-ui;fill:#dbe6f7;text-anchor:middle}
   ol{padding-left:12px}
   li::before{left:-18px}
   table{font-size:13px}
-  .wish select,.wish input[type=month]{font-size:14px;padding:3px}
+  .wish select,.wish .goal,.wish input[type=month]{font-size:14px;padding:3px}
   .wish{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) 32px}
   .legend button{font-size:14px}
   .chart{padding:9px}
@@ -92,7 +104,7 @@ svg text{font:12px system-ui;fill:#dbe6f7;text-anchor:middle}
 @media(max-width:365px){
   main{width:calc(100% - 18px)}
   .wish,.when,.legend{gap:3px}
-  .wish select{font-size:13px;padding:1px}
+  .wish select,.wish .goal{font-size:13px;padding:1px}
   .legend button{font-size:12px}
   .legend small{font-size:11px}
   .insight .row{font-size:13px}

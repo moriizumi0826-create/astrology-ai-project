@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {readFile} from "node:fs/promises"
-import {weights,goals,periods,birth,combine,interval,extraSize,lastDay,pick} from "../src/v1-plan-core.mjs"
+import {weights,goals,categories,periods,birth,combine,interval,extraSize,lastDay,pick} from "../src/v1-plan-core.mjs"
 import {calculator,ageAt,windowFor,iso,activeAt,day,driver,featurePeriods,bandAt} from "../src/v1-plan-range.mjs"
 import {meaning} from "../src/v1-plan-meaning.mjs"
 import {viewFor,selectionAt,readingAt} from "../src/v1-plan-view.mjs"
@@ -104,7 +104,54 @@ test("目標の移動・重複で特徴期と同日の点を変えない。節�
   }
 })
 
-test("出生条件・時刻不明を含め7種の帯と説明が既存の純寄与と配置に一致",()=>{
+test("分野をまたいで重複や漏れなし。旧学び直し配分と新規4候補の軸",()=>{
+  assert.deepEqual(categories.map(c=>[c.name,...c.ids.map(id=>goals[id])]),[
+    ["学び","学業に専念","資格取得","留学"],["暮らし","引っ越し","移住"],["恋愛・家族","結婚"],
+    ["仕事","転職","仕事復帰","独立"],["事業","共同事業","事業拡大"]
+  ])
+  assert.equal(new Set(categories.flatMap(c=>c.ids)).size,goals.length)
+  assert.deepEqual(db.labels[1],["学び","挑戦","協力","定着"])
+  assert.deepEqual(db.labels.slice(7),[["学び","定着"],["学び","挑戦"],["協力","定着"],["挑戦","定着"]])
+})
+
+test("留学・移住は両側を指定比率にし、転職・仕事復帰との波と解説を区別",()=>{
+  for(const [a,b,first] of [[8,5,60],[10,4,40]]){
+    const {plans:[x,y]}=compute([age(a,30),age(b,30)])
+    assert.deepEqual(x.w,[[first,first],[100-first,100-first]])
+    assert.deepEqual(y.w,[[50,50],[50,50]])
+    assert.deepEqual(x.rows.map(r=>r.v),y.rows.map(r=>r.v))
+    assert.notDeepEqual(x.rows.map(r=>r.score),y.rows.map(r=>r.score))
+    for(const r of x.rows)assert.notEqual(meaning(x,r),meaning(y,r))
+  }
+})
+
+test("等分時の構成を復元して他9種の節目と波を照合。留学と移住の変更後の数値を固定",()=>{
+  const before=structuredClone(db)
+  before.wishes[8]=before.wishes[5]
+  before.wishes[10]=before.wishes[4]
+  const equal=calculator({sky,extra,db:before},profile)
+  const common=[0,1,2,3,4,5,6,7,9]
+  for(const ids of [[0,1,2],[3,4,5],[6,7,9]]){
+    const items=ids.map(goal=>month(goal,"2036-12"))
+    const old=equal(items),now=compute(items)
+    assert.deepEqual(now.plans,old.plans)
+    const series=map=>map.series.map(g=>common.map(i=>g[i]))
+    assert.deepEqual(series(now),series(old))
+  }
+  const items=[age(3,30),age(4,35,"from")]
+  const old=equal(items),now=compute(items)
+  for(const [a,b] of [[8,5],[10,4]]){
+    assert.ok(old.series.every(g=>g[a].score===g[b].score))
+    assert.ok(now.series.some(g=>g[a].score!==g[b].score))
+  }
+  const group=now.series.find(g=>iso(g[0].from)==="2014-07-01")
+  assert.deepEqual([5,8,4,10].map(i=>[group[i].plus,group[i].minus,group[i].score].map(n=>n.toFixed(3))),[
+    ["41.415","25.811","57.802"],["40.926","24.791","58.068"],
+    ["37.484","29.841","53.822"],["36.209","29.626","53.292"]
+  ])
+})
+
+test("出生条件・時刻不明を含め11種の帯と説明が既存の純寄与と配置に一致",()=>{
   for(const conditions of [profile,{...profile,date:"1992-04-18",time:"08:00",lat:35.68,lon:139.76},{...profile,unknown:true}]){
     const run=calculator({sky,extra,db},conditions)
     for(const goal of goals.keys()){
@@ -141,7 +188,7 @@ test("誕生日、平年の2月末、空白と重複、目標日を含む片側�
   assert.equal(iso(windowFor(born,month(3,"2028-02","from")).mark),"2028-02-01")
 })
 
-test("年月期限の互換範囲は旧3種のみ。追加4種は強調した5年内だけで候補を計算",()=>{
+test("年月期限の互換範囲は旧3種のみ。追加8種は対象の5年内だけで候補を計算",()=>{
   for(const goal of goals.keys()){
     for(const m of ["2026-12","2027-01","2036-12","2037-01"]){
       for(const mode of ["from","until"]){
@@ -190,21 +237,22 @@ test("既存の年月指定の数値・根拠・節目、新旧暦の境界、�
   assert.throws(()=>interval(sky,db,natal,lastDay-day,lastDay,[0]))
 })
 
-test("7種を同時に計算。目標時期・強調や重複を変えても同日同点。結婚以外の追加分は既存軸の両側平均",()=>{
+test("11種を同時に計算。目標時期・強調や重複を変えても同日同点。配分を両側で検算",()=>{
   const first=compute([age(3,30),age(4,35,"from")])
   const changed=compute([age(5,30),age(0,35),age(6,40)])
   const repeated=compute([age(5,30),age(5,35),age(5,40)])
-  assert.equal(goals.length,7)
+  assert.equal(goals.length,11)
   assert.deepEqual(db.labels[3],["関係の進展","絆の深まり"])
   assert.deepEqual(changed.series,repeated.series)
   const shared=changed.series.filter(g=>g[0].from>=first.from&&g[0].to<=first.to)
   assert.ok(shared.length>=60)
   assert.deepEqual(first.series,shared)
   for(const g of first.series){
-    for(const [i,pair] of [[4,[1,3]],[5,[0,1]],[6,[1,2]]]){
+    for(const [i,pair] of [[4,[1,3]],[5,[0,1]],[6,[1,2]],[7,[0,3]],[8,[0,1]],[9,[2,3]],[10,[1,3]]]){
       assert.deepEqual(g[i].v,pair.map(k=>g[0].v[k]))
+      const portion=({8:0.6,10:0.4})[i]??0.5
       for(const [s,key] of [[0,"plus"],[1,"minus"]])
-        assert.ok(Math.abs(g[i][key]-(g[i].v[0][s]+g[i].v[1][s])/2)<1e-10)
+        assert.ok(Math.abs(g[i][key]-(g[i].v[0][s]*portion+g[i].v[1][s]*(1-portion)))<1e-10)
     }
     assert.equal(g[3].score,combine(g[3].v,db.wishes[3]).score)
     assert.notDeepEqual(g[3].v,g[4].v)

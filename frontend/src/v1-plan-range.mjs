@@ -1,4 +1,4 @@
-import {birth, goals, interval, lastDay, pick} from "./v1-plan-core.mjs"
+import {birth, goals, interval, lastDay, legacyKeys, pick} from "./v1-plan-core.mjs"
 
 export const day=86400000
 export const iso=t=>new Date(t).toISOString().slice(0,10)
@@ -36,7 +36,7 @@ export function windowFor(born,item){
   }
   const from=until?Math.max(born,byAge?anniversary(born,+age-5):Date.UTC(new Date(mark).getUTCFullYear()-5,new Date(mark).getUTCMonth()+1,1)):mark
   const to=until?mark+day:Math.min(lastDay,byAge?anniversary(born,+age+5):anniversary(mark,5))
-  const legacy=["独立","学び直し","共同事業"].includes(goals[item.goal])&&
+  const legacy=!!legacyKeys[item.goal]&&
     !byAge&&until&&month>="2027-01"&&month<="2036-12"
   return {...item,label:label+(until?"までに":"ごろから"),mark,from,to,legacy,
     candidateStart:legacy?Date.UTC(2027,0,1):from}

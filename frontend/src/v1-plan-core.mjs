@@ -1,8 +1,22 @@
 export const hash = "D94B6F40289B29936DAE4E3DD2E2EFD00D1AE385FA99978FC52DF93FF8BFD801"
 export const axes = ["学び","挑戦","協力","定着"]
-export const goals = ["独立","学び直し","共同事業","結婚","仕事復帰","転職","事業拡大"]
+// Keep the CSV keys and the first seven calculation IDs stable.
+export const legacyKeys = ["独立","学び直し","共同事業"]
 const fields = [...axes,"関係の進展","絆の深まり"]
-const pairs = [["関係の進展","絆の深まり"],["挑戦","定着"],["学び","挑戦"],["挑戦","協力"]]
+const pairs = {
+  結婚:["関係の進展","絆の深まり"],仕事復帰:["挑戦","定着"],
+  転職:["学び","挑戦"],事業拡大:["挑戦","協力"],
+  資格取得:["学び","定着"],留学:["学び","挑戦"],
+  引っ越し:["協力","定着"],移住:["挑戦","定着"]
+}
+export const goals = ["独立","学業に専念","共同事業",...Object.keys(pairs)]
+export const categories = [
+  {name:"学び",ids:[1,7,8]},
+  {name:"暮らし",ids:[9,10]},
+  {name:"恋愛・家族",ids:[3]},
+  {name:"仕事",ids:[5,4,0]},
+  {name:"事業",ids:[2,6]}
+]
 const names = "太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星".split(" ")
 const sides = ["追い風","逆風"]
 const seq = n => Array.from({length:n},(_,i)=>i)
@@ -43,11 +57,13 @@ export async function weights(bytes){
   })
   const houses=seq(12).map(i=>values(table.get("ハウス"+(i+1))))
   const angles=[0,60,90,120,180].map(a=>({a,c:sides.map(s=>num(table.get("アスペクト"+a),s+"係数"))}))
-  const wishes=goals.slice(0,3).map(g=>axes.map(a=>sides.map(s=>num(table.get("望み"+g),a+"_"+s))))
+  const wishes=legacyKeys.map(g=>axes.map(a=>sides.map(s=>num(table.get("望み"+g),a+"_"+s))))
   const groups=wishes.map(()=>[0,1,2,3])
-  for(const pair of pairs){
+  for(const [name,pair] of Object.entries(pairs)){
     groups.push(pair.map(a=>fields.indexOf(a)))
-    wishes.push(pair.map(()=>sides.map(()=>100/pair.length)))
+    // Both signs use the same proportions. CSV points remain untouched.
+    const first=name==="留学"?60:name==="移住"?40:50
+    wishes.push([first,100-first].map(weight=>sides.map(()=>weight)))
   }
   for(const w of wishes) for(const s of [0,1]) check(w.reduce((sum,p)=>sum+p[s],0)===100)
   return {planets,houses,angles,wishes,groups,labels:groups.map(g=>g.map(i=>fields[i]))}
