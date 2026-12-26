@@ -65,10 +65,11 @@ async function run(){
         const location=plan?page.getByLabel('出生地（日本国内）'):page.locator(place)
         const submit=plan?'button.primary':money?'form button':'#go'
         const open=money?'.settings summary':'#edit summary'
-        const ready=money?'.plot':plan?'article .numbers':'#result'
+        const ready=money||plan?'.plot':'#result'
         const verify=async()=>{
           await page.waitForSelector(ready)
           if(plan){
+            if(!await page.isVisible('article .numbers'))await click('.schedule > summary')
             const actual=await page.locator('article').evaluateAll(list=>list.map(n=>[
               +n.querySelector('select').value,...n.querySelector('.numbers').textContent.match(/\d+\.\d+/g)
             ]))
@@ -94,7 +95,9 @@ async function run(){
           if(plan){
             assert.equal(await page.getByLabel('北緯').inputValue(),String(requested.latitude))
             assert.equal(await page.getByLabel('東経').inputValue(),String(requested.longitude))
-            assert.equal(await page.locator('article').count(),0)
+            await page.waitForSelector('.plot')
+            assert.equal(await page.locator('.legend button').count(),2)
+            await click('.editor > summary')
           }else{
             await click(open)
             assert.match(await page.innerText('details[open]'),/35\.8078.*139\.7241/)
@@ -107,9 +110,16 @@ async function run(){
         if(!plan)await verify()
         await initialForm()
         await page.screenshot({path:'dist/profile-'+kind+'-'+width+'.png',fullPage:true})
+        if(plan){
+          // Explicitly use the original single-goal case, not the new two-row preview.
+          await click('[aria-label="望み 2 を外す"]')
+          await page.selectOption('[aria-label="望み 1"]','0')
+          await page.selectOption('[aria-label="年齢または年月 1"]','month')
+          await page.fill('input[type=month]','2036-12')
+        }
         await click(submit)
         await verify()
-        if(plan){await click(submit);await verify()}
+        if(plan){await click('.editor > summary');await click(submit);await verify();await click('.editor > summary')}
         else await click(open)
         await location.selectOption('埼玉県')
         await page.fill('input[type=time]','08:00')

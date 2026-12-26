@@ -1,6 +1,8 @@
 export const hash = "D94B6F40289B29936DAE4E3DD2E2EFD00D1AE385FA99978FC52DF93FF8BFD801"
 export const axes = ["学び","挑戦","協力","定着"]
-export const goals = ["独立","学び直し","共同事業"]
+export const goals = ["独立","学び直し","共同事業","結婚","仕事復帰","転職","事業拡大"]
+const fields = [...axes,"関係の進展","絆の深まり"]
+const pairs = [["関係の進展","絆の深まり"],["挑戦","定着"],["学び","挑戦"],["挑戦","協力"]]
 const names = "太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星".split(" ")
 const sides = ["追い風","逆風"]
 const seq = n => Array.from({length:n},(_,i)=>i)
@@ -32,7 +34,7 @@ export async function weights(bytes){
     check(r?.[k]?.trim() && Number.isFinite(+r[k]))
     return +r[k]
   }
-  const values=r=>axes.map(a=>sides.map(s=>num(r,a+"_"+s)))
+  const values=r=>fields.map(a=>sides.map(s=>num(r,a+"_"+s)))
   const planets=names.map(n=>{
     const r=table.get("天体"+n)
     return {v:values(r),text:r["解釈・用途"],
@@ -41,9 +43,14 @@ export async function weights(bytes){
   })
   const houses=seq(12).map(i=>values(table.get("ハウス"+(i+1))))
   const angles=[0,60,90,120,180].map(a=>({a,c:sides.map(s=>num(table.get("アスペクト"+a),s+"係数"))}))
-  const wishes=goals.map(g=>values(table.get("望み"+g)))
+  const wishes=goals.slice(0,3).map(g=>axes.map(a=>sides.map(s=>num(table.get("望み"+g),a+"_"+s))))
+  const groups=wishes.map(()=>[0,1,2,3])
+  for(const pair of pairs){
+    groups.push(pair.map(a=>fields.indexOf(a)))
+    wishes.push(pair.map(()=>sides.map(()=>100/pair.length)))
+  }
   for(const w of wishes) for(const s of [0,1]) check(w.reduce((sum,p)=>sum+p[s],0)===100)
-  return {planets,houses,angles,wishes}
+  return {planets,houses,angles,wishes,groups,labels:groups.map(g=>g.map(i=>fields[i]))}
 }
 
 // 360度をまたぐ動きは始点からの連続した変位として扱う。
@@ -104,7 +111,7 @@ export function multiplier(p,pos,i){
 }
 
 export function combine(v,w){
-  check(v.length===4 && v.every(p=>p.length===2 && p.every(Number.isFinite)))
+  check(v.length===w.length && v.length>0 && v.every(p=>p.length===2 && p.every(Number.isFinite)))
   const [plus,minus]=[0,1].map(s=>v.reduce((sum,p,i)=>sum+p[s]*w[i][s]/100,0))
   check(Number.isFinite(plus+minus))
   return {plus,minus,score:Math.min(100,Math.max(0,50+(plus-minus)/2))}
@@ -112,49 +119,75 @@ export function combine(v,w){
 
 export function periods(sky,db,natal,goal,end){
   check(Number.isInteger(end)&&end>=1&&end<=120)
-  const w=db.wishes[goal], P=db.planets
-  const from=m=>Date.UTC(2027,m,1)
-  return seq(Math.ceil(end/3)).map(q=>{
-    const stop=from(Math.min(end,q*3+3))
-    const totals=axes.map(()=>[0,0])
-    let days=0,skipped=0,hit=null,ret=null
-    for(let date=from(q*3);date<stop;date+=day){
-      const off=(date-start)/day*44+24
-      const pos=seq(10).map(i=>sky[off+i*2])
-      check(pos.every(z=>z>=0&&z<=360))
-      let count=0
-      for(let i=0;i<10;i++){
-        const m=multiplier(P[i],pos,i)
-        const houses=[natal.solar,natal.asc].filter(s=>s!==null)
-          .map(s=>(Math.floor(mod(pos[i])/30)-s+12)%12)
-        for(let j=0;j<10;j++){
-          const [x,width]=natal.ranges[j]
-          const d=dist(pos[i],x)
-          const angle=db.angles.find(o=>Math.abs(d-o.a)<2+width)
-          if(!angle) continue
-          const err=Math.abs(d-angle.a)+width
-          if(err>=2){skipped++;continue}
-          count++
+  const rows=[]
+  for(let m=0;m<end;m+=3){
+    const from=Date.UTC(2027,m,1), to=Date.UTC(2027,Math.min(m+3,end),1)
+    rows.push({...interval(sky,db,natal,from,to,[goal])[0],q:m/3})
+  }
+  return rows
+}
+
+export const lastDay = Date.UTC(2122,0,1)
+const extraStart = Date.UTC(2037,0,1)
+export const extraSize = (lastDay-extraStart)/day*10
+
+// Half-open JST calendar dates, represented as UTC day numbers. Share each
+// transit scan across wishes, keeping independent leading events and weights.
+export function interval(sky,db,natal,from,to,ids,extra){
+  check(from>=start && from<to && to<=lastDay)
+  const P=db.planets
+  const totals=fields.map(()=>[0,0])
+  const tracks=ids.map(id=>({group:db.groups[id],w:db.wishes[id],hit:null,ret:null}))
+  let days=0,skipped=0
+  const values=new Float64Array(fields.length*2)
+  for(let date=from;date<to;date+=day){
+    const future=date>=extraStart
+    const off=future?(date-extraStart)/day*10:(date-start)/day*44+24
+    const pos=seq(10).map(i=>future?extra?.[off+i]:sky[off+i*2])
+    check(pos.every(z=>Number.isFinite(z)&&z>=0&&z<=360))
+    let count=0
+    for(let i=0;i<10;i++){
+      const m=multiplier(P[i],pos,i)
+      const houses=[natal.solar,natal.asc].filter(s=>s!==null)
+        .map(s=>(Math.floor(mod(pos[i])/30)-s+12)%12)
+      for(let j=0;j<10;j++){
+        const [x,width]=natal.ranges[j]
+        const d=dist(pos[i],x)
+        const angle=db.angles.find(o=>Math.abs(d-o.a)<2+width)
+        if(!angle) continue
+        const err=Math.abs(d-angle.a)+width
+        if(err>=2){skipped++;continue}
+        count++
+        for(let a=0;a<fields.length;a++) for(let s=0;s<2;s++){
+          const rel=houses.reduce((sum,b)=>sum+db.houses[b][a][s],0)
+          const val=P[i].v[a][s]*(0.6+0.08*Math.max(...P[j].v[a]))*
+            angle.c[s]*(1-err/2)*(1+0.125*rel)*5*m
+          totals[a][s]+=val
+          values[a*2+s]=val
+        }
+        for(const track of tracks){
+          const {group,w,hit,ret}=track
           let power=0
-          for(let a=0;a<4;a++) for(let s=0;s<2;s++){
-            const rel=houses.reduce((sum,b)=>sum+db.houses[b][a][s],0)
-            const val=P[i].v[a][s]*(0.6+0.08*Math.max(...P[j].v[a]))*
-              angle.c[s]*(1-err/2)*(1+0.125*rel)*5*m
-            totals[a][s]+=val
-            power+=val*w[a][s]/100
-          }
-          if(power>0 && (!hit||power>hit.power)) hit={power,date,i,j,angle:angle.a,houses}
-          if(i===j&&(i===5||i===6)&&angle.a===0&&power>0&&(!ret||err<ret.err)) ret={err,date,i}
+          for(let a=0;a<group.length;a++) for(let s=0;s<2;s++)
+            power+=values[group[a]*2+s]*w[a][s]/100
+          if(power>0 && (!hit||power>hit.power)) track.hit={power,date,i,j,angle:angle.a,houses}
+          if(i===j&&(i===5||i===6)&&angle.a===0&&power>0&&(!ret||err<ret.err)) track.ret={err,date,i}
         }
       }
-      if(count) days++
     }
-    const label=(2027+Math.floor(q/4))+"年"+(q%4*3+1)+"〜"+((Math.min(end,3*q+3)-1)%12+1)+"月"
-    if(!days||!hit) return {q,label,days,skipped,score:null}
-    const v=totals.map(pair=>pair.map(x=>x/days))
+    if(count) days++
+  }
+  const l=new Date(from),r=new Date(to-day)
+  const full=l.getUTCDate()===1 && new Date(to).getUTCDate()===1
+  const label=full?l.getUTCFullYear()+"年"+(l.getUTCMonth()+1)+"〜"+(r.getUTCMonth()+1)+"月":
+    l.getUTCFullYear()+"年"+(l.getUTCMonth()+1)+"/"+l.getUTCDate()+"〜"+(r.getUTCMonth()+1)+"/"+r.getUTCDate()
+  return tracks.map(({group,w,hit,ret})=>{
+    const common={from,to,label,days,skipped}
+    if(!days||!hit) return {...common,score:null}
+    const v=group.map(i=>totals[i].map(x=>x/days))
     const why=new Date(hit.date).toISOString().slice(5,10)+" の"+names[hit.i]+
       "と出生時の"+names[hit.j]+"が"+hit.angle+"°付近。"+P[hit.i].text+"。"
-    return {q,label,days,skipped,v,hit,why,ret:ret?names[ret.i]+"の回帰候補":"",...combine(v,w)}
+    return {...common,v,hit,why,ret:ret?names[ret.i]+"の回帰候補":"",...combine(v,w)}
   })
 }
 

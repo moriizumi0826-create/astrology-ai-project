@@ -89,7 +89,7 @@ test("初稿の試算内訳と両側およびスコアを360区間照合",async(
         assert.ok(raw.every(x=>x.trim()!==""))
         return raw.map(Number)
       })
-      for(const w of db.wishes){
+      for(const w of db.wishes.slice(0,3)){
         const expected=combine(v,w),actual=combine(row.v,w)
         for(const k of ["plus","minus","score"]) max=Math.max(max,Math.abs(expected[k]-actual[k]))
         count++
@@ -101,11 +101,34 @@ test("初稿の試算内訳と両側およびスコアを360区間照合",async(
   assert.ok(max<0.001)
 })
 
+test("追加4目標の両側を共通試算の項目から独立に平均して480区間照合",async()=>{
+  const {db,sky}=await fixture()
+  for(const p of db.planets)p.mult.fill(1)
+  const lines=(await readFile(vault+"/3機能の試算内訳.csv","utf8")).trim().split(/\r?\n/)
+  const ref=new Map(lines.slice(1).map(line=>{
+    const [id,period,axis,plus,minus]=line.split(",")
+    return [id+period+axis,[+plus,+minus]]
+  }))
+  const pairs=[["関係の進展","絆の深まり"],["挑戦","定着"],["学び","挑戦"],["挑戦","協力"]]
+  let count=0,max=0
+  for(const [i,e] of samples.entries())for(const [j,pair] of pairs.entries()){
+    for(const row of periods(sky,db,birth(sky,...e),j+3,120)){
+      const [a,b]=pair.map(axis=>ref.get("ABC"[i]+row.label+axis))
+      const plus=(a[0]+b[0])/2,minus=(a[1]+b[1])/2
+      max=Math.max(max,Math.abs(plus-row.plus),Math.abs(minus-row.minus),Math.abs(50+(plus-minus)/2-row.score))
+      count++
+    }
+  }
+  console.log({count,max})
+  assert.equal(count,480)
+  assert.ok(max<0.001)
+})
+
 test("現倍率での選定と時期・点数の比較",async()=>{
   const {db,sky}=await fixture()
   for(const [i,e] of samples.entries()){
     const n=birth(sky,...e)
-    const series=goals.map((g,j)=>{
+    const series=goals.slice(0,3).map((g,j)=>{
       const t=performance.now()
       const rows=periods(sky,db,n,j,120)
       const plan=pick(rows)

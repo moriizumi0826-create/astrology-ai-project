@@ -1,0 +1,89 @@
+import {birth, goals, interval, lastDay, pick} from "./v1-plan-core.mjs"
+
+export const day=86400000
+export const iso=t=>new Date(t).toISOString().slice(0,10)
+export const today=()=>Date.parse(iso(Date.now()+9*3600000))
+export const quarter=t=>{
+  const d=new Date(t)
+  return Date.UTC(d.getUTCFullYear(),Math.floor(d.getUTCMonth()/3)*3,1)
+}
+export const nextQuarter=(q,n=1)=>Date.UTC(new Date(q).getUTCFullYear(),new Date(q).getUTCMonth()+3*n,1)
+export function anniversary(born,n){
+  const b=new Date(born), y=b.getUTCFullYear()+n, m=b.getUTCMonth()
+  return Math.min(Date.UTC(y,m,b.getUTCDate()),Date.UTC(y,m+1,0))
+}
+export function ageAt(born,t){
+  const n=new Date(t).getUTCFullYear()-new Date(born).getUTCFullYear()
+  const whole=n-Number(t<anniversary(born,n))
+  const start=anniversary(born,whole)
+  return whole+(t-start)/(anniversary(born,whole+1)-start)
+}
+
+export function windowFor(born,item){
+  const {unit,age,month,mode}=item
+  const until=mode==="until", byAge=unit==="age"
+  let mark, label
+  if(byAge){
+    if(age==="" || !Number.isInteger(+age) || +age<0 || +age>90)throw Error("年齢は0〜90歳の整数で指定してください。")
+    mark=anniversary(born,+age)
+    label=Number(age)+"歳"
+  }else{
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error("目標の年月を入力してください。")
+    const [y,m]=month.split("-").map(Number)
+    mark=until?Date.UTC(y,m,0):Math.max(born,Date.UTC(y,m-1,1))
+    if(Date.UTC(y,m,0)<born || mark>=lastDay)throw Error("出生月から2121年12月までの年月を指定してください。")
+    label=y+"年"+m+"月"
+  }
+  const from=until?Math.max(born,byAge?anniversary(born,+age-5):Date.UTC(new Date(mark).getUTCFullYear()-5,new Date(mark).getUTCMonth()+1,1)):mark
+  const to=until?mark+day:Math.min(lastDay,byAge?anniversary(born,+age+5):anniversary(mark,5))
+  const legacy=["独立","学び直し","共同事業"].includes(goals[item.goal])&&
+    !byAge&&until&&month>="2027-01"&&month<="2036-12"
+  return {...item,label:label+(until?"までに":"ごろから"),mark,from,to,legacy,
+    candidateStart:legacy?Date.UTC(2027,0,1):from}
+}
+
+const ids=goals.map((_,i)=>i)
+export function calculator({sky,db,extra},profile){
+  const {date,time,unknown,lat,lon}=profile
+  const natal=birth(sky,date,unknown?"":time,+lat,+lon)
+  const born=Date.parse(date)
+  // Cache only complete calendar quarters for this in-memory birth chart.
+  const cache=new Map()
+  function rows(from,to){
+    const list=[]
+    for(let q=quarter(from);q<to;q=nextQuarter(q)){
+      const left=Math.max(from,q),right=Math.min(nextQuarter(q),to)
+      if(left===Math.max(q,born)&&right===nextQuarter(q)){
+        if(!cache.has(q))cache.set(q,interval(sky,db,natal,left,right,ids,extra))
+        list.push(cache.get(q))
+      }else list.push(interval(sky,db,natal,left,right,ids,extra))
+    }
+    return list
+  }
+  return items=>{
+    // 入力途中の行だけを除外し、他の行の番号と色を保つ。
+    const windows=[],issues=[]
+    items.forEach((item,slot)=>{
+      try{windows.push({...windowFor(born,item),slot})}
+      catch(e){issues.push((slot+1)+"行目　"+e.message)}
+    })
+    if(!windows.length)return {plans:[],issues}
+    const from=Math.max(born,quarter(Math.min(...windows.map(x=>x.from),anniversary(Math.min(...windows.map(x=>x.mark)),-1))))
+    const to=Math.min(lastDay,nextQuarter(quarter(Math.max(...windows.map(x=>x.to-day),anniversary(Math.max(...windows.map(x=>x.mark)),1)))))
+    const series=rows(from,to)
+    const plans=windows.map(w=>{
+      const list=rows(w.candidateStart,w.to).map((group,q)=>{
+        const r=group[w.goal]
+        // 出生直後の同じ位置を天体の一巡と誤認しない。従来の年表はそのまま。
+        const nearBirth=!w.legacy&&r.from<anniversary(born,1)
+        return {...r,q,ret:nearBirth?"":r.ret}
+      })
+      return {...w,rows:list,base:pick(list),natal,w:db.wishes[w.goal],labels:db.labels[w.goal]}
+    })
+    return {from,to,born,series,plans,issues}
+  }
+}
+
+export const activeAt=(plans,t)=>plans.filter(p=>t>=p.from&&t<p.to)
+export const center=row=>row.from+Math.floor((row.to-row.from)/day/2)*day
+export const clamp=(t,min,max)=>Math.min(max,Math.max(min,t))
