@@ -26,12 +26,12 @@ async function expected(){
   const ps=new Float32Array(bytes('v1-plan/sky.bin')), pw=await plan.weights(csv)
   const {date,time,latitude,longitude}=requested
   const natal=plan.birth(ps,date,time,latitude,longitude)
-  const steps=plan.pick(plan.periods(ps,pw,natal,0,120))
+  const displayed=plan.periods(ps,pw,natal,0,120).slice(-20).reverse()
   return {
     place:initialBirth.place,
     money:scores(period.values),
     love:year=>scores(love.forecast(ls,lw,love.birth(ls,date,time,requested),year)[0]),
-    plan:steps.map(s=>[s.q,s.score.toFixed(1),s.plus.toFixed(1),s.minus.toFixed(1)])
+    plan:displayed.map(s=>[s.label,s.score.toFixed(1),s.plus.toFixed(1),s.minus.toFixed(1)])
   }
 }
 async function run(){
@@ -69,11 +69,20 @@ async function run(){
         const verify=async()=>{
           await page.waitForSelector(ready)
           if(plan){
-            if(!await page.isVisible('article .numbers'))await click('.schedule > summary')
-            const actual=await page.locator('article').evaluateAll(list=>list.map(n=>[
-              +n.querySelector('select').value,...n.querySelector('.numbers').textContent.match(/\d+\.\d+/g)
-            ]))
+            assert.equal(await page.locator('.editor[open],.schedule,article').count(),0)
+            assert.equal(await page.locator('main > .reading:last-child').count(),1)
+            if(!await page.isVisible('.insight .numbers'))await click('.insight summary')
+            const actual=[]
+            const plot=page.locator('.plot')
+            for(let i=0;i<ref.plan.length;i++){
+              if(i)await plot.press('ArrowLeft')
+              // The heading may span several quarters. The graph always identifies the selected one.
+              actual.push([(await page.innerText('.nav small')).split('　').at(-1),
+                ...((await page.innerText('.insight .numbers')).match(/\d+\.\d+/g))])
+            }
             assert.deepEqual(actual,ref.plan)
+            for(let i=1;i<ref.plan.length;i++)await plot.press('ArrowRight')
+            assert.match(await page.innerText('.nav strong'),/2036\/12\/31/)
           }else{
             const text=await page.innerText(money?open:'#who')
             assert.match(text,/^初期値/)
@@ -97,6 +106,7 @@ async function run(){
             assert.equal(await page.getByLabel('東経').inputValue(),String(requested.longitude))
             await page.waitForSelector('.plot')
             assert.equal(await page.locator('.legend button').count(),2)
+            assert.equal(await page.locator('.editor[open]').count(),0)
             await click('.editor > summary')
           }else{
             await click(open)
@@ -146,7 +156,7 @@ async function run(){
       assert.deepEqual(errors,[])
       await page.close()
     }
-    console.log({money:ref.money,love2027:ref.love(2027),plan:ref.plan})
+    console.log({money:ref.money,love2027:ref.love(2027),planQuarters:ref.plan.length})
   }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

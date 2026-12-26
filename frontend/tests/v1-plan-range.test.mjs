@@ -188,10 +188,55 @@ test("誕生日、平年の2月末、空白と重複、目標日を含む片側�
   assert.equal(iso(windowFor(born,month(3,"2028-02","from")).mark),"2028-02-01")
 })
 
+test("頃は中央の予定日から両側へ30か月ずつ。月末・うるう年・出生月・暦末で範囲を丸める",()=>{
+  const bounds=(date,item)=>{
+    const {from,mark,to,label}=windowFor(Date.parse(date),item)
+    assert.ok(from<=mark&&mark<to)
+    return [iso(from),iso(mark),iso(to),label]
+  }
+  assert.deepEqual(bounds(profile.date,age(4,35,"around")),["2017-02-26","2019-08-26","2022-02-26","35歳頃"])
+  assert.deepEqual(bounds("1990-08-31",age(4,35,"around")),["2023-02-28","2025-08-31","2028-02-29","35歳頃"])
+  assert.deepEqual(bounds("1992-02-29",age(0,36,"around")),["2025-08-29","2028-02-29","2030-08-29","36歳頃"])
+  assert.deepEqual(bounds("1992-02-29",age(0,35,"around")),["2024-08-28","2027-02-28","2029-08-28","35歳頃"])
+  assert.deepEqual(bounds(profile.date,age(3,0,"around")),["1984-08-26","1984-08-26","1987-02-26","0歳頃"])
+  assert.deepEqual(bounds(profile.date,month(4,"1984-08","around")),["1984-08-26","1984-08-26","1987-02-01","1984年8月頃"])
+  assert.deepEqual(bounds(profile.date,month(4,"2121-12","around")),["2119-06-01","2121-12-01","2122-01-01","2121年12月頃"])
+  assert.throws(()=>bounds(profile.date,month(4,"2122-01","around")))
+  assert.throws(()=>bounds(profile.date,month(4,"1984-07","around")))
+  assert.deepEqual(bounds(profile.date,month(4,"2028-02","around")),["2025-08-01","2028-02-01","2030-08-01","2028年2月頃"])
+  assert.deepEqual(bounds(profile.date,month(4,"2028-02","until")),["2023-03-01","2028-02-29","2028-03-01","2028年2月までに"])
+  assert.deepEqual(bounds(profile.date,month(4,"2028-02","from")),["2028-02-01","2028-02-01","2033-02-01","2028年2月以降"])
+})
+
+test("11種とも3指定で誕生日の値は同じ。頃の両端で線・色帯・読みが途切れ、同日の3行を選べる",()=>{
+  for(const goal of goals.keys()){
+    const {plans}=viewFor(compute(["until","around","from"].map((mode,id)=>({...age(goal,35,mode),id}))))
+    const [a,b,c]=plans
+    assert.deepEqual(plans.map(p=>p.label),["35歳までに","35歳頃","35歳以降"])
+    assert.equal(a.to,b.mark+day)
+    assert.equal(c.from,b.mark)
+    assert.equal(iso(a.from),"2014-08-26")
+    assert.equal(iso(c.to),"2024-08-26")
+    assert.equal(b.samples[0].from,b.from)
+    assert.equal(b.samples.at(-1).to,b.to)
+    assert.ok(b.bands.every(x=>x.from>=b.from&&x.to<=b.to))
+    assert.ok(readingAt(b,b.from)&&readingAt(b,b.to-day))
+    assert.equal(readingAt(b,b.from-day),null)
+    assert.equal(readingAt(b,b.to),null)
+    assert.deepEqual(activeAt(plans,b.mark-day),[a,b])
+    assert.deepEqual(activeAt(plans,b.mark+day),[b,c])
+    for(const p of plans){
+      assert.equal(p.mark,b.mark)
+      assert.equal(selectionAt(plans,b.mark,p.id),p)
+      assert.equal(readingAt(p,b.mark).sample.r,readingAt(b,b.mark).sample.r)
+    }
+  }
+})
+
 test("年月期限の互換範囲は旧3種のみ。追加8種は対象の5年内だけで候補を計算",()=>{
   for(const goal of goals.keys()){
     for(const m of ["2026-12","2027-01","2036-12","2037-01"]){
-      for(const mode of ["from","until"]){
+      for(const mode of ["until","around","from"]){
         const w=windowFor(born,month(goal,m,mode))
         const legacy=goal<3&&mode==="until"&&["2027-01","2036-12"].includes(m)
         assert.equal(w.legacy,legacy)

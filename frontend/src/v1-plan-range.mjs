@@ -19,6 +19,14 @@ export function ageAt(born,t){
   return whole+(t-start)/(anniversary(born,whole+1)-start)
 }
 
+export const timingLabels={until:"までに",around:"頃",from:"以降"}
+
+// Offset each edge from the same target day, clamping to the destination month.
+function shiftMonths(t,n){
+  const d=new Date(t), y=d.getUTCFullYear(), m=d.getUTCMonth()+n
+  return Math.min(Date.UTC(y,m,d.getUTCDate()),Date.UTC(y,m+1,0))
+}
+
 export function windowFor(born,item){
   const {unit,age,month,mode}=item
   const until=mode==="until", byAge=unit==="age"
@@ -30,15 +38,28 @@ export function windowFor(born,item){
   }else{
     if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error("目標の年月を入力してください。")
     const [y,m]=month.split("-").map(Number)
-    mark=until?Date.UTC(y,m,0):Math.max(born,Date.UTC(y,m-1,1))
+    mark=until?Date.UTC(y,m,0):Date.UTC(y,m-1,1)
     if(Date.UTC(y,m,0)<born || mark>=lastDay)throw Error("出生月から2121年12月までの年月を指定してください。")
     label=y+"年"+m+"月"
   }
-  const from=until?Math.max(born,byAge?anniversary(born,+age-5):Date.UTC(new Date(mark).getUTCFullYear()-5,new Date(mark).getUTCMonth()+1,1)):mark
-  const to=until?mark+day:Math.min(lastDay,byAge?anniversary(born,+age+5):anniversary(mark,5))
+  let from,to
+  if(until){
+    from=byAge?anniversary(born,+age-5):shiftMonths(mark+day,-60)
+    to=mark+day
+  }else if(mode==="around"){
+    from=shiftMonths(mark,-30)
+    to=shiftMonths(mark,30)
+  }else{
+    from=mark
+    to=byAge?anniversary(born,+age+5):anniversary(Math.max(born,mark),5)
+  }
   const legacy=!!legacyKeys[item.goal]&&
     !byAge&&until&&month>="2027-01"&&month<="2036-12"
-  return {...item,label:label+(until?"までに":"ごろから"),mark,from,to,legacy,
+  // The birth month may begin before birth. Clip after locating its two edges.
+  mark=Math.max(born,mark)
+  from=Math.max(born,from)
+  to=Math.min(lastDay,to)
+  return {...item,label:label+timingLabels[mode],mark,from,to,legacy,
     candidateStart:legacy?Date.UTC(2027,0,1):from}
 }
 

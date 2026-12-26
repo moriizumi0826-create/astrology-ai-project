@@ -106,7 +106,7 @@ test("事業2種は目標を含む同じ四半期でも固有点を使い、予�
   const db=await weights(readFileSync(new URL("../public/v1-shared/weights.csv",import.meta.url)))
   const calc=calculator({...data,db},profile)
   for(const [age,expected] of [[46,[52.04,50.45]],[70,[51.77,52.30]]]){
-    for(const mode of ["until","from"]){
+    for(const mode of ["until","around","from"]){
       const {plans}=viewFor(calc(["共同事業","事業拡大"].map((name,i)=>({
         id:i+1,goal:goals.indexOf(name),age,mode,unit:"age"
       }))))
@@ -125,7 +125,7 @@ test("同日の3行は暦四半期ごとの望みの点数を使い、2年の向
   const db=await weights(readFileSync(new URL("../public/v1-shared/weights.csv",import.meta.url)))
   const calc=calculator({...data,db},profile)
   const wishes=["転職","独立","仕事復帰"].map((name,i)=>({id:i+1,goal:goals.indexOf(name),unit:"age",age:46,mode:"until"}))
-  for(const mode of ["until","from"]){
+  for(const mode of ["until","around","from"]){
     const map=viewFor(calc(wishes.map(w=>({...w,mode}))))
     assert.equal(new Set(map.plans.map(p=>p.mark)).size,1)
     const scores=map.plans.map(p=>p.samples.find(s=>contains(s,p.mark)).r.score)
