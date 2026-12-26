@@ -6,6 +6,7 @@ import {categories, goals, weights, birth, extraSize} from "./v1-plan-core.mjs"
 import {calculator,ageAt,driver,clamp,day,timingLabels} from "./v1-plan-range.mjs"
 import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
 import {Graph,colors} from "./v1-plan-graph.jsx"
+import {isMarriage,loveSource,marriageCalendar,marriageReading,monthLabel} from "./v1-plan-marriage.mjs"
 import {meaning} from "./v1-plan-meaning.mjs"
 import {hasJobReading,jobText,workBoundary,workOutlook,workSource} from "./v1-plan-job.mjs"
 import "./v1-plan.css"
@@ -27,7 +28,8 @@ async function read(path,name,signal){
 }
 async function load(){
   if(!globalThis.crypto?.subtle) throw Error("配点表の検証には localhost または HTTPS が必要です。")
-  const db=await weights(await read("./v1-shared/weights.csv","共通配点表"))
+  const csv=await read("./v1-shared/weights.csv","共通配点表")
+  const db=await weights(csv)
   const buf=await read("./v1-plan/sky.bin","天体位置")
   if(buf.byteLength%88) throw Error("天体位置の形式が不正です。")
   const sky=new Float32Array(buf)
@@ -37,7 +39,28 @@ async function load(){
   if(more.byteLength!==extraSize*4)throw Error("追加の天体位置を確認できません。")
   const extra=new Float32Array(more)
   if(!extra.every(x=>x>=0&&x<=360))throw Error("追加の天体位置に欠測があります。")
-  return {db,sky,extra}
+  return {db,sky,extra,csv}
+}
+
+function useMarriage(data,profile,plan){
+  const [source,setSource]=useState(null)
+  const enabled=isMarriage(plan)
+  useEffect(()=>{
+    if(!enabled||source)return
+    const controller=new AbortController()
+    read("./v1-love.bin","恋愛の暦",controller.signal)
+      .then(bytes=>loveSource(bytes,data.csv,data.extra))
+      .then(value=>{if(!controller.signal.aborted)setSource(value)})
+      .catch(()=>{if(!controller.signal.aborted)setSource(false)})
+    return ()=>controller.abort()
+  },[data,enabled])
+  const calendar=useMemo(()=>source&&marriageCalendar(source,profile),[source,profile])
+  const from=plan?.from,to=plan?.to
+  return useMemo(()=>{
+    if(!enabled||!calendar)return enabled?calendar:null
+    try{return calendar({from,to}).waves}
+    catch{return false}
+  },[enabled,calendar,from,to])
 }
 
 function GoalPicker({goal,choose,dismiss}){
@@ -166,12 +189,15 @@ function JobReading({plan,data,profile}){
   </div>
 }
 
-function Reading({map,time,focus,data,profile}){
+function Reading({map,time,focus,data,profile,waves}){
   const p=selectionAt(map.plans,time,focus)
   const reading=readingAt(p,time)
   if(!reading)return null
   const {sample,band,rows,peak}=reading
   const {r}=sample,d=driver(p,r)
+  const love=waves&&marriageReading(waves,time)
+  const summary=<p>{meaning(p,r)}{rows.length>1&&
+    (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
   return <section className="reading" aria-live="polite">
     <h2>この時期</h2>
     <div className="insight" key={p.id} style={{"--tone":colors[p.slot]}} data-selected="true">
@@ -179,11 +205,11 @@ function Reading({map,time,focus,data,profile}){
         {d&&Math.abs(r.score-50)>=2&&<span>{d.axis}・{d.sign>0?"追い風":"逆風"}</span>}
       </div>
       <small className="period">{band?span(map.born,band):sample.label}</small>
-      <p>{meaning(p,r)}{rows.length>1&&
-        (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
+      {love?<p className="loveReading">{monthLabel(time)}　{love}</p>:summary}
       {hasJobReading(goals[p.goal])&&<JobReading plan={p} data={data} profile={profile}/>}
       {r.score!=null&&<details>
         <summary>点数と星の配置</summary>
+        {love&&summary}
         {band&&<p>{rows.map(q=>q.label+" "+fmt(q.r.score)+"点").join(" ／ ")}</p>}
         {(sample.partial||rows.some(q=>q.partial))&&<p>端の期間の点数は暦の四半期の値です。</p>}
         <Evidence plan={p} r={r} partial={sample.partial}/>
@@ -233,12 +259,22 @@ function App(){
   },[calc,items])
   const target=map?.plans.find(p=>p.id===selection.focus)||map?.plans[0]
   const time=map?clamp(selection.time??target.mark,map.from,map.to-day):null
+  const current=map&&selectionAt(map.plans,time,selection.focus)
+  const waves=useMarriage(data,profile,current)
+  const remembered=useRef(new Map())
+  useLayoutEffect(()=>{
+    if(isMarriage(current))remembered.current.set(current.id,time)
+  },[current,time])
   function change(id,value){
     setItems(items.map(p=>p.id===id?{...p,...value}:p))
     const plan=map?.plans.find(p=>p.id===id)
-    select({focus:id,time:value.goal!=null&&plan&&contains(plan,time)?time:undefined})
+    if(value.goal==null)remembered.current.delete(id)
+    const prior=isMarriage(value)?remembered.current.get(id):undefined
+    select({focus:id,time:plan&&contains(plan,prior)?prior:
+      value.goal!=null&&plan&&contains(plan,time)?time:undefined})
   }
   function remove(id){
+    remembered.current.delete(id)
     setItems(items.filter(p=>p.id!==id))
     if(selection.focus===id)select({time})
   }
@@ -262,6 +298,7 @@ function App(){
     catch{return setInvalid("生年月日・時刻・座標を確認してください。")}
     setInvalid("")
     if(JSON.stringify(profile)!==JSON.stringify(next)){
+      remembered.current.clear()
       setProfile(next)
       select({focus:selection.focus})
     }
@@ -311,8 +348,9 @@ function App(){
     {(failure||error)&&<p role="alert">{failure||error}</p>}
     {!data&&!failure&&<p role="status">天体位置と配点を確認しています…</p>}
     {map&&<>
-      <Graph map={map} time={time} focus={selection.focus} onSelect={(time,focus)=>select({time,focus})}/>
-      <Reading map={map} time={time} focus={selection.focus} data={data} profile={profile}/>
+      <Graph map={map} time={time} focus={selection.focus} waves={waves} remembered={remembered}
+        onSelect={(time,focus)=>select({time,focus})}/>
+      <Reading map={map} time={time} focus={selection.focus} waves={waves} data={data} profile={profile}/>
     </>}
   </main>
 }

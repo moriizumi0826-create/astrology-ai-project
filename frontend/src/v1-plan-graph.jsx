@@ -3,8 +3,53 @@ import {goals} from "./v1-plan-core.mjs"
 import {ageAt,anniversary,bandAt,center,clamp,day,iso,today} from "./v1-plan-range.mjs"
 import {contains,selectionAt} from "./v1-plan-view.mjs"
 
+import {isMarriage,monthLabel,monthNumber,monthStart,activeWaves} from "./v1-plan-marriage.mjs"
+
+const waveColors=["#78e3cf","#ffa3ba","#f6cb76","#b4acff"]
+function LoveBands({waves,plan,time,x,width,bottom,rowHeight}){
+  const a=x(plan.from),b=x(plan.to)
+  const right=width-b>=135,left=a>=135
+  const stacked=!left&&!right
+  const label=right?b+9:left?a-9:2
+  const active=activeWaves(waves,time)
+  return <g className="loveBands">
+    {waves.map((w,i)=>{
+      const top=bottom+10+i*rowHeight
+      const cy=top+rowHeight/2+(stacked?9:0)
+      const period=active[i]
+      const color=waveColors[i]
+      const caption=period?monthLabel(period.from)+"〜"+monthLabel(period.to-day):""
+      const align=left&&!right?"end":"start"
+      return <g key={w.name} data-axis={w.name} data-active={!!period}>
+        <rect x={a} y={cy-7} width={b-a} height="14" rx="3" fill="#0b192c"/>
+        {w.bands.map(band=>{
+          const span=x(band.to)-x(band.from)
+          return <rect key={band.from} className="loveBand" data-start={iso(band.from)} data-end={iso(band.to-day)}
+            x={x(band.from)} y={cy-7} width={span} height="14" rx={Math.min(2,span/3)}
+            fill={color} opacity={period===band?1:.72}/>
+        })}
+        <line className="loveCursor" pointerEvents="none" x1={x(time)} x2={x(time)} y1={stacked?cy-12:top}
+          y2={top+rowHeight} stroke="white" strokeWidth="1.5"/>
+        <text x={label} y={stacked?top+13:cy+(period?-2:5)}
+          style={{textAnchor:align,fill:period?color:"#c2cfe1",fontWeight:600,fontSize:13}}>{w.name}</text>
+        {period&&<text x={stacked?width-2:label} y={stacked?top+13:cy+13}
+          style={{textAnchor:stacked?"end":align,fontSize:11}}>{caption}</text>}
+      </g>
+    })}
+  </g>
+}
+
+// Interpolate only the marker's screen position on the existing polyline.
+function markerHeight(plan,sample,time,y){
+  const i=plan.samples.indexOf(sample)
+  const other=plan.samples[i+(time<sample.point?-1:1)]
+  const h=y(sample.r.score)
+  if(other?.r.score==null)return h
+  return h+(y(other.r.score)-h)*(time-sample.point)/(other.point-sample.point)
+}
+
 export const colors=["#ffacbd","#6fe0cb","#f5cd80"]
-export function Graph({map,time,focus,onSelect}){
+export function Graph({map,time,focus,onSelect,waves,remembered}){
   const {born,from,to,series,plans}=map
   const box=useRef(null)
   const [width,setWidth]=useState(310)
@@ -19,6 +64,10 @@ export function Graph({map,time,focus,onSelect}){
   const min=Math.floor(Math.min(40,...scores)/10)*10,max=Math.ceil(Math.max(70,...scores)/10)*10
   const y=n=>bottom-(bottom-top)*(n-min)/(max-min)
   const current=selectionAt(plans,time,focus)
+  const monthly=plans.some(isMarriage)
+  const pointer=useRef(null)
+  const rowHeight=width<550?42:38
+  const axis=waves?bottom+10+4*rowHeight:bottom
   const ordered=current?[...plans.filter(p=>p!==current),current]:plans
   const sample=current?.samples.find(s=>contains(s,time))
   const index=series.findIndex(group=>group[0].from<=time&&time<group[0].to)
@@ -35,14 +84,14 @@ export function Graph({map,time,focus,onSelect}){
     if(ticksAt.some(t=>t.value===value&&Math.abs(t.pos-pos)<32))continue
     const level=[0,1,2].find(k=>ticksAt.every(t=>t.level!==k||Math.abs(t.pos-pos)>=34))
     ticksAt.push({pos,level,value,plan:p})
-    labels.push(<text className="targetAge" x={pos} y={bottom+18+level*16} key={"goal"+p.id}
+    labels.push(<text className="targetAge" x={pos} y={axis+18+level*16} key={"goal"+p.id}
       style={{fill:colors[p.slot]}}>{value}歳</text>)
   }
   for(let a=Math.ceil(first/ticks)*ticks;a<=last;a+=ticks){
     const pos=tickX(anniversary(born,a))
     if(ticksAt.some(t=>Math.abs(t.pos-pos)<34||t.value===a))continue
     ticksAt.push({pos,level:0,value:a})
-    labels.push(<text x={pos} y={bottom+18} key={a}>{a}歳</text>)
+    labels.push(<text x={pos} y={axis+18} key={a}>{a}歳</text>)
   }
   function line(p){
     let d="",pen=false
@@ -56,7 +105,16 @@ export function Graph({map,time,focus,onSelect}){
     }
     return d
   }
+  const value=monthly?monthNumber(time)-monthNumber(from):index
+  const maxValue=monthly?monthNumber(to-day)-monthNumber(from):series.length-1
   function step(n){
+    if(monthly){
+      const m=monthNumber(time)+n
+      if(m<monthNumber(from)||m>monthNumber(to-day))return
+      const marker=plans.find(p=>p.id===focus&&monthNumber(p.mark)===m)
+      const t=marker?.mark??clamp(monthStart(m)+14*day,from,to-day)
+      return onSelect(t,selectionAt(plans,t,focus)?.id??focus)
+    }
     const next=series[clamp(index+n,0,series.length-1)][0]
     const marks=plans.filter(p=>next.from<=p.mark&&p.mark<next.to)
     const marker=marks.find(p=>p.id===focus)||marks[0]
@@ -65,14 +123,21 @@ export function Graph({map,time,focus,onSelect}){
   }
   function tap(e){
     const box=e.currentTarget.getBoundingClientRect()
-    const pos=e.clientX-box.left
-    const height=e.clientY-box.top-top
-    if(height>=bottom-top){
+    // Touch browsers may retarget the click to a nearby SVG stroke.
+    const point=pointer.current??e
+    pointer.current=null
+    const pos=point.clientX-box.left
+    const height=point.clientY-box.top
+    if(height>=axis){
       const target=ticksAt.find(t=>t.plan&&Math.abs(t.pos-pos)<16&&
-        Math.abs(height-(bottom-top+14+t.level*16))<9)?.plan
+        Math.abs(height-(axis+14+t.level*16))<9)?.plan
       if(target)return onSelect(target.mark,target.id)
     }
     const t=clamp(from+Math.floor((pos-left)/(right-left)*(to-from)/day)*day,from,to-day)
+    if(waves&&height>bottom&&height<axis){
+      if(contains(current,t))onSelect(t,current.id)
+      return
+    }
     const next=selectionAt(plans,t,focus,true)
     onSelect(t,next?.id??focus)
   }
@@ -84,18 +149,32 @@ export function Graph({map,time,focus,onSelect}){
     else return
     e.preventDefault()
   }
+  function legend(p){
+    const prior=isMarriage(p)?remembered.current.get(p.id):undefined
+    onSelect(contains(p,time)?time:contains(p,prior)?prior:p.mark,p.id)
+  }
+  const nav=<div className="nav">
+    <button aria-label={monthly?"前の月":"前の期間"} disabled={!value} onClick={()=>step(-1)}>‹</button>
+    <div><strong>{age(time)}歳　{iso(time).replaceAll("-","/")}</strong>
+    <small>{time<today()?"振り返り":"見通し"}{!monthly&&"　"+(sample?.label??row.label)}</small></div>
+    <button aria-label={monthly?"次の月":"次の期間"} disabled={value===maxValue} onClick={()=>step(1)}>›</button>
+  </div>
+  const described=waves?activeWaves(waves,time).map((b,i)=>b?waves[i].name:"").filter(Boolean).join(" "):""
   return <section className="chart" aria-label="望みの推移">
     <div className="legend">
       {plans.map(p=><button type="button" key={p.id} style={{"--tone":colors[p.slot]}}
-        aria-pressed={current?.id===p.id} onClick={()=>onSelect(contains(p,time)?time:p.mark,p.id)}>
+        aria-pressed={current?.id===p.id} onClick={()=>legend(p)}>
         <strong>{p.slot+1}　{goals[p.goal]}</strong><small>{p.label}</small>
       </button>)}
     </div>
+    {monthly&&nav}
     <div className="plot" ref={box} role="slider" aria-label="年齢で時期を選ぶ" tabIndex="0"
-      aria-valuemin={0} aria-valuemax={series.length-1} aria-valuenow={index}
-      aria-valuetext={age(time)+"歳 "+(sample?sample.label+" "+goals[current.goal]+" "+(bandAt(current,time)?.axis??""):row.label)}
+      aria-valuemin={0} aria-valuemax={maxValue} aria-valuenow={value}
+      aria-valuetext={age(time)+"歳 "+(monthly?monthLabel(time)+" ":"")+(sample?sample.label+" "+goals[current.goal]+" "+(bandAt(current,time)?.axis??""):row.label)+" "+described}
+      onPointerDown={e=>{pointer.current={clientX:e.clientX,clientY:e.clientY}}}
+      onPointerCancel={()=>{pointer.current=null}}
       onClick={tap} onKeyDown={key}>
-      <svg width="100%" height={bottom+28+16*Math.max(...ticksAt.map(t=>t.level))} aria-hidden="true">
+      <svg width="100%" height={axis+28+16*Math.max(...ticksAt.map(t=>t.level))} aria-hidden="true">
         {ordered.map(p=>p.bands.map(b=>
           <rect className="era" key={p.id+"-"+b.from} data-slot={p.slot} data-start={iso(b.from)}
             data-end={iso(b.to-day)} data-axis={b.axis} x={x(b.from)} width={x(b.to)-x(b.from)}
@@ -121,16 +200,15 @@ export function Graph({map,time,focus,onSelect}){
           data-start={iso(p.from)} data-end={iso(p.to-day)} clipPath={"url(#window-"+p.id+")"}
           d={line(p)} fill="none" stroke={colors[p.slot]} opacity={current===p?1:.78}
           strokeLinejoin="round" strokeWidth="2"/>)}
+        {monthly&&<line className="monthCursor" pointerEvents="none" x1={x(time)} x2={x(time)} y1={top} y2={waves?bottom+10:bottom}
+          stroke="white" strokeWidth="1.5"/>}
+        {waves&&<LoveBands {...{waves,time,x,width,bottom,rowHeight}} plan={current}/>}
         {sample?.r.score!=null&&
-          <circle cx={x(sample.point)} cy={y(sample.r.score)} r="5" clipPath={"url(#window-"+current.id+")"}
+          <circle cx={x(monthly?time:sample.point)} cy={monthly?markerHeight(current,sample,time,y):y(sample.r.score)} r="5" clipPath={"url(#window-"+current.id+")"}
             stroke="white" strokeWidth="2" fill={colors[current.slot]}/>}
       </svg>
     </div>
-    <div className="nav">
-      <button aria-label="前の期間" disabled={!index} onClick={()=>step(-1)}>‹</button>
-      <div><strong>{age(time)}歳　{iso(time).replaceAll("-","/")}</strong>
-      <small>{time<today()?"振り返り":"見通し"}　{sample?.label??row.label}</small></div>
-      <button aria-label="次の期間" disabled={index===series.length-1} onClick={()=>step(1)}>›</button>
-    </div>
+    {!monthly&&nav}
+    {isMarriage(current)&&waves===false&&<p role="status">恋愛の4つの波を確認できません。</p>}
   </section>
 }

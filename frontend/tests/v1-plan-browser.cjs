@@ -60,6 +60,7 @@ async function run(){
       const age=()=>plot.getAttribute("aria-valuetext")
       const lines=()=>plot.locator("path.wave").evaluateAll(ns=>ns.map(e=>e.getAttribute("d")).sort())
       await plot.waitFor()
+      await plot.locator(".loveBands").waitFor()
       const initialTime=Date.now()-start
       const editor=page.locator(".editor>summary")
       const endsWithReading=async()=>{
@@ -127,7 +128,9 @@ async function run(){
       assert.match(await age(),/^30歳 .*結婚/)
       assert.match(await page.innerText(".nav"),/振り返り/)
       assert.match(await selected.innerText(),/結婚[\s\S]*絆の深まり[\s\S]*2014\/07\/01〜2014\/08\/26/)
-      assert.doesNotMatch(await page.locator("main").textContent(),/5年間を強調|太線|タップ|出会い|試してみ|しましょう|V1の仮設定|？/)
+      assert.doesNotMatch(await page.locator("main").textContent(),/5年間を強調|太線|タップ|試してみ|しましょう|V1の仮設定|？/)
+      assert.doesNotMatch(await selected.innerText(),/出会い/)
+      assert.deepEqual(await plot.locator(".loveBands text").allTextContents(),["出会い","ときめき","関係の進展","絆の深まり"])
       await fits()
       await snap("start")
       const waves=await lines()
@@ -180,9 +183,9 @@ async function run(){
       }
       await action(3)
       assert.deepEqual(await lines(),waves)
-      await click(btn("次の期間"))
+      await click(btn("次の月"))
       assert.equal(await reading.count(),0)
-      await click(btn("前の期間"))
+      await click(btn("前の月"))
       assert.match(await age(),/^30歳 .*結婚/)
       const tap=async ratio=>{
         const position={x:26+((await plot.boundingBox()).width-37)*ratio,y:100}
@@ -191,8 +194,9 @@ async function run(){
       }
       await bandTap(0,"2011-04-01")
       assert.match(await selected.innerText(),/絆の深まり[\s\S]*2011年04月〜2012年03月/)
-      assert.match(await selected.innerText(),/安心感.*2012年1〜3月/)
+      assert.match(await selected.locator(".loveReading").innerText(),/新しく知り合った人/)
       await click(selected.locator("summary"))
+      assert.match(await selected.innerText(),/安心感.*2012年1〜3月/)
       assert.match(await selected.innerText(),/61\.1点.*58\.5点.*61\.1点.*65\.8点/)
       assert.match(await selected.innerText(),/出生時の/)
       await click(selected.locator("summary"))
@@ -231,9 +235,9 @@ async function run(){
       assert.match(await age(),/^35歳 .*仕事復帰/)
       assert.deepEqual(await lines(),waves)
       await page.keyboard.press("Home")
-      assert.equal(await btn("前の期間").isDisabled(),true)
+      assert.equal(await btn("前の月").isDisabled(),true)
       await page.keyboard.press("End")
-      assert.equal(await btn("次の期間").isDisabled(),true)
+      assert.equal(await btn("次の月").isDisabled(),true)
       await select("望み",2,0)
       await select("目標時期の指定",2,"until")
       await select("年齢または年月",2,30)
