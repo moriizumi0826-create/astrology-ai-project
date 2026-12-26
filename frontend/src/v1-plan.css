@@ -81,6 +81,7 @@ svg text{font:12px system-ui;fill:#dbe6f7;text-anchor:middle}
 .insight small{color:var(--muted)}
 .insight[data-selected=true]{border-left:3px solid var(--tone)}
 .insight .period{font-variant-numeric:tabular-nums;margin-top:3px}
+.job-outlook .period{display:flex;flex-wrap:wrap;column-gap:.8em;border-top:1px solid var(--line);padding-top:8px}
 .insight p{margin:5px 0}
 .insight details{margin-top:8px;font-size:14px}
 .insight summary{padding-bottom:0}

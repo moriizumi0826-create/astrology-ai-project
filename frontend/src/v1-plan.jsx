@@ -7,6 +7,7 @@ import {calculator,ageAt,driver,clamp,day,today,iso} from "./v1-plan-range.mjs"
 import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
 import {Graph,colors} from "./v1-plan-graph.jsx"
 import {meaning} from "./v1-plan-meaning.mjs"
+import {jobText,workBoundary,workOutlook,workSource} from "./v1-plan-job.mjs"
 import "./v1-plan.css"
 
 const examples=[
@@ -16,9 +17,9 @@ const examples=[
 ]
 const fmt=x=>x.toFixed(1)
 const signs="牡羊 牡牛 双子 蟹 獅子 乙女 天秤 蠍 射手 山羊 水瓶 魚".split(" ")
-async function read(path,name){
+async function read(path,name,signal){
   try{
-    const res=await fetch(path,{cache:"no-store",credentials:"omit",redirect:"error"})
+    const res=await fetch(path,{cache:"no-store",credentials:"omit",redirect:"error",signal})
     if(!res.ok) throw Error()
     return await res.arrayBuffer()
   }catch{
@@ -125,7 +126,46 @@ function span(born,b){
   return (a===z?a:a+"〜"+z)+"歳　"+dateSpan(b)
 }
 
-function Reading({map,time,focus}){
+// Share only the public ephemeris. A failed download can be retried on re-entry.
+let workData
+function loadWork(data){
+  if(!workData){
+    const controller=new AbortController()
+    const timer=setTimeout(()=>controller.abort(),15000)
+    workData=read("./v1-plan/work.bin","仕事運",controller.signal)
+      .then(bytes=>workSource(data,bytes))
+      .catch(()=>{workData=null;return false})
+      .finally(()=>clearTimeout(timer))
+  }
+  return workData
+}
+
+function JobReading({plan,data,profile}){
+  const {mark}=plan
+  const [source,setSource]=useState(null)
+  useEffect(()=>{
+    let active=true
+    loadWork(data).then(value=>{if(active)setSource(value)})
+    return ()=>{active=false}
+  },[data])
+  const result=useMemo(()=>{
+    if(!source)return source
+    try{return workOutlook(source,profile,mark)}
+    catch{return false}
+  },[source,profile,mark])
+  const score=plan.samples.find(s=>contains(s,mark))?.r.score
+  return <div className="job-outlook">
+    <small className="period">
+      <span>転職予定日からの2年間</span>
+      <span>{dateSpan({from:mark,to:workBoundary(mark,8)})}</span>
+      {profile.unknown&&<span>（仕事運は正午の参考値）</span>}
+    </small>
+    <p>{source===null?"仕事運を確認中です。":result===false?"仕事運のデータを確認できません。":
+      !result?"2年分の暦がそろわないため、転職後の傾向は判定できません。":jobText(score,result.trend)}</p>
+  </div>
+}
+
+function Reading({map,time,focus,data,profile}){
   const p=selectionAt(map.plans,time,focus)
   const reading=readingAt(p,time)
   if(!reading)return null
@@ -140,6 +180,7 @@ function Reading({map,time,focus}){
       <small className="period">{band?span(map.born,band):sample.label}</small>
       <p>{meaning(p,r)}{rows.length>1&&
         (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
+      {goals[p.goal]==="転職"&&<JobReading plan={p} data={data} profile={profile}/>}
       {r.score!=null&&<details>
         <summary>点数と星の配置</summary>
         {band&&<p>{rows.map(q=>q.label+" "+fmt(q.r.score)+"点").join(" ／ ")}</p>}
@@ -299,7 +340,7 @@ function App(){
     {!data&&!failure&&<p role="status">天体位置と配点を確認しています…</p>}
     {map&&<>
       <Graph map={map} time={time} focus={selection.focus} onSelect={(time,focus)=>select({time,focus})}/>
-      <Reading map={map} time={time} focus={selection.focus}/>
+      <Reading map={map} time={time} focus={selection.focus} data={data} profile={profile}/>
     </>}
     <details className="editor" ref={editor}>
       <summary>出生条件を変更　<small>{profile.sample?"架空例 "+profile.sample:profile===defaults?"初期値":""} {profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
