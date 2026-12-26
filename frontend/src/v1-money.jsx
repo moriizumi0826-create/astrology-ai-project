@@ -6,6 +6,7 @@ import {forces,loadData} from './v1-money-data.mjs';
 import {ageReading} from './v1-money-reading.mjs';
 import {DAY} from './v1-money-birth.mjs';
 import {Graph,Marks,colors} from './v1-money-chart.jsx';
+import {bounds,centered,current,move,pan} from './v1-money-view.mjs';
 import './v1-money.css';
 
 const samples=[
@@ -21,13 +22,14 @@ const meanings=['自分の力で収入につなげる','周囲からの支援や
 
 function Result({data,birth}) {
   const {periods,solar,asc}=data;
-  const [index,setIndex]=useState(()=>Math.max(0,periods.findIndex(p=>p.end>Date.parse(today()))));
-  const [windowStart,setWindow]=useState(null);
+  const [view,setView]=useState(()=>current(periods,Date.parse(today())));
+  const [anchor,setAnchor]=useState(view);
+  const {index,start}=view;
   const [split,setSplit]=useState(false);
   const [focus,setFocus]=useState(0);
-  const zoom=windowStart!==null;
-  const offset=windowStart??0;
-  const rows=zoom?periods.slice(offset,offset+40):periods;
+  const zoom=start!==null;
+  const [first,after]=bounds(periods,start);
+  const rows=periods.slice(first,after);
   const selected=periods[index];
   const v=selected.values[focus];
   const age=Math.floor(selected.age);
@@ -36,12 +38,13 @@ function Result({data,birth}) {
   const months=(firstDay.getUTCMonth()-born.getUTCMonth()+12-
     Number(firstDay.getUTCDate()<born.getUTCDate()))%12;
   const dates=fmt(selected.first)+' – '+fmt(selected.end-DAY);
-  const move=next=>{
-    if (next<0 || next>=periods.length) return;
-    setIndex(next);
-    if (zoom && (next<offset || next>=offset+40)) setWindow(Math.max(0,Math.min(next-20,periods.length-40)));
+  const show=next=>{
+    setAnchor(next);
+    setView(next);
   };
-  const toggleZoom=()=>setWindow(zoom?null:Math.min(periods.length-40,Math.max(0,index-20)));
+  const select=next=>show(move(periods,view,next));
+  const toggleZoom=()=>show(zoom?{index,start:null}:centered(periods,index));
+  const scroll=age=>setView(pan(periods,anchor,age));
   const peak=rows.reduce((best,r)=>r.values[focus] && (!best || r.values[focus].score>best.values[focus].score)?r:best,null);
   return <>
     <section className="panel">
@@ -50,12 +53,15 @@ function Result({data,birth}) {
           <button aria-pressed={!split} onClick={()=>setSplit(false)}><ChartNoAxesCombined size={16}/>スコア推移</button>
           <button aria-pressed={split} onClick={()=>setSplit(true)}><ChartColumn size={16}/>＋／−の内訳</button>
         </div>
-        <button className="zoom" aria-pressed={zoom} onClick={toggleZoom}>{zoom?'生涯全体に戻す':'選択期の前後を拡大'}</button>
+        <div className="range">
+          <button onClick={()=>show(current(periods,Date.parse(today())))}>現在に戻る</button>
+          <button onClick={toggleZoom}>{zoom?'生涯全体':'選択期を拡大'}</button>
+        </div>
       </div>
       <div className="datebar">
-        <button disabled={!index} aria-label="前の期間" onClick={()=>move(index-1)}><ChevronLeft size={20}/></button>
+        <button disabled={!index} aria-label="前の期間" onClick={()=>select(index-1)}><ChevronLeft size={20}/></button>
         <div aria-live="polite"><strong>{age}歳<span> {months}か月</span></strong><time>{dates}</time></div>
-        <button disabled={index===periods.length-1} aria-label="次の期間" onClick={()=>move(index+1)}><ChevronRight size={20}/></button>
+        <button disabled={index===periods.length-1} aria-label="次の期間" onClick={()=>select(index+1)}><ChevronRight size={20}/></button>
       </div>
       <div className="legend">
         {forces.map((name,i)=>{
@@ -68,14 +74,14 @@ function Result({data,birth}) {
         })}
       </div>
       <p className="hint">{split?'上の棒は追い風、下は逆風。棒の0が線の50点です。':'線は50点が中立。カードを選ぶと、その力が際立ちます。'}</p>
-      <Graph rows={rows} index={index-offset} select={j=>setIndex(offset+j)} split={split} focus={focus} caption={age+'歳 '+dates}/>
-      <div className="axisnote"><span>実年齢（区間の初日）</span><span>タップ・矢印キーで選択</span></div>
+      <Graph periods={periods} view={view} anchor={anchor} select={select} scroll={scroll} split={split} focus={focus} caption={age+'歳 '+dates}/>
+      <div className="axisnote"><span>実年齢（区間の初日）</span><span>{zoom?'左右にドラッグ・タップで選択':'0〜90歳・タップで選択'}</span></div>
       <div className="reading">
         <div>
           <h2><Marks i={focus}/> {meanings[focus]}</h2>
           <p><strong>{age}歳・{reading.stage}</strong>　{reading.text}</p>
         </div>
-        {peak && <button className="peak" onClick={()=>move(periods.indexOf(peak))}>
+        {peak && <button className="peak" onClick={()=>select(periods.indexOf(peak))}>
           <small>表示内の{forces[focus]}の山へ</small>
           {Math.floor(peak.age)}歳 ・ {num(peak.values[focus].score)}点　→
         </button>}

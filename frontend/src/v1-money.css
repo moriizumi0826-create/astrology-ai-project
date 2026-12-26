@@ -33,7 +33,8 @@ form button,.seg button[aria-pressed=true],form button:hover{background:var(--go
 .panel,.notes{background:linear-gradient(135deg,#14263d,#0f1c2f);border:1px solid #bac9e32b;border-radius:20px;padding:22px 26px;box-shadow:0 17px 45px #0002}
 .seg{padding:4px;border-radius:12px;background:#081523;gap:3px}
 .seg button{border:0;font-size:14px}
-.zoom{font-size:13px;color:var(--gold)}
+.range{display:flex;gap:6px;color:var(--gold)}
+.range button{font-size:13px;padding:6px 10px}
 .datebar{display:flex;align-items:center;justify-content:center;gap:25px;margin:16px 0}
 .datebar div{text-align:center;min-width:195px}
 .datebar strong{display:block;font:normal 29px Georgia,"Yu Mincho",serif}
@@ -47,8 +48,10 @@ time{font:14px/1.8 Georgia,serif;letter-spacing:.06em;color:var(--sub)}
 .legend small{grid-column:span 2;font:13px/1.7 sans-serif;color:var(--sub);text-align:right}
 .hint,.axisnote,footer,.settings p{font-size:12px;color:var(--sub)}
 .hint{margin:18px 0 8px}
-.plot{touch-action:pan-y;cursor:crosshair;user-select:none}
-.plot svg{display:block;overflow:visible}
+.plot{touch-action:pan-y pinch-zoom;cursor:crosshair;user-select:none;overflow:hidden}
+.plot.zoomed{overflow-x:auto;touch-action:pan-x pan-y pinch-zoom;overscroll-behavior-x:contain;cursor:grab;scrollbar-color:#8f9fb4 #091727;scrollbar-width:thin}
+.plot.zoomed:active{cursor:grabbing}
+.plot svg{display:block;position:sticky;left:0;pointer-events:none}
 .plot text{font:11px sans-serif;fill:var(--sub)}
 .axisnote{margin:9px 0 19px}
 .reading{border-top:1px solid var(--edge);padding-top:20px}
@@ -68,6 +71,7 @@ footer{padding:20px 0;text-align:center}
 @media(max-width:820px){
  .legend{grid-template-columns:repeat(2,1fr)}
  .stars{width:175px}
+ .tools{flex-wrap:wrap}
 }
 @media(max-width:600px){
  main{padding:0 12px 15px}
@@ -83,7 +87,7 @@ footer{padding:20px 0;text-align:center}
  .samples{gap:4px}.samples button{padding:5px;font-size:12px;flex:1}
  .panel,.notes{border-radius:14px;padding:12px 10px}
  .seg button{flex:auto;padding:6px 2px;font-size:12px}
- .zoom{font-size:12px;min-height:36px;align-self:end;padding:5px 9px;border:0}
+ .range button{flex:1;font-size:12px;min-height:38px;padding:5px 9px}
  .datebar{gap:5px;margin:3px 0 12px;justify-content:space-between}
  .datebar div{min-width:0}time{font-size:12px}
  .legend{gap:6px}.legend button{padding:7px;font-size:13px}
