@@ -66,9 +66,9 @@ test("転職の風向きとその後の仕事運を独立に読み分け、断�
   assert.match(jobText(null,"up"),/判定できません/)
 })
 
-test("仕事3種だけを対象に、風向き3通りと2年の推移4通りを個別に読む",()=>{
+test("仕事3種・事業2種だけを対象に、風向き3通りと2年の推移4通りを個別に読む",()=>{
   const texts=new Set()
-  assert.deepEqual(goals.filter(hasJobReading),["独立","仕事復帰","転職"])
+  assert.deepEqual(goals.filter(hasJobReading),["独立","共同事業","仕事復帰","転職","事業拡大"])
   for(const name of goals){
     if(!hasJobReading(name)){
       assert.equal(jobText(60,"up",name),"")
@@ -83,6 +83,15 @@ test("仕事3種だけを対象に、風向き3通りと2年の推移4通りを�
         if(name==="転職")assert.equal(text,jobText(score,trend))
         if(name==="独立")assert.match(second,/仕事の幅|仕事の広がり|仕事が広がる/)
         if(name==="仕事復帰")assert.match(second,/自分のペース/)
+        if(name==="共同事業"||name==="事業拡大"){
+          const joint=name==="共同事業"
+          assert.match(first,joint?/役割|共同|分担/:/事業/)
+          const expected=joint?
+            {up:/一緒に取り組める仕事の幅が広がり/,down:/分担した仕事の進みが鈍り/,flat:/共同で進められる仕事の範囲に大きな差はなさそう/,mixed:/分担.*時期によって異なり/}:
+            {up:/次の展開につながり/,down:/事業を広げる勢いが弱まり/,flat:/事業を広げるペース.*同程度/,mixed:/広がり方.*ばらつき/}
+          assert.match(second,expected[trend])
+          assert.doesNotMatch(text,/転職|独立|仕事復帰|相手|相性|売上|利益/)
+        }
         assert.doesNotMatch(text,/成功|収入|評価|体調|しましょう|ください|？|undefined/)
         texts.add(text)
       }
@@ -90,7 +99,26 @@ test("仕事3種だけを対象に、風向き3通りと2年の推移4通りを�
     assert.equal(jobText(null,"up",name),name+"後の傾向を判定できません。")
     assert.equal(jobText(70,null,name),name+"後の傾向を判定できません。")
   }
-  assert.equal(texts.size,36)
+  assert.equal(texts.size,60)
+})
+
+test("事業2種は目標を含む同じ四半期でも固有点を使い、予定日の仕事運だけを共有",async()=>{
+  const db=await weights(readFileSync(new URL("../public/v1-shared/weights.csv",import.meta.url)))
+  const calc=calculator({...data,db},profile)
+  for(const [age,expected] of [[46,[52.04,50.45]],[70,[51.77,52.30]]]){
+    for(const mode of ["until","from"]){
+      const {plans}=viewFor(calc(["共同事業","事業拡大"].map((name,i)=>({
+        id:i+1,goal:goals.indexOf(name),age,mode,unit:"age"
+      }))))
+      assert.equal(plans[0].mark,plans[1].mark)
+      const {trend}=workOutlook(source,profile,plans[0].mark)
+      for(const [i,p] of plans.entries()){
+        const score=p.samples.find(s=>contains(s,p.mark)).r.score
+        assert.equal(+score.toFixed(2),expected[i])
+        assert.match(jobText(score,trend,goals[p.goal]),expected[i]>=52?/追い風/:/穏やか/)
+      }
+    }
+  }
 })
 
 test("同日の3行は暦四半期ごとの望みの点数を使い、2年の向きだけが共通",async()=>{
