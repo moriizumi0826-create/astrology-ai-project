@@ -1,6 +1,6 @@
 import React,{useLayoutEffect,useRef,useState} from "react"
 import {goals} from "./v1-plan-core.mjs"
-import {ageAt,anniversary,activeAt,center,clamp,day,iso,today} from "./v1-plan-range.mjs"
+import {ageAt,anniversary,bandAt,center,clamp,day,iso,today} from "./v1-plan-range.mjs"
 
 export const colors=["#ffacbd","#6fe0cb","#f5cd80"]
 export function Graph({map,time,focus,onSelect}){
@@ -12,24 +12,35 @@ export function Graph({map,time,focus,onSelect}){
     resize.observe(box.current)
     return ()=>resize.disconnect()
   },[])
-  const left=26,right=width-11,top=44,bottom=width<550?195:240
+  const left=26,right=width-11,top=12,bottom=width<550?185:240
   const x=t=>left+(right-left)*(t-from)/(to-from)
   const scores=series.flat().map(r=>r.score).filter(n=>n!=null)
   const min=Math.floor(Math.min(40,...scores)/10)*10,max=Math.ceil(Math.max(70,...scores)/10)*10
   const y=n=>bottom-(bottom-top)*(n-min)/(max-min)
-  const active=activeAt(plans,time)
-  const current=active.find(p=>p.id===focus)||active[0]
+  const current=plans.find(p=>p.id===focus)||plans[0]
   const index=series.findIndex(group=>group[0].from<=time&&time<group[0].to)
   const row=series[index][0]
-  const ordered=plans.slice().sort((a,b)=>Number(a.id===current?.id)-Number(b.id===current?.id))
+  const lanes=(bottom-top)/plans.length
   const age=t=>Math.floor(ageAt(born,t))
   const first=Math.ceil(ageAt(born,from)),last=age(to-day)
   const spacing=(last-first)/(width<500?4:8)
-  const ticks=[1,2,5,10,20,25,50].find(n=>n>=spacing)
-  const labels=[]
+  const ticks=[1,2,5,10,20,25,50].find(n=>n>=spacing)??50
+  const labels=[],ticksAt=[]
+  const targets=plans.map(p=>({...p,pos:x(p.mark)}))
+  const tickX=t=>clamp(x(t),left+4,right-7)
+  for(const p of targets){
+    const pos=tickX(p.mark), value=age(p.mark)
+    if(ticksAt.some(t=>t.value===value&&Math.abs(t.pos-pos)<32))continue
+    const level=[0,1,2].find(k=>ticksAt.every(t=>t.level!==k||Math.abs(t.pos-pos)>=34))
+    ticksAt.push({pos,level,value,plan:p})
+    labels.push(<text className="targetAge" x={pos} y={bottom+18+level*16} key={"goal"+p.id}
+      style={{fill:colors[p.slot]}}>{value}歳</text>)
+  }
   for(let a=Math.ceil(first/ticks)*ticks;a<=last;a+=ticks){
-    const pos=x(anniversary(born,a))
-    labels.push(<text x={Math.min(pos,right-6)} y={bottom+22} key={a}>{a}歳</text>)
+    const pos=tickX(anniversary(born,a))
+    if(ticksAt.some(t=>Math.abs(t.pos-pos)<34||t.value===a))continue
+    ticksAt.push({pos,level:0,value:a})
+    labels.push(<text x={pos} y={bottom+18} key={a}>{a}歳</text>)
   }
   function line(goal){
     let d="",pen=false
@@ -48,15 +59,23 @@ export function Graph({map,time,focus,onSelect}){
     const next=series[clamp(index+n,0,series.length-1)][0]
     const marks=plans.filter(p=>next.from<=p.mark&&p.mark<next.to)
     const marker=marks.find(p=>p.id===focus)||marks[0]
-    onSelect(marker?.mark??center(next),marker?.id??focus)
+    const t=marker?.mark??center(next)
+    const featured=plans.filter(p=>bandAt(p,t))
+    onSelect(t,marker?.id??featured.find(p=>p.id===focus)?.id??featured[0]?.id??focus)
   }
   function tap(e){
     const box=e.currentTarget.getBoundingClientRect()
     const pos=e.clientX-box.left
-    const lane=plans.find(p=>p.slot===Math.round((e.clientY-box.top-8)/12))
-    if(lane && Math.abs(x(lane.mark)-pos)<13)return onSelect(lane.mark,lane.id)
-    const t=from+Math.round((pos-left)/(right-left)*(to-from)/day)*day
-    onSelect(clamp(t,from,to-day),focus)
+    const height=e.clientY-box.top-top
+    if(height>=bottom-top){
+      const target=ticksAt.find(t=>t.plan&&Math.abs(t.pos-pos)<16&&
+        Math.abs(height-(bottom-top+14+t.level*16))<9)?.plan
+      if(target)return onSelect(target.mark,target.id)
+    }
+    const t=clamp(from+Math.floor((pos-left)/(right-left)*(to-from)/day)*day,from,to-day)
+    const lane=plans[Math.floor(height/lanes)]
+    const found=plans.filter(p=>bandAt(p,t))
+    onSelect(t,found.includes(lane)?lane.id:found.includes(current)?current.id:found[0]?.id??current.id)
   }
   function key(e){
     if(["ArrowRight","ArrowUp"].includes(e.key))step(1)
@@ -75,29 +94,33 @@ export function Graph({map,time,focus,onSelect}){
     </div>
     <div className="plot" ref={box} role="slider" aria-label="年齢で時期を選ぶ" tabIndex="0"
       aria-valuemin={0} aria-valuemax={series.length-1} aria-valuenow={index}
-      aria-valuetext={age(time)+"歳 "+row.label+" "+(current?goals[current.goal]:"指定なし")}
+      aria-valuetext={age(time)+"歳 "+row.label+" "+goals[current.goal]+" "+(bandAt(current,time)?.axis??"")}
       onClick={tap} onKeyDown={key}>
-      <svg width="100%" height={bottom+32} aria-hidden="true">
+      <svg width="100%" height={bottom+28+16*Math.max(...ticksAt.map(t=>t.level))} aria-hidden="true">
+        {plans.map((p,i)=>p.bands.map(b=>
+          <rect className="era" key={p.id+"-"+b.from} data-slot={p.slot} data-start={iso(b.from)}
+            data-end={iso(b.to-day)} data-axis={b.axis} x={x(b.from)} width={x(b.to)-x(b.from)}
+            y={top+i*lanes+1} height={lanes-2} fill={colors[p.slot]}
+            fillOpacity={b.from<=time&&time<b.to&&current.id===p.id ? .37 : .2}/>))}
         {Array.from({length:(max-min)/10+1},(_,i)=>min+10*i).map(n=><g key={n}>
           <line x1={left} x2={right} y1={y(n)} y2={y(n)} stroke="#b5c8eb30" strokeDasharray="3 4"/>
           <text x="10" y={y(n)+4}>{n}</text>
         </g>)}
         {labels}
-        {plans.map(({slot:i,id,from,to,mark})=><g key={id} fill={colors[i]}>
-          <clipPath id={"span"+i}><rect x={x(from)} y={top-3} width={Math.max(1,x(to)-x(from))} height={bottom-top+6}/></clipPath>
-          <rect x={x(from)} y={top} width={x(to)-x(from)} height={bottom-top} opacity=".065"/>
-          <line x1={x(mark)} x2={x(mark)} y1={8+i*12} y2={bottom} stroke={colors[i]} strokeDasharray="3 5" opacity=".55"/>
-          <text x="10" y={12+i*12} style={{fill:colors[i]}}>{i+1}</text>
-          <rect x={x(from)} width={Math.max(1,x(to)-x(from))} y={6+i*12} height="4" rx="2" opacity=".8"/>
-          <circle cx={x(mark)} cy={8+i*12} r="5"/>
-        </g>)}
-        <rect x={x(row.from)} y={top} width={Math.max(2,x(row.to)-x(row.from))} height={bottom-top} fill="#fff" opacity=".09"/>
-        {lines.map((d,i)=><path key={i} d={d} fill="none" stroke="#a5b9e0" opacity=".23" strokeWidth="1.3"/>)}
-        {ordered.map(p=><path key={p.id} clipPath={"url(#span"+p.slot+")"} d={lines[p.goal]} stroke={colors[p.slot]}
-          strokeLinejoin="round" fill="none" strokeWidth={current?.id===p.id?3.6:2.6}/>)}
-        <line x1={x(time)} x2={x(time)} y1={top} y2={bottom+4} stroke="white" strokeDasharray="2 2"/>
-        {ordered.filter(p=>active.some(a=>a.id===p.id)&&series[index][p.goal].score!=null).map(p=>
-          <circle key={p.id} cx={x(center(row))} cy={y(series[index][p.goal].score)} r={current?.id===p.id?6:4} stroke="white" strokeWidth="2" fill={colors[p.slot]}/>)}
+        {targets.map(p=>{
+          const shared=targets.filter(t=>t.mark===p.mark)
+          return <line className="target" key={p.id} x1={p.pos} x2={p.pos} y1={top} y2={bottom}
+            stroke={colors[p.slot]} strokeWidth="2" strokeLinecap="round"
+            strokeDasharray={"1 "+(shared.length*5-1)} strokeDashoffset={-5*shared.indexOf(p)}/>
+        })}
+        {lines.map((d,i)=>{
+          const p=current.goal===i?current:plans.find(t=>t.goal===i)
+          return <path key={i} d={d} fill="none" stroke={p?colors[p.slot]:"#a5b9e0"}
+            opacity={p?1:.23} strokeLinejoin="round" strokeWidth={p?2:1.2}/>
+        })}
+        {series[index][current.goal].score!=null&&
+          <circle cx={x(center(row))} cy={y(series[index][current.goal].score)} r="5"
+            stroke="white" strokeWidth="2" fill={colors[current.slot]}/>}
       </svg>
     </div>
     <div className="nav">
@@ -106,6 +129,5 @@ export function Graph({map,time,focus,onSelect}){
       <small>{time<today()?"振り返り":"見通し"}　{row.label}</small></div>
       <button aria-label="次の期間" disabled={index===series.length-1} onClick={()=>step(1)}>›</button>
     </div>
-    <p className="help">● 目標時期　│ 選択日　太線は指定期間、細線は7つの望み。タップや矢印キーで移動できます。</p>
   </section>
 }

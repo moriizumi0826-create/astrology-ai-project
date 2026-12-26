@@ -3,33 +3,15 @@ import {createRoot} from "react-dom/client"
 import {birthPlace,birthPlaces,initialBirth} from "./v1-profile.mjs"
 import {normalizeBirthDate, normalizeBirthTime} from "./birth-input.mjs"
 import {goals, weights, birth, extraSize, hash} from "./v1-plan-core.mjs"
-import {calculator,activeAt,clamp,day,today,iso} from "./v1-plan-range.mjs"
+import {calculator,ageAt,bandAt,driver,clamp,day,today,iso} from "./v1-plan-range.mjs"
 import {Graph,colors} from "./v1-plan-graph.jsx"
+import {meaning} from "./v1-plan-meaning.mjs"
 import "./v1-plan.css"
 
 const examples=[
   ["A 東京","1992-04-18","08:00",35.68,139.76],
   ["B 札幌","1985-09-03","17:00",43.06,141.35],
   ["C 福岡","1999-12-20","22:00",33.59,130.4]
-]
-const stages=["準備","試行","実行準備","仕上げ"]
-const moves=[
-  ["人から頼まれた仕事を三つ書き出し、得意な工程を一つに絞る。",
-   "小さな依頼を一件受け、作業時間と受け取った金額を記録する。",
-   "試した仕事の見積書を作り、納期と修正回数を相手と確認する。",
-   "最初の受注枠を決め、今の仕事と両立できる日程にする。"],
-  ["学び直した先で作りたいものを決め、必要な技能を書き出す。",
-   "短い講座を一つ試し、ひとりで課題を最後まで仕上げてみる。",
-   "仕上げた課題を経験者に見せ、次に補う技能を一つ決める。",
-   "学んだことを作品や実演にまとめ、見てもらう日を決める。"],
-  ["一緒に解決したい相手の困りごとを、各自の言葉で書いて比べる。",
-   "一つの試作品を分担して作り、連絡が滞る工程を記録する。",
-   "担当範囲と費用負担、意見が割れたときの決め方を文書にする。",
-   "最初の提供日と、続けるか見直す日を全員で決める。"],
-  ["一緒に暮らすなら大切にしたい習慣を一つ挙げる。","休日の過ごし方を二人で試してみる。","家事と生活費をどう分けるか話し合う。","住まいや時期について、お互いに無理のない条件を確かめる。"],
-  ["働ける曜日と休みたい時間を分けて書く。","短い勤務を想定して朝の段取りを試す。","急な予定変更を誰に相談できるか確かめる。","勤務時間を広げる前に、疲れが残った曜日を振り返る。"],
-  ["次の職場で変えたいことを一つ決める。","気になる求人を二つ選び、必要な技能を比べる。","面談で一日の業務の流れを聞く。","入社時期と引き継ぎに必要な日数を照らし合わせる。"],
-  ["問い合わせが増えている仕事を一つ選ぶ。","一件多く受けるときの手間を試算する。","人に任せる工程と確認する担当を決める。","受注を増やす前に納期と品質を試しに点検する。"]
 ]
 const fmt=x=>x.toFixed(1)
 const signs="牡羊 牡牛 双子 蟹 獅子 乙女 天秤 蠍 射手 山羊 水瓶 魚".split(" ")
@@ -84,77 +66,53 @@ function Wishes({items,change,remove,add}){
     })}
     <div className="row add">
       {items.length<3?<button onClick={add}>＋ 望みを追加</button>:<small>望みは3つまで</small>}
-      <small>年齢欄から年月も選べます</small>
     </div>
   </section>
 }
 
-const themes={
-  学び:["知識を試す","情報を絞る"],挑戦:["一歩踏み出す","試す規模を絞る"],
-  協力:["人に相談する","役割を確かめる"],定着:["習慣にする","負担を減らす"],
-  関係の進展:["次の約束を話し合う","互いのペースを確かめる"],絆の深まり:["暮らしの希望を共有する","一人の時間も確保する"]
+function span(born,b){
+  const age=t=>Math.floor(ageAt(born,t))
+  const month=t=>iso(t).slice(0,7).replace("-","年")+"月"
+  const a=age(b.from),z=age(b.to-day)
+  return (a===z?a:a+"〜"+z)+"歳　"+month(b.from)+"〜"+month(b.to-day)
 }
-const questions=[
-  ["どんな相談を仕事にしたかった？","小さく受けた仕事にどれだけ時間を使った？","見積もりと実際の手間は合っていた？","続けたい依頼はどんなものだった？"],
-  ["何を作れるようになりたかった？","試した勉強法で続けやすかったものは？","人に見せて気づいた課題は？","学んだことをどこで使えた？"],
-  ["誰と何を解決したかった？","一緒に試す中で得意な役割は見えた？","費用や役割をどう話し合えた？","続けるためにどんな約束が必要だった？"],
-  ["どんな暮らしを思い描いていた？","休日の過ごし方で譲れなかったことは？","家事やお金の分担をどう考えていた？","一緒に暮らすうえで大切だった条件は？"],
-  ["働く時間と休む時間をどう分けたかった？","短い仕事を試せる余裕はあった？","忙しい日に誰の協力が必要だった？","続けられる勤務時間はどのくらいだった？"],
-  ["職場を変えて実現したかったことは？","気になった求人に共通する条件は？","面談で確かめたかった仕事の中身は？","働き方を選ぶ決め手は何だった？"],
-  ["どんな依頼をもっと受けたかった？","受注が増えたら最初に手が足りなくなる工程は？","人に任せられる仕事はあった？","規模を広げても守りたかった品質は？"]
-]
+
 function Reading({map,time,focus}){
-  const index=map.series.findIndex(g=>g[0].from<=time&&time<g[0].to)
-  const group=map.series[index]
-  const active=activeAt(map.plans,time)
-  const past=time<today()
+  const group=map.series.find(g=>g[0].from<=time&&time<g[0].to)
+  const selected=map.plans.find(p=>p.id===focus)||map.plans[0]
+  const visible=[selected]
+  for(const p of map.plans){
+    if(bandAt(p,time)&&!visible.some(other=>p.goal===other.goal))visible.push(p)
+  }
   return <section className="reading" aria-live="polite">
     <h2>この時期</h2>
-    {!active.length&&<p>この時期に指定した望みはありません。グラフ上の望みを選ぶと目標時期に移ります。</p>}
-    {map.plans.map(p=>{
-      const i=p.slot
-      if(!active.includes(p))return null
-      const r=group[p.goal]
-      const previous=map.series[index-1]?.[p.goal]
-      const stage=Math.min(3,Math.floor(4*(time-p.from)/(p.to-p.from)))
-      return <div className="insight" key={p.id} style={{"--tone":colors[i]}} data-selected={p.id===focus}>
-        <div className="row"><strong>{i+1}　{goals[p.goal]}・{p.label}</strong><b>{r.score==null?"判定不可":fmt(r.score)+"点"}</b></div>
-        {r.score!=null&&<>
-          <h3>{describe(p,r)}</h3>
-          <small>{waveNote(p,r,previous)}</small>
-          <p>{past?questions[p.goal][stage]:moves[p.goal][stage]}</p>
-          <details><summary>点数と星の配置</summary><Evidence plan={p} r={r}/></details>
-        </>}
+    {visible.map(p=>{
+      const r=group[p.goal],band=bandAt(p,time),d=driver(p,r)
+      const rows=band?map.series.map(g=>g[p.goal]).filter(q=>q.from>=band.from&&q.to<=band.to):[]
+      const peak=rows.reduce((a,b)=>!a||band.sign*(b.score-a.score)>0?b:a,null)
+      return <div className="insight" key={p.id} style={{"--tone":colors[p.slot]}} data-selected={p===selected}>
+        <div className="row"><strong>{p.slot+1}　{goals[p.goal]}</strong>
+          {d&&Math.abs(r.score-50)>=2&&<span>{d.axis}・{d.sign>0?"追い風":"逆風"}</span>}
+        </div>
+        <small className="period">{band?span(map.born,band):r.label}</small>
+        <p>{meaning(p,r)}{rows.length>1&&
+          (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
+        {r.score!=null&&<details>
+          <summary>点数と星の配置</summary>
+          {band&&<p>{rows.map(q=>q.label+" "+fmt(q.score)+"点").join(" ／ ")}</p>}
+          <Evidence plan={p} r={r}/>
+        </details>}
       </div>
     })}
   </section>
 }
 
-function describe(plan,r){
-  const side=r.plus>=r.minus?0:1
-  const parts=r.v.map((v,i)=>v[side]*plan.w[i][side])
-  const axis=plan.labels[parts.indexOf(Math.max(...parts))]
-  return themes[axis][side]+"時期"
-}
-
-function waveNote(plan,r,previous){
-  const side=r.plus>=r.minus?0:1
-  const wind=side===0?"追い風":"逆風"
-  const parts=r.v.map((v,i)=>v[side]*plan.w[i][side]/100)
-  const strongest=parts.indexOf(Math.max(...parts))
-  const name="「"+plan.labels[strongest]+"」"
-  if(previous?.score!=null){
-    const old=previous.v[strongest][side]*plan.w[strongest][side]/100
-    const diff=Number(fmt(parts[strongest]-old))
-    if(diff)return name+"の"+wind+"が前の期間より"+Math.abs(diff)+"点"+(diff>0?"強まりました。":"弱まりました。")
-  }
-  return wind+"の中で最も大きいのは"+name+"の"+fmt(parts[strongest])+"点です。"
-}
-
 function Evidence({plan,r,summary=true}){
+  const d=driver(plan,r)
   return <>
     {summary&&<p className="numbers">目安 {fmt(r.score)} / 100　追い風 {fmt(r.plus)}　逆風 {fmt(r.minus)}</p>}
-    <p>{r.label}のうち判定できた{r.days}日。{summary&&r.why}</p>
+    <p>{r.label}のうち判定できた{r.days}日。 配置の一例　{r.why.split("。")[0]}。</p>
+    {d&&<p>最も影響した項目　{d.axis}（配分後の差 {d.value>0?"+":""}{fmt(d.value)}）</p>}
     <table>
       <caption>配分は追い風／逆風の順。各点は配分前の平均</caption>
       <thead><tr><th>項目</th><th>配分％</th><th>追い風</th><th>逆風</th></tr></thead>
@@ -166,8 +124,7 @@ function Evidence({plan,r,summary=true}){
 }
 
 function Step({plan,index,chosen,move}){
-  const {rows,base,goal}=plan
-  const stage=base[index].stage
+  const {rows,base}=plan
   const q=chosen[index]
   const r=rows[q]
   const changed=q!==base[index].q
@@ -176,7 +133,7 @@ function Step({plan,index,chosen,move}){
   return <li>
     <article>
       <div className="row">
-        <h3>{stages[stage]}</h3>
+        <h3>節目 {index+1}</h3>
         <span className="tag">{changed?"自分で変更":r.ret||"前後と比べた山"}</span>
       </div>
       <label>予定の時期
@@ -188,8 +145,7 @@ function Step({plan,index,chosen,move}){
         </select>
       </label>
       <div aria-live="polite">
-        <p>{r.to<=today()?"振り返り　"+questions[goal][stage]:moves[goal][stage]}</p>
-        <p>{describe(plan,r)}。{changed&&r.ret?r.ret+"。":""}{r.why}</p>
+        <p>{meaning(plan,r)}</p>
         <p className="numbers">目安 {fmt(r.score)} / 100　追い風 {fmt(r.plus)}　逆風 {fmt(r.minus)}</p>
       </div>
       <details><summary>配分と判定の内訳</summary><Evidence plan={plan} r={r} summary={false}/></details>
@@ -209,8 +165,8 @@ function Timeline({plan,number}){
   return <details className="schedule">
     <summary>{number}　{goals[plan.goal]}　{plan.label}の節目（{plan.base.length}）</summary>
     <p className="sub">{iso(plan.candidateStart)} 〜 {iso(plan.to-day)}　{plan.to<=today()?"振り返り":""}</p>
-    <p>{plan.base.length?`候補は${plan.base.length}か所です。前後の予定の間で時期を動かせます。`:
-      "この期間は、節目を絞れるだけの山や回帰が見つかりませんでした。目標時期を見直すか、まず小さく試してみましょう。"}</p>
+    <p>{plan.base.length?`候補は${plan.base.length}か所です。`:
+      "この期間は、節目を絞れるだけの山や回帰が見つかりませんでした。"}</p>
     <p className="sub">{n.asc===null?
       `出生時刻は不明。日本時間の誕生日全体で確定しない配置を延べ${plan.rows.reduce((s,r)=>s+r.skipped,0)}組除外し、上昇星座は使っていません。`:
       `上昇星座は${signs[n.asc]}座。`}
@@ -227,7 +183,7 @@ function Timeline({plan,number}){
       <summary>節目の選び方と共通配点表</summary>
       <p>上記の期間を原則3か月単位で比較。期限側から各段階で木星・土星が出生時の位置に戻る時期や、隣の期間より点数が高い山を探します。端の期間は片側と比較します。</p>
       <p>表示した配置は、その期間に追い風と逆風の合計への寄与が最も大きかった一例です。回帰の日と一致するとは限りません。</p>
-      <p>時刻不明時は半日ごとの補間による推定範囲を両側に0.01度広げ、最も弱い寄与で集計しています。配点・選定はV1の仮設定です。</p>
+      <p>時刻不明時は半日ごとの補間による推定範囲を両側に0.01度広げ、最も弱い寄与で集計しています。</p>
       <p className="sub">共通CSV照合済み　SHA-256 {hash}</p>
     </details>
   </details>
@@ -258,7 +214,7 @@ function App(){
   const time=map?clamp(selection.time??target.mark,map.from,map.to-day):null
   function change(id,value){
     setItems(items.map(p=>p.id===id?{...p,...value}:p))
-    select({focus:id,time:value.goal!=null&&map&&activeAt(map.plans,time).some(p=>p.id===id)?time:undefined})
+    select({focus:id,time:value.goal!=null&&map?time:undefined})
   }
   function remove(id){
     setItems(items.filter(p=>p.id!==id))
@@ -338,7 +294,6 @@ function App(){
       <h2>節目の候補と予定の変更</h2>
       {map.plans.map(p=><Timeline key={[p.id,p.goal,p.mode,p.unit,p.mark,profile.date,profile.time,profile.lat,profile.lon].join(":")} plan={p} number={p.slot+1}/>)}
     </section>}
-    <footer>目標の前または後の5年間を強調します。点数は暦の3か月ごとの目安で、成功の確率ではありません。節目の端は対象日だけで計算します。</footer>
   </main>
 }
 

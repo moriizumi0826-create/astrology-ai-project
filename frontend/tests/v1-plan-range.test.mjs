@@ -2,7 +2,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {readFile} from "node:fs/promises"
 import {weights,goals,periods,birth,combine,interval,extraSize,lastDay,pick} from "../src/v1-plan-core.mjs"
-import {calculator,ageAt,windowFor,iso,activeAt,day} from "../src/v1-plan-range.mjs"
+import {calculator,ageAt,windowFor,iso,activeAt,day,driver,featurePeriods,bandAt} from "../src/v1-plan-range.mjs"
+import {meaning} from "../src/v1-plan-meaning.mjs"
 import {initialBirth} from "../src/v1-profile.mjs"
 
 const raw=path=>readFile(new URL("../public/"+path,import.meta.url))
@@ -15,6 +16,62 @@ const age=(goal,n,mode="until")=>({unit:"age",age:n,goal,mode})
 const month=(goal,m,mode="until")=>({unit:"month",month:m,goal,mode})
 const compute=calculator({sky,extra,db},profile)
 const natal=birth(sky,profile.date,profile.time,profile.lat,profile.lon)
+
+test("特徴期は同方向・同主因の連続期に限定。両側の境界、同率、弱い期・欠測・端",()=>{
+  const plan={labels:db.labels[3],w:db.wishes[3],goal:3}
+  const at=i=>Date.UTC(2030,i*3,1)
+  const row=(i,x,y=0)=>{
+    const v=[x,y].map(z=>[Math.max(0,z),Math.max(0,-z)])
+    return {from:at(i),to:at(i+1),hit:{date:at(i)},days:90,v,...combine(v,plan.w)}
+  }
+  const a=row(0,40),b=row(1,32),c=row(2,50)
+  const bands=(...rs)=>featurePeriods(plan,rs,at(0),at(3))
+  assert.deepEqual(bands(a,b,c),[{from:at(0),to:at(3),axis:"関係の進展",sign:1}])
+  assert.equal(driver(plan,row(1,20,20)).axis,"関係の進展")
+  assert.deepEqual(bands(row(0,0,-40),row(1,0,-32)),[{from:at(0),to:at(2),axis:"絆の深まり",sign:-1}])
+  for(const input of [[a],[a,c],[a,null,c],[a,{...b,score:null},c],[a,{...b,hit:null}],
+    [a,row(1,31.99)],[row(0,39.99),b],[a,row(1,-45)],[a,row(1,0,48)],[{...a,from:a.from+day},b]]){
+    assert.deepEqual(bands(...input),[])
+  }
+  assert.equal(featurePeriods(plan,[a,b],at(1),at(2))[0].from,at(1))
+  assert.match(meaning(plan,row(0,-40)),/ペースに差/)
+})
+
+test("目標の移動・重複で特徴期と同日の点を変えない。節目の期間外でも検出",()=>{
+  const map=compute([age(3,30),age(4,35,"from")])
+  const [p,q]=map.plans
+  assert.deepEqual(p.bands.map(b=>[iso(b.from),iso(b.to-day),b.axis]),[
+    ["2011-04-01","2012-03-31","絆の深まり"],["2012-07-01","2012-12-31","絆の深まり"],
+    ["2017-10-01","2018-03-31","絆の深まり"],["2019-10-01","2020-03-31","関係の進展"]])
+  assert.equal(bandAt(q,Date.parse("2019-10-01")).axis,"挑戦")
+  assert.equal(bandAt(p,p.mark),undefined)
+  assert.ok(p.bands.at(-1).from>p.to)
+  const changed=compute([age(3,28),age(3,32),age(4,35,"from")])
+  assert.deepEqual(changed.plans[0].bands,changed.plans[1].bands)
+  for(const group of map.series){
+    const t=group[0].from
+    assert.deepEqual(group,changed.series.find(g=>g[0].from===t))
+    assert.equal(bandAt(p,t)?.axis,bandAt(changed.plans[0],t)?.axis)
+  }
+})
+
+test("出生条件・時刻不明を含め7種の帯と説明が既存の純寄与と配置に一致",()=>{
+  for(const conditions of [profile,{...profile,date:"1992-04-18",time:"08:00",lat:35.68,lon:139.76},{...profile,unknown:true}]){
+    const run=calculator({sky,extra,db},conditions)
+    for(const goal of goals.keys()){
+      const {plans:[p],series}=run([age(goal,30),age(goal,35,"from")])
+      for(const g of series){
+        const r=g[goal],b=bandAt(p,r.from)
+        assert.doesNotMatch(meaning(p,r),/出会い|undefined|？|ください|しましょう/)
+        if(!b)continue
+        const net=r.v.map(([x,y],i)=>b.sign*(x*p.w[i][0]-y*p.w[i][1])/100)
+        assert.equal(b.axis,p.labels[net.indexOf(Math.max(...net))])
+        assert.ok((r.score-50)*b.sign>=8)
+        assert.ok(r.hit.date>=r.from&&r.hit.date<r.to)
+      }
+    }
+  }
+})
 
 test("誕生日、平年の2月末、空白と重複、目標日を含む片側だけの強調",()=>{
   const plans=[age(3,30),age(4,35,"from")].map(p=>windowFor(born,p))

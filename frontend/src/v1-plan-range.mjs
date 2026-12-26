@@ -42,6 +42,44 @@ export function windowFor(born,item){
     candidateStart:legacy?Date.UTC(2027,0,1):from}
 }
 
+// Signed contributions to the existing plus-minus balance, before score scaling.
+export function driver(plan,r){
+  if(!Number.isFinite(r?.score)||!r.hit||!r.days||!r.v)return null
+  const net=r.v.map(([plus,minus],i)=>(plus*plan.w[i][0]-minus*plan.w[i][1])/100)
+  if(!net.every(Number.isFinite)||r.plus===r.minus)return null
+  const sign=r.plus>r.minus?1:-1
+  const value=sign*Math.max(...net.map(x=>sign*x))
+  if(!(sign*value>0))return null
+  return {axis:plan.labels[net.indexOf(value)],sign,value}
+}
+
+export function featurePeriods(plan,rows,from,to){
+  const marked=new Set()
+  const traits=rows.map(r=>{
+    if(!r||r.from!==quarter(r.from)||r.to!==nextQuarter(r.from))return null
+    const d=driver(plan,r)
+    return d&&d.sign*(r.score-50)>=8?d:null
+  })
+  for(let i=1;i<rows.length;i++){
+    const a=traits[i-1],b=traits[i]
+    if(!a||!b||a.axis!==b.axis||a.sign!==b.sign||rows[i-1].to!==rows[i].from)continue
+    if(Math.max(a.sign*(rows[i-1].score-50),a.sign*(rows[i].score-50))>=10){
+      marked.add(i-1)
+      marked.add(i)
+    }
+  }
+  const bands=[]
+  for(const i of marked){
+    const r=rows[i],{axis,sign}=traits[i]
+    if(r.to<=from||r.from>=to)continue
+    const last=bands.at(-1)
+    if(last?.to===r.from&&last.axis===axis&&last.sign===sign)last.to=r.to
+    else bands.push({from:r.from,to:r.to,axis,sign})
+  }
+  return bands
+}
+
+export const bandAt=(plan,t)=>plan.bands.find(b=>b.from<=t&&t<b.to)
 const ids=goals.map((_,i)=>i)
 export function calculator({sky,db,extra},profile){
   const {date,time,unknown,lat,lon}=profile
@@ -71,6 +109,7 @@ export function calculator({sky,db,extra},profile){
     const from=Math.max(born,quarter(Math.min(...windows.map(x=>x.from),anniversary(Math.min(...windows.map(x=>x.mark)),-1))))
     const to=Math.min(lastDay,nextQuarter(quarter(Math.max(...windows.map(x=>x.to-day),anniversary(Math.max(...windows.map(x=>x.mark)),1)))))
     const series=rows(from,to)
+    const context=rows(Math.max(born,nextQuarter(quarter(from),-1)),Math.min(lastDay,nextQuarter(to)))
     const plans=windows.map(w=>{
       const list=rows(w.candidateStart,w.to).map((group,q)=>{
         const r=group[w.goal]
@@ -78,7 +117,9 @@ export function calculator({sky,db,extra},profile){
         const nearBirth=!w.legacy&&r.from<anniversary(born,1)
         return {...r,q,ret:nearBirth?"":r.ret}
       })
-      return {...w,rows:list,base:pick(list),natal,w:db.wishes[w.goal],labels:db.labels[w.goal]}
+      const plan={...w,rows:list,base:pick(list),natal,w:db.wishes[w.goal],labels:db.labels[w.goal]}
+      plan.bands=featurePeriods(plan,context.map(g=>g[w.goal]),from,to)
+      return plan
     })
     return {from,to,born,series,plans,issues}
   }
