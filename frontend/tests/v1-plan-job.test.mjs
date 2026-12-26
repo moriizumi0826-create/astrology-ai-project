@@ -2,8 +2,10 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {initialBirth} from "../src/v1-profile.mjs"
-import {iso,windowFor} from "../src/v1-plan-range.mjs"
-import {workSource,workChart,workDay,workOutlook,workTrend,workBoundary,jobText} from "../src/v1-plan-job.mjs"
+import {goals,weights} from "../src/v1-plan-core.mjs"
+import {contains,viewFor} from "../src/v1-plan-view.mjs"
+import {calculator,iso,windowFor} from "../src/v1-plan-range.mjs"
+import {workSource,workChart,workDay,workOutlook,workTrend,workBoundary,jobText,hasJobReading} from "../src/v1-plan-job.mjs"
 
 const bytes=name=>new Uint8Array(readFileSync(new URL("../public/v1-plan/"+name+".bin",import.meta.url))).buffer
 const data={sky:new Float32Array(bytes("sky")),extra:new Float32Array(bytes("noon"))}
@@ -62,4 +64,49 @@ test("転職の風向きとその後の仕事運を独立に読み分け、断�
   }
   assert.equal(texts.size,12)
   assert.match(jobText(null,"up"),/判定できません/)
+})
+
+test("仕事3種だけを対象に、風向き3通りと2年の推移4通りを個別に読む",()=>{
+  const texts=new Set()
+  assert.deepEqual(goals.filter(hasJobReading),["独立","仕事復帰","転職"])
+  for(const name of goals){
+    if(!hasJobReading(name)){
+      assert.equal(jobText(60,"up",name),"")
+      continue
+    }
+    for(const [score,wind] of [[48,/逆風|時間がかかり/],[48.01,/穏やか/],[51.99,/穏やか/],[52,/追い風/]]){
+      for(const trend of ["up","down","flat","mixed"]){
+        const text=jobText(score,trend,name)
+        const [first,second]=text.split("。")
+        assert.match(first,wind)
+        assert.match(second,/2年目/)
+        if(name==="転職")assert.equal(text,jobText(score,trend))
+        if(name==="独立")assert.match(second,/仕事の幅|仕事の広がり|仕事が広がる/)
+        if(name==="仕事復帰")assert.match(second,/自分のペース/)
+        assert.doesNotMatch(text,/成功|収入|評価|体調|しましょう|ください|？|undefined/)
+        texts.add(text)
+      }
+    }
+    assert.equal(jobText(null,"up",name),name+"後の傾向を判定できません。")
+    assert.equal(jobText(70,null,name),name+"後の傾向を判定できません。")
+  }
+  assert.equal(texts.size,36)
+})
+
+test("同日の3行は暦四半期ごとの望みの点数を使い、2年の向きだけが共通",async()=>{
+  const db=await weights(readFileSync(new URL("../public/v1-shared/weights.csv",import.meta.url)))
+  const calc=calculator({...data,db},profile)
+  const wishes=["転職","独立","仕事復帰"].map((name,i)=>({id:i+1,goal:goals.indexOf(name),unit:"age",age:46,mode:"until"}))
+  for(const mode of ["until","from"]){
+    const map=viewFor(calc(wishes.map(w=>({...w,mode}))))
+    assert.equal(new Set(map.plans.map(p=>p.mark)).size,1)
+    const scores=map.plans.map(p=>p.samples.find(s=>contains(s,p.mark)).r.score)
+    assert.deepEqual(scores.map(x=>x.toFixed(1)),["52.6","51.4","49.5"])
+    const {trend}=workOutlook(source,profile,map.plans[0].mark)
+    assert.equal(trend,"mixed")
+    const texts=map.plans.map((p,i)=>jobText(scores[i],trend,goals[p.goal]))
+    assert.match(texts[0],/追い風/)
+    assert.match(texts[1],/穏やか/)
+    assert.match(texts[2],/穏やか/)
+  }
 })

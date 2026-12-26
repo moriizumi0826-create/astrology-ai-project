@@ -7,7 +7,7 @@ import {calculator,ageAt,driver,clamp,day,today,iso} from "./v1-plan-range.mjs"
 import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
 import {Graph,colors} from "./v1-plan-graph.jsx"
 import {meaning} from "./v1-plan-meaning.mjs"
-import {jobText,workBoundary,workOutlook,workSource} from "./v1-plan-job.mjs"
+import {hasJobReading,jobText,workBoundary,workOutlook,workSource} from "./v1-plan-job.mjs"
 import "./v1-plan.css"
 
 const examples=[
@@ -142,12 +142,14 @@ function loadWork(data){
 
 function JobReading({plan,data,profile}){
   const {mark}=plan
+  const name=goals[plan.goal]
   const [source,setSource]=useState(null)
   useEffect(()=>{
     let active=true
+    setSource(previous=>previous===false?null:previous)
     loadWork(data).then(value=>{if(active)setSource(value)})
     return ()=>{active=false}
-  },[data])
+  },[data,name,mark,profile])
   const result=useMemo(()=>{
     if(!source)return source
     try{return workOutlook(source,profile,mark)}
@@ -156,12 +158,12 @@ function JobReading({plan,data,profile}){
   const score=plan.samples.find(s=>contains(s,mark))?.r.score
   return <div className="job-outlook">
     <small className="period">
-      <span>転職予定日からの2年間</span>
+      <span>{name}予定日からの2年間</span>
       <span>{dateSpan({from:mark,to:workBoundary(mark,8)})}</span>
       {profile.unknown&&<span>（仕事運は正午の参考値）</span>}
     </small>
     <p>{source===null?"仕事運を確認中です。":result===false?"仕事運のデータを確認できません。":
-      !result?"2年分の暦がそろわないため、転職後の傾向は判定できません。":jobText(score,result.trend)}</p>
+      !result?"2年分の暦がそろわないため、"+name+"後の傾向は判定できません。":jobText(score,result.trend,name)}</p>
   </div>
 }
 
@@ -180,7 +182,7 @@ function Reading({map,time,focus,data,profile}){
       <small className="period">{band?span(map.born,band):sample.label}</small>
       <p>{meaning(p,r)}{rows.length>1&&
         (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
-      {goals[p.goal]==="転職"&&<JobReading plan={p} data={data} profile={profile}/>}
+      {hasJobReading(goals[p.goal])&&<JobReading plan={p} data={data} profile={profile}/>}
       {r.score!=null&&<details>
         <summary>点数と星の配置</summary>
         {band&&<p>{rows.map(q=>q.label+" "+fmt(q.r.score)+"点").join(" ／ ")}</p>}

@@ -146,6 +146,8 @@ async function run(){
         assert.match(await age(),/^30歳 /)
         assert.ok((await page.locator(".schedule>summary").first().innerText()).includes(name))
         assert.equal(await reading.locator(".insight").count(),1)
+        const expected=["独立","転職","仕事復帰"].includes(name)?[name+"予定日からの2年間"]:[]
+        assert.deepEqual(await selected.locator(".job-outlook .period span:first-child").allTextContents(),expected)
         const path=await plot.locator(".wave").last().getAttribute("d")
         const text=await selected.locator("p").first().innerText()
         assert.doesNotMatch(text,/ましょう|ください|？|undefined/)

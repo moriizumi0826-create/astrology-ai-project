@@ -164,15 +164,42 @@ export function workOutlook(source,profile,mark){
   return {quarters,trend:workTrend(quarters)}
 }
 
+// The opening follows the goal's own calendar quarter. Only the second
+// sentence follows the shared two-year outlook from the target date.
 const readings={
-  up:"1年目に比べ、2年目は仕事運が上向く傾向です。",
-  down:"1年目に比べ、2年目は仕事運が下がる傾向です。",
-  flat:"1年目から2年目にかけて、仕事運はおおむね横ばいです。",
-  mixed:"2年目の仕事運は、前年の同じ時期との差にばらつきがあります。"
+  転職:{
+    positive:"予定日ごろは転職に追い風が吹きそうです。",
+    neutral:"予定日ごろの転職をめぐる流れは穏やかです。",
+    negative:"予定日ごろは転職に逆風を感じやすい時期です。",
+    up:"1年目に比べ、2年目は仕事運が上向く傾向です。",
+    down:"1年目に比べ、2年目は仕事運が下がる傾向です。",
+    flat:"1年目から2年目にかけて、仕事運はおおむね横ばいです。",
+    mixed:"2年目の仕事運は、前年の同じ時期との差にばらつきがあります。"
+  },
+  独立:{
+    positive:"予定日ごろは、自分の看板で仕事を始めるのに追い風が吹きそうです。",
+    neutral:"予定日ごろは、自分で仕事を始めるまでの流れが穏やかです。",
+    negative:"予定日ごろは、自分の名前で仕事を始める際に逆風を感じやすい時期です。",
+    up:"1年目よりも2年目に、自分の仕事の幅が広がりやすくなりそうです。",
+    down:"2年目は、1年目に比べて仕事の広がりが鈍りやすい時期です。",
+    flat:"1年目から2年目にかけて、仕事が広がるペースに大きな差はなさそうです。",
+    mixed:"2年目は、仕事の広がり方に前年と比べて時期ごとの違いが出そうです。"
+  },
+  仕事復帰:{
+    positive:"予定日ごろは、仕事の勘を取り戻すのに追い風が吹きそうです。",
+    neutral:"予定日ごろは、働く日々に戻る流れが穏やかです。",
+    negative:"予定日ごろは、仕事のリズムを取り戻すまでに時間がかかりそうです。",
+    up:"1年目よりも2年目に、自分のペースで仕事を進めやすくなりそうです。",
+    down:"2年目は、1年目よりも自分のペースで仕事を進めにくい傾向です。",
+    flat:"1年目と2年目では、自分のペースでの働きやすさに大きな差はなさそうです。",
+    mixed:"2年目は、前年と比べて自分のペースで働きやすいかどうかが時期によって変わりそうです。"
+  }
 }
-export function jobText(score,trend){
-  if(!Number.isFinite(score)||!readings[trend])return "転職後の傾向を判定できません。"
-  const opening=score>=52?"予定日ごろは転職に追い風が吹きそうです。":
-    score<=48?"予定日ごろは転職に逆風を感じやすい時期です。":"予定日ごろの転職をめぐる流れは穏やかです。"
-  return opening+readings[trend]
+export const hasJobReading=name=>Object.hasOwn(readings,name)
+
+export function jobText(score,trend,name="転職"){
+  if(!hasJobReading(name))return ""
+  if(!Number.isFinite(score)||!["up","down","flat","mixed"].includes(trend))return name+"後の傾向を判定できません。"
+  const wind=score>=52?"positive":score<=48?"negative":"neutral"
+  return readings[name][wind]+readings[name][trend]
 }
