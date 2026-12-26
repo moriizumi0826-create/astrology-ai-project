@@ -1,4 +1,4 @@
-import {PREFECTURES} from '../alignment-prefectures.mjs'
+import {birthPlace,birthPlaces,initialBirth,initialCoords,initialPrefecture,isInitial} from '../v1-profile.mjs'
 import {weights,names} from './weights.mjs'
 import {birth,forecast} from './model.mjs'
 const el=id=>document.getElementById(id)
@@ -6,16 +6,24 @@ const colors=['#78e3cf','#ffa3ba','#f6cb76','#b4acff']
 const meaning=['新しい人と知り合いたい','誰かに心をひかれる','気になる人を誘ってみたい','信頼をじっくり育てたい']
 const now=new Date(),initial=Math.min(2040,Math.max(2027,now.getFullYear()))
 let data,w,b,months,month=0,axis=0
-for(const p of PREFECTURES)el('place').add(new Option(p.name,p.name,false,p.name==='東京都'))
+for(const p of birthPlaces)el('place').add(new Option(p.name,p.name))
+el('coords').textContent=initialCoords
+const sample={date:'1992-04-18',time:'08:00',place:'東京都'}
+function fill(profile){
+ for(const key of ['date','time','place'])el(key).value=profile[key]
+ el('unknown').checked=el('time').disabled=false
+}
+fill(initialBirth)
 for(let y=2026;y<=2040;y++)el('year').add(new Option(y+'年',y,false,y===initial))
 el('date').max=now.toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'})
 el('unknown').onchange=()=>el('time').disabled=el('unknown').checked
-function calculate(example){
- const place=PREFECTURES.find(p=>p.name===(example?'東京都':el('place').value))
- const date=example?'1992-04-18':el('date').value
- const time=example?'08:00':el('unknown').checked?'':el('time').value
+function calculate({date,time,place:name}){
+ const place=birthPlace(name)
  b=birth(data,date,time,place)
- el('who').textContent=(example?'架空例':'あなた')+' ｜ '+date+' '+(time||'時刻不明')+' '+place.name
+ const initialInput=isInitial({date,time,place:name})
+ const example=date===sample.date&&time===sample.time&&name===sample.place
+ const label=initialInput?'初期値':example?'架空例':'入力した条件'
+ el('who').textContent=label+' ｜ '+date+' '+(time||'時刻不明')+' '+(initialInput?initialPrefecture:name)
  el('scope').textContent=time?'太陽・上昇星座の両方からハウスを判定。':'出生当日を通して確定する角のみ。出生時の上昇星座と不確かな角は除外。'+(b.sun===null?'太陽星座も切り替わるためハウス補正なし。':'太陽基準のハウスのみ使用。')
  el('edit').open=false
  el('result').hidden=false
@@ -73,8 +81,11 @@ el('plot').onclick=e=>{
  draw()
 }
 el('year').onchange=update
-el('reset').onclick=()=>{axis=month=0;el('year').value=initial;calculate(true);el('result').scrollIntoView()}
-document.querySelector('form').onsubmit=e=>{e.preventDefault();calculate(false)}
+el('reset').onclick=()=>{axis=month=0;el('year').value=initial;fill(sample);calculate(sample);el('result').scrollIntoView()}
+document.querySelector('form').onsubmit=e=>{
+ e.preventDefault()
+ calculate({date:el('date').value,time:el('unknown').checked?'':el('time').value,place:el('place').value})
+}
 async function asset(path){
  const r=await fetch(path)
  if(!r.ok)throw Error(path)
@@ -85,7 +96,7 @@ async function init(){
  w=await weights(await asset('./v1-shared/weights.csv'))
  data=new Float32Array(await asset('./v1-love.bin'))
  if(data.length!==1560432||!data.every(Number.isFinite))throw Error('天体位置')
- calculate(true)
+ calculate(initialBirth)
  el('go').disabled=false
  el('status').hidden=true
  }catch{el('status').textContent='共通配点表または天体位置を取得・確認できません。再読み込みしてください。'}

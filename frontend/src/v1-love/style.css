@@ -2,6 +2,7 @@
 body{margin:0;color:#f1f1fa;background:radial-gradient(ellipse at top right,#322442,transparent 55%),#0c1324;font:15px/1.8 system-ui,sans-serif;min-height:100vh}
 main{max-width:880px;margin:auto;padding:24px clamp(14px,4vw,42px) 64px}
 header,.top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#year{flex-shrink:0}
 header{padding-bottom:14px;border-bottom:1px solid #ffffff24}
 small,.over,a,summary{color:#ecd19d;letter-spacing:.08em}
 .over{margin:30px 0 4px;font-size:13px}

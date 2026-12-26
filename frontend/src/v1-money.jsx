@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ChevronLeft,ChevronRight,ChartNoAxesCombined,ChartColumn,SlidersHorizontal} from 'lucide-react';
-import {PREFECTURES,prefectureLocation} from './alignment-prefectures.mjs';
+import {birthPlace,birthPlaces,initialBirth,initialCoords,initialPrefecture,isInitial} from './v1-profile.mjs';
 import {forces,loadData} from './v1-money-data.mjs';
 import {ageReading} from './v1-money-reading.mjs';
 import {DAY} from './v1-money-birth.mjs';
@@ -97,7 +97,9 @@ function Result({data,birth}) {
 }
 
 function App(){
-  const [birth,setBirth]=useState({...samples[0],example:'A'});
+  const [birth,setBirth]=useState(initialBirth);
+  const initialInput=isInitial(birth);
+  const label=initialInput?'初期値':birth.example?'架空例 '+birth.example:'入力した条件';
   const [result,setResult]=useState(null);
   const [error,setError]=useState('');
   const [unknown,setUnknown]=useState(false);
@@ -126,7 +128,7 @@ function App(){
   function submit(e) {
     e.preventDefault();
     const {date,time,place}=Object.fromEntries(new FormData(e.currentTarget));
-    const {latitude,longitude}=prefectureLocation(place);
+    const {latitude,longitude}=birthPlace(place);
     calculate({date,time,place,latitude,longitude,unknown});
   }
   return <main>
@@ -142,15 +144,15 @@ function App(){
       <p>お金にまつわる4つの力を、3か月ごとに。</p>
     </div>
     <details className="settings" ref={settings}>
-      <summary><span>{birth.example?'架空例 '+birth.example:'入力した条件'}　{birth.place}　{birth.date.replaceAll('-','/')}　{birth.unknown?'時刻不明':birth.time}</span><b><SlidersHorizontal size={15}/> 出生条件を変える</b></summary>
+      <summary><span>{label}　{initialInput?initialPrefecture:birth.place}　{birth.date.replaceAll('-','/')}　{birth.unknown?'時刻不明':birth.time}</span><b><SlidersHorizontal size={15}/> 出生条件を変える</b></summary>
       <form key={birth.date+birth.place+birth.time+birth.example} onSubmit={submit}>
         <label>生年月日<input required type="date" name="date" min="1952-01-01" max={today()<'2027-12-31'?today():'2027-12-31'} defaultValue={birth.date}/></label>
-        <label>出生地<select name="place" defaultValue={birth.place}>{PREFECTURES.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
+        <label>出生地<select name="place" defaultValue={birth.place}>{birthPlaces.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
         <label>出生時刻<input required disabled={unknown} type="time" name="time" defaultValue={birth.time}/></label>
         <label className="check"><input type="checkbox" checked={unknown} onChange={e=>setUnknown(e.target.checked)}/>時刻不明</label>
         <button type="submit">この条件で見る</button>
       </form>
-      <p>日本時間・1952年以降。入力時は都道府県庁所在地の代表座標で概算します。入力内容は端末内で計算し、保存しません。</p>
+      <p>日本時間・1952年以降。初期座標は{initialCoords}です。その他の都道府県選択には県庁所在地等の代表座標を使います。入力内容は端末内で計算し、保存しません。</p>
       <div className="samples">{samples.map((s,i)=>{
         const example='ABC'[i];
         return <button key={example} onClick={()=>calculate({...s,example})}>例{example} {s.place}</button>;

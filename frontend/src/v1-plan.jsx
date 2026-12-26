@@ -1,6 +1,6 @@
 import React, {useState, useRef} from "react"
 import {createRoot} from "react-dom/client"
-import {PREFECTURES} from "./alignment-prefectures.mjs"
+import {birthPlace,birthPlaces,initialBirth} from "./v1-profile.mjs"
 import {normalizeBirthDate, normalizeBirthTime} from "./birth-input.mjs"
 import {axes, goals, weights, birth, periods, pick, hash} from "./v1-plan-core.mjs"
 import "./v1-plan.css"
@@ -148,7 +148,10 @@ function Timeline({plan}){
 }
 
 function App(){
-  const [form,setForm]=useState({date:"",time:"",unknown:false,place:"",lat:"",lon:"",goal:"0",target:"2036-12",sample:""})
+  const [form,setForm]=useState({
+    date:initialBirth.date,time:initialBirth.time,unknown:false,place:initialBirth.place,
+    lat:String(initialBirth.latitude),lon:String(initialBirth.longitude),goal:"0",target:"2036-12",sample:""
+  })
   const [plan,setPlan]=useState(null)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState("")
@@ -216,14 +219,14 @@ function App(){
           <label>出生地（日本国内）
             <select value={form.place} onChange={e=>{
               const place=e.target.value
-              const p=PREFECTURES.find(x=>x.name===place)
+              const p=birthPlace(place)
               update({place,lat:String(p?.latitude??""),lon:String(p?.longitude??""),sample:""})
             }}>
               <option value="">座標を直接入力</option>
-              {PREFECTURES.map(p=><option key={p.name} value={p.name}>{p.name}・{p.capital}付近</option>)}
+              {birthPlaces.map(p=><option key={p.name} value={p.name}>{p.name}{p.capital && '・'+p.capital+'付近'}</option>)}
             </select>
           </label>
-          <p className="sub">選択すると代表地点の概算座標が入ります。出生地に合わせて修正できます。</p>
+          <p className="sub">初期座標のほか、代表地点や座標の直接入力を選べます。</p>
           <div className="grid">
             <label>北緯<input type="number" min="20" max="46" step="any" required {...personal("lat")}/></label>
             <label>東経<input type="number" min="122" max="154" step="any" required {...personal("lon")}/></label>

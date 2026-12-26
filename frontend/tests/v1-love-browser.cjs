@@ -1,5 +1,6 @@
 const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
+const origin='http://127.0.0.1:'+Number(process.env.V1_PORT||5212)+'/'
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true})
  try{
@@ -7,12 +8,15 @@ const assert=require('node:assert/strict')
  const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<600})
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
- await page.route('**/*',route=>route.request().url().startsWith('http://127.0.0.1:5212/')?route.continue():route.abort())
+ await page.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort())
  page.setDefaultTimeout(5000)
  const click=async s=>width<600?page.tap(s):page.click(s)
- await page.goto('http://127.0.0.1:5212/')
+ await page.goto(origin)
  await click('[href="./v1-love.html"]')
  await page.waitForSelector('#result')
+ assert.match(await page.innerText('#who'),/^初期値/)
+ await click('#reset')
+ assert.match(await page.innerText('#who'),/^架空例/)
  assert.equal(await page.locator('#plot path[stroke-width]').count(),4)
  await click('#months button:nth-child(7)')
  await click('#legend button:nth-child(4)')

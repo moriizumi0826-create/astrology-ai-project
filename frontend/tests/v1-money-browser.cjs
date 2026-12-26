@@ -49,6 +49,11 @@ async function run(){
       assert.equal(hash,createHash('sha256').update(readFileSync('public/v1-shared/weights.csv')).digest('hex'));
       await fit();
       assert.equal(await plot.locator('path').count(),4);
+      assert.match(await p.innerText('.settings summary'),/^初期値/);
+      await click(p.locator('.settings summary'));
+      await click(by('例A 東京都'));
+      await plot.waitFor();
+      assert.match(await p.innerText('.settings summary'),/^架空例 A/);
       const reading=p.locator('.reading p');
       const description=()=>reading.innerText();
       const cards=p.locator('.legend button');
