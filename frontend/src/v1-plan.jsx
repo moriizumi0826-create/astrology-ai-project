@@ -244,11 +244,11 @@ function Corrections({data,plan,r}){
 
 function Evidence({plan,r,data,partial=false}){
   return <>
-    <p className="numbers">目安 {formatScore(r.score)} / 100　補正前の追い風 {fmt(r.plus)}　逆風 {fmt(r.minus)}</p>
+    <p className="numbers">目安 {formatScore(r.score)} / 100　{isMarriage(plan)?"ペア・滞在補正前":"補正前"}の追い風 {fmt(r.plus)}　逆風 {fmt(r.minus)}</p>
     <Corrections data={data} plan={plan} r={r}/>
     {!partial&&<p>{r.label}のうち判定できた{r.days}日。</p>}
     <table>
-      <caption>配分は追い風／逆風の順。各点は配分前の平均</caption>
+      <caption>配分は追い風／逆風の順。各点は{isMarriage(plan)&&"テーマ倍率適用後、"}配分前の平均</caption>
       <thead><tr><th>項目</th><th>配分％</th><th>追い風</th><th>逆風</th></tr></thead>
       <tbody>{r.v.map((v,i)=><tr key={i}><th scope="row">{plan.labels[i]}</th>
         <td>{plan.w[i].join(" / ")}</td><td>{fmt(v[0])}</td><td>{fmt(v[1])}</td></tr>)}</tbody>

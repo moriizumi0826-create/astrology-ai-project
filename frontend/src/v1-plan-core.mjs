@@ -1,4 +1,5 @@
 import {placidus,natalHouse,solarHouse} from "./v1-houses.mjs"
+import {loveRelevance} from "./v1-love/relevance.mjs"
 export const hash = "D94B6F40289B29936DAE4E3DD2E2EFD00D1AE385FA99978FC52DF93FF8BFD801"
 export const axes = ["学び","挑戦","協力","定着"]
 // Keep the CSV keys and the first seven calculation IDs stable.
@@ -164,6 +165,7 @@ export const extraSize = (lastDay-extraStart)/day*10
 // transit scan across wishes, keeping independent leading events and weights.
 export function interval(sky,db,natal,from,to,ids,extra,observe,onAspect){
   check(from>=start && from<to && to<=lastDay)
+  const relevance=loveRelevance(natal)
   const P=db.planets
   const totals=fields.map(()=>[0,0])
   const tracks=ids.map(id=>({group:db.groups[id],w:db.wishes[id],hit:null,ret:null}))
@@ -178,7 +180,8 @@ export function interval(sky,db,natal,from,to,ids,extra,observe,onAspect){
     let count=0
     for(let i=0;i<10;i++){
       const m=multiplier(P[i],pos,i)
-      const houses=[solarHouse(pos[i],natal.solar),natalHouse(pos[i],natal.cusps)]
+      const transitHouse=natalHouse(pos[i],natal.cusps)
+      const houses=[solarHouse(pos[i],natal.solar),transitHouse]
         .filter(h=>h!=null).map(h=>h-1)
       for(let j=0;j<10;j++){
         const [x,width]=natal.ranges[j]
@@ -188,12 +191,15 @@ export function interval(sky,db,natal,from,to,ids,extra,observe,onAspect){
         const err=Math.abs(d-angle.a)+width
         if(err>=2){skipped++;continue}
         count++
-        for(let a=0;a<fields.length;a++) for(let s=0;s<2;s++){
-          const rel=houses.reduce((sum,b)=>sum+db.houses[b][a][s],0)
-          const val=P[i].v[a][s]*(0.6+0.08*Math.max(...P[j].v[a]))*
-            angle.c[s]*(1-err/2)*(1+0.125*rel)*5*m
-          totals[a][s]+=val
-          values[a*2+s]=val
+        for(let a=0;a<fields.length;a++){
+          const weight=a<axes.length?1:relevance(fields[a],j,transitHouse)
+          for(let s=0;s<2;s++){
+            const rel=houses.reduce((sum,b)=>sum+db.houses[b][a][s],0)
+            const val=P[i].v[a][s]*(0.6+0.08*Math.max(...P[j].v[a]))*
+              angle.c[s]*(1-err/2)*(1+0.125*rel)*5*m*weight
+            totals[a][s]+=val
+            values[a*2+s]=val
+          }
         }
         onAspect?.(i,j,angle.a,values,pos[i])
         for(const track of tracks){

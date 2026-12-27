@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {readFile} from "node:fs/promises"
+import {replayMarriage} from "./v1-love-reference.mjs"
 import {performance} from "node:perf_hooks"
 import {weights,axes,goals,curve,birth,periods,pick,combine,multiplier} from "../src/v1-plan-core.mjs"
 
@@ -115,11 +116,18 @@ test("追加8目標の両側を共通試算の項目から独立に加重平均�
     ["学び","定着"],["学び","挑戦"],["協力","定着"],["挑戦","定着"]]
   let count=0,max=0
   for(const [i,e] of samples.entries())for(const [j,pair] of pairs.entries()){
-    for(const row of periods(sky,db,legacyControl(birth(sky,...e)),j+3,120)){
+    const natal=legacyControl(birth(sky,...e))
+    for(const row of periods(sky,db,natal,j+3,120)){
       const [a,b]=pair.map(axis=>ref.get("ABC"[i]+row.label+axis))
       const fraction=[.5,.5,.5,.5,.5,.6,.5,.4][j]
       const plus=a[0]*fraction+b[0]*(1-fraction),minus=a[1]*fraction+b[1]*(1-fraction)
-      max=Math.max(max,Math.abs(plus-row.plus),Math.abs(minus-row.minus),Math.abs(50+(plus-minus)/2-row.score))
+      // The original CSV predates the theme multipliers. Verify both paths.
+      const control=j===0?replayMarriage({sky,db},natal,row,true):row
+      if(j===0){
+        const expected=replayMarriage({sky,db},natal,row)
+        for(const key of ["plus","minus","score"])assert.ok(Math.abs(row[key]-expected[key])<1e-10)
+      }
+      max=Math.max(max,Math.abs(plus-control.plus),Math.abs(minus-control.minus),Math.abs(50+(plus-minus)/2-control.score))
       count++
     }
   }

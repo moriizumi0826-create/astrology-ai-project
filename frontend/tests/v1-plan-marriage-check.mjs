@@ -1,5 +1,6 @@
 // Run from frontend with the read-only reference JSON supplied as argv[2].
 import {readFileSync} from "node:fs"
+import {replayMonth,replayMarriage} from "./v1-love-reference.mjs"
 import assert from "node:assert/strict"
 import {initialBirth} from "../src/v1-profile.mjs"
 import {swiss} from "./v1-swiss.mjs"
@@ -32,7 +33,7 @@ function monthly(edges){
   return months.map(({n})=>{
     const year=Math.floor(n/12)
     if(!years.has(year))years.set(year,forecast(source.sky,source.db,natal,year))
-    return years.get(year)[n%12].map(v=>v.score)
+    return years.get(year)[n%12].map((v,i)=>replayMonth(source.db,natal,v,i,edges===old).score)
   })
 }
 const direct=monthly(cusps),legacy=monthly(old)
@@ -69,7 +70,10 @@ for(const [p,r] of [[mar,ref.marriage],[move,ref.migration]]){
   p.samples.forEach((s,i)=>{
     const e=r.quarters[i]
     const basic=edges=>interval(sky,db,{...p.natal,cusps:edges},s.r.from,s.r.to,[p.goal],extra)[0].score
-    assert.deepEqual([iso(s.from),iso(s.to-day),iso(s.point),basic(old)],[e.start,e.last,e.point,e.score])
+    const legacy=p===mar?replayMarriage({sky,extra,db},{...p.natal,cusps:old},s.r,true).score:basic(old)
+    assert.deepEqual([iso(s.from),iso(s.to-day),iso(s.point)],[e.start,e.last,e.point])
+    assert.equal(legacy,e.score)
+    if(p===mar)assert.ok(Math.abs(s.r.base-replayMarriage({sky,extra,db},p.natal,s.r).score)<1e-10)
     assert.equal(s.r.base,basic(cusps))
     assert.equal(s.r.score,Math.min(100,Math.max(0,s.r.base+s.r.pair+s.r.house)))
   })

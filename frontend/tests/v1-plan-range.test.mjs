@@ -114,7 +114,7 @@ test("描画と読みは入力行の半開区間のみ。期限・開始の前�
   const source=compute([age(3,30),age(4,35,"from")])
   const {plans}=viewFor(source)
   assert.deepEqual(plans.map(p=>p.bands.length),[4,2])
-  assert.deepEqual(source.plans.map(p=>p.bands.length),[8,7])
+  assert.deepEqual(source.plans.map(p=>p.bands.length),[6,7])
   for(const p of plans){
     assert.equal(p.samples[0].from,p.from)
     assert.equal(p.samples.at(-1).to,p.to)
@@ -245,10 +245,9 @@ test("目標の移動・重複で特徴期と同日の点を変えない。節�
   const [p,q]=map.plans
   assert.deepEqual(p.bands.map(b=>[iso(b.from),iso(b.to-day),b.axis]),[
     ["2009-10-01","2009-12-31","天体ペア"],
-    ["2011-04-01","2012-03-31","絆の深まり"],["2012-07-01","2012-12-31","絆の深まり"],
-    ["2014-01-01","2014-06-30","絆の深まり"],["2017-01-01","2017-06-30","絆の深まり"],
-    ["2017-10-01","2018-03-31","絆の深まり"],["2019-10-01","2020-03-31","関係の進展"],
-    ["2020-10-01","2021-03-31","絆の深まり"]])
+    ["2011-04-01","2012-03-31","絆の深まり"],["2012-07-01","2013-03-31","絆の深まり"],
+    ["2013-10-01","2014-03-31","絆の深まり"],["2017-01-01","2017-06-30","絆の深まり"],
+    ["2017-10-01","2018-06-30","絆の深まり"]])
   assert.equal(bandAt(q,Date.parse("2019-10-01")).axis,"挑戦")
   assert.equal(bandAt(p,p.mark),undefined)
   assert.ok(p.bands.at(-1).from>p.to)

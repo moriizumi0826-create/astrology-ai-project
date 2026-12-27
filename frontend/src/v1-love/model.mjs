@@ -1,4 +1,5 @@
 import {placidus,natalHouse,solarHouse} from '../v1-houses.mjs'
+import {loveRelevance} from './relevance.mjs'
 import {names} from './weights.mjs'
 const wrap=x=>(x%360+360)%360
 const delta=(x,y)=>wrap(x-y+180)-180
@@ -56,6 +57,7 @@ export function contribution(row,natal,k,hs,factor){
  (1+.125*hs.reduce((sum,h)=>sum+h[a][s],0))*5))
 }
 export function forecast(data,w,b,year,span=1){
+ const relevance=loveRelevance(b)
  const out=[]
  for(let m=0;m<12;m+=span){
  const first=knot(new Date(Date.UTC(year,m,1)).toISOString())
@@ -68,7 +70,8 @@ export function forecast(data,w,b,year,span=1){
  let used=false
  sky.forEach((x,i)=>{
  const row=w.bodies[i],mult=multiplier(row,i,sky)
- const homes=[solarHouse(x,b.sun),natalHouse(x,b.cusps)].map(h=>h==null?null:h-1)
+ const transitHouse=natalHouse(x,b.cusps)
+ const homes=[solarHouse(x,b.sun),transitHouse].map(h=>h==null?null:h-1)
  const hs=homes.filter(h=>h!==null).map(h=>w.houses[h])
  b.ranges.forEach((range,j)=>{
  for(const {angle,k} of w.angles){
@@ -76,10 +79,12 @@ export function forecast(data,w,b,year,span=1){
  if(err>=2)continue
  used=true
  const natal=w.bodies[j]
- contribution(row,natal,k,hs,mult*(1-err/2)).forEach(([p,n],a)=>{
+ contribution(row,natal,k,hs,mult*(1-err/2)).forEach(([plus,minus],a)=>{
+ const weight=relevance(names[a],j,transitHouse)
+ const p=plus*weight,n=minus*weight
  const sum=sums[a]
  sum.plus+=p;sum.minus+=n
- sum.events.push({day:1+(day-first)/4,row,natal,angle,err,mult,homes,p,n})
+ sum.events.push({day:1+(day-first)/4,row,natal,angle,err,mult,weight,homes,p,n})
  })
  }
  })

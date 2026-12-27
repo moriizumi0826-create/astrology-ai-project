@@ -1,4 +1,5 @@
 // Run from frontend. Read the local comparison file only, never bundle it.
+import {replayMarriage} from "./v1-love-reference.mjs"
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {initialBirth} from "../src/v1-profile.mjs"
@@ -21,18 +22,23 @@ const {series,plans}=calc([{goal:0,unit:"age",age:0,mode:"from"},...inputs])
 const quarters=new Map(series.map(g=>[iso(g[0].from),g]))
 // Compare against both the original whole-sign control and precomputed Swiss P cusps.
 const [cusps]=swiss([initialBirth])
-function replay(edges){
+function replay(edges,legacy=false){
   const natal={...plans[0].natal,cusps:edges}
   const adjust=chartAdjustments(db,natal,goals)
   const out=new Map()
   for(const [q,[r]] of quarters){
     const a=adjust()
-    out.set(q,interval(data.sky,db,natal,r.from,r.to,goals.map((_,i)=>i),data.extra,a.observe).map(a.adjusted))
+    const rows=interval(data.sky,db,natal,r.from,r.to,goals.map((_,i)=>i),data.extra,a.observe)
+    const id=goals.indexOf("結婚")
+    const basic=replayMarriage(data,natal,r,legacy)
+    if(legacy)Object.assign(rows[id],basic)
+    else assert.ok(Math.abs(rows[id].score-basic.score)<1e-10)
+    out.set(q,rows.map(a.adjusted))
   }
   return out
 }
 const direct=replay(cusps)
-const legacy=replay(cusps.map((_,i)=>(Math.floor(cusps[0]/30)+i)%12*30))
+const legacy=replay(cusps.map((_,i)=>(Math.floor(cusps[0]/30)+i)%12*30),true)
 let changed=0
 const errors={base:0,pair:0,house:0,total:0}
 const below={50:0,65:0}
@@ -80,5 +86,5 @@ for(let age=0;age<90;age+=5){
   if(age===40)assert.deepEqual(counts,[1,0,0,0,2,0,0,1,1,2,7])
 }
 console.log({count:reference.length,changed,errors,oldDark,dark,frames,below,maxError})
-assert.equal(dark,76)
-assert.equal(frames,53)
+assert.equal(dark,77)
+assert.equal(frames,54)

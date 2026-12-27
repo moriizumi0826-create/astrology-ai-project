@@ -65,7 +65,7 @@ function draw(){
  <p>この月に最も差が出たのは、${month+1}月${e.day}日の${e.row.name}と出生時の${e.natal.name}の${e.angle}°。${e.row.theme}傾向に注目します。</p>
  <details><summary>計算の内訳（${a.days}日採用・${a.excluded}日除外）</summary>
  <p>日別の寄与が大きい順。運行天体のハウスはソーラー／ネイタルの順、— は対象外。</p>
- ${a.events.map(t=>`<p>${t.day}日　${t.row.name} × 出生${t.natal.name} ${t.angle}°　＋${fmt(t.p)} ／ −${fmt(t.n)}<br>誤差 ${t.err.toFixed(2)}°　倍率 ${Math.round(t.mult*100)}%　ハウス ${t.homes.map(h=>h===null?'—':h+1).join('／')}</p>`).join('')}</details>`
+ ${a.events.map(t=>`<p>${t.day}日　${t.row.name} × 出生${t.natal.name} ${t.angle}°　＋${fmt(t.p)} ／ −${fmt(t.n)}<br>誤差 ${t.err.toFixed(2)}°　合の倍率 ${Math.round(t.mult*100)}%　テーマ倍率 ${t.weight}倍　ハウス ${t.homes.map(h=>h===null?'—':h+1).join('／')}</p>`).join('')}</details>`
 }
 for(const id of ['months','legend'])el(id).onclick=e=>{
  const i=[...el(id).children].indexOf(e.target.closest('button'))
