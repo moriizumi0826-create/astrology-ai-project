@@ -19,6 +19,7 @@ from backend.app.services.chart_calculator import (
     ASPECT_DEFS,
     BirthInput,
     build_chart_rows,
+    natal_cusps,
     get_angle_diff,
     get_aspect,
     write_chart_csvs,
@@ -5257,14 +5258,12 @@ def _generate_readings(
         birth_input=birth_input,
         include_deferred_widgets=include_deferred_widgets,
     )
-    dashboard_data["natal_points"] = _build_natal_aspect_points(birth_input)
-    dashboard_data["natal_house_cusps"] = [
-        longitude
-        for row in chart_rows["houses"]
-        if len(row) > 1
-        for longitude in [_normalize_float(row[1])]
-        if longitude is not None
-    ]
+    # Only the map payload changes. The reading and its CSVs keep their existing inputs.
+    map_points = _build_natal_aspect_points(birth_input)
+    dashboard_data["natal_points"] = (
+        [dict(point, house=None) for point in map_points] if birth_input.birth_time_unknown else map_points
+    )
+    dashboard_data["natal_house_cusps"] = natal_cusps(birth_input)
 
     with TemporaryDirectory(prefix="chart_run_") as tmp:
         temp_dir = Path(tmp)

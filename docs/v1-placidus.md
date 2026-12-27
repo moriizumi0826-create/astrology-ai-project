@@ -44,3 +44,19 @@
 
 - 当ツリーの forecast-detail.html は移転案内で予報画面の実行入口がない。年・月はサービス試験と既存 forecast-detail.jsx の経路、esbuild構文変換、表示関数6項目（不足・丸め境界・推定等）で確認。移転先、本番、実会員、実機、全出生分の一致は未確認。補間や収録経度の精度以内で境界差は残り得る。
 - 反映前の未コミット差分。戻す場合は対象を上記変更ファイルに限定し、後続差分を分離のうえ基点6305662の対応ファイルに戻し、今回新設の共通モジュール・専用試験・設計書を対象から外す。再ビルド・同じ試験を行う。データ移行はない。
+
+## 追加確認 1d14f571　無料星図の共通API（基点 917cb2e）
+
+V2の参照先となるmainの `POST /api/readings?defer_widgets=true` をローカルで検証。V2 bc4b116 から星図向けの処理だけを移植した。対象は backend/app/services/ の chart_calculator.py と reading_service.py、backend/tests/test_forecast_placidus.py、本節の4ファイル。
+
+- 出生時刻ありでは出生ユリウス日を共通化し、dashboard_data.natal_house_cusps に Swiss Ephemeris P の未丸め値を渡す。鑑定CSV用の丸めは維持。
+- 時刻不明ではカスプを空配列にし、星図に渡す天体だけを複製して house を null にする。元の天体データとキャッシュは書き換えない。
+- FastAPI TestClient で架空例（2000-02-29、北緯35.85694、東経139.64889、Asia/Tokyo、対象日2026-12-22）を変更前後に送信。双方ともHTTP 200、遅延読込フラグはtrue。12:30ではASCが97.77°から97.77459524725309°になり、12本ともUTC 03:30のSwiss P基準と絶対誤差1e-9°以内で一致。14点の室番号は不変。時刻不明ではカスプ0本のまま、ASC・MCなし、12点すべて第1室からnullに変わった。
+- 2条件とも上記カスプと各点のhouseを除くJSON、およびchart_data全体のSHA-256が変更前後で一致。CSV、配点、ソーラー、キャッシュ処理、フロントは変更なし。
+- 関連回帰は18件合格、対象外80件を除外（17.78秒）。再現コマンドは次のとおり。
+
+```powershell
+python -B -m pytest -p no:cacheprovider --tb=short -q backend/tests/test_forecast_placidus.py backend/tests/test_api.py -k "forecast_placidus or natal_data_request_cache or generate_readings_limits_transit_motion_cache or dashboard_core_mode or defer or unknown_birth_time or birth_time_if_not_unknown or house_level or basic_interpretation_loads_sun_sign_house"
+```
+
+今回の確認範囲はローカルAPI。公開環境・PCとスマホの実画面は再確認していない。切り戻す場合は上記4ファイルの今回の差分だけを917cb2eと照合して戻し、同じ2入力で再確認する。先行の予報修正は保持する。

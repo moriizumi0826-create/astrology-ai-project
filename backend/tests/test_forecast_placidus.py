@@ -3,6 +3,7 @@ from datetime import date
 
 import pytest
 import swisseph as swe
+from fastapi.testclient import TestClient
 
 from backend.app.services import yearly_forecast_service as y
 
@@ -41,3 +42,36 @@ def test_unknown_time_never_creates_a_first_house(monkeypatch, day, sign):
     assert seen and row["monthly_peak"]["work"]
     assert not any(e["house_system"] == "natal" for e in seen)
     assert any(e["house_system"] == "solar" for e in seen) == bool(sign)
+
+
+@pytest.mark.parametrize("unknown", [False, True])
+def test_deferred_reading_map_uses_unrounded_or_missing_houses(unknown):
+    from backend.app.main import app
+
+    payload = dict(full_name="test", birthplace="JP", birth_date="2000-02-29",
+                   birth_time=None if unknown else "12:30", birth_time_unknown=unknown,
+                   timezone_name="Asia/Tokyo", latitude=35.85694, longitude=139.64889,
+                   target_date="2026-12-22")
+    with TestClient(app) as client:
+        response = client.post("/api/readings?defer_widgets=true", json=payload)
+    assert response.status_code == 200
+    dashboard = response.json()["dashboard_data"]
+    assert dashboard["deferred_widgets_pending"] is True
+    points = dashboard["natal_points"]
+    cusps = dashboard["natal_house_cusps"]
+    if unknown:
+        assert cusps == []
+        assert len(points) == 12 and all(point["house"] is None for point in points)
+        assert not any(point["planet"] in {"ASC", "MC"} for point in points)
+        return
+
+    jd = swe.julday(2000, 2, 29, 3.5)
+    expected, _ = swe.houses(jd, payload["latitude"], payload["longitude"], b"P")
+    assert cusps == pytest.approx(expected, abs=1e-9, rel=0)
+    assert cusps[0] == pytest.approx(97.77459524725309, abs=1e-9, rel=0)
+    houses = {point["planet"]: point["house"] for point in points}
+    assert len(points) == 14 and houses["ASC"] == 1 and houses["MC"] == 10
+    assert all(1 <= point["house"] <= 12 for point in points)
+    birth = y.BirthInput("test", payload["birth_date"], payload["birth_time"], False,
+                         "JP", payload["latitude"], payload["longitude"], 9)
+    assert y.reading_service.build_chart_rows(birth)["houses"][0][1] == 97.77
