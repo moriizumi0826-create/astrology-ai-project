@@ -199,7 +199,7 @@ function Reading({map,time,focus,data,profile,waves}){
   const {sample,band,rows,peak}=reading
   const {r}=sample,d=driver(p,r)
   const love=waves&&marriageReading(waves,time)
-  const showWind=d&&(band?.sign===-1||d.adjusted||singleHeadwind(r)||Math.abs(r.score-50)>=2)
+  const showWind=d&&(!!band||d.adjusted||singleHeadwind(r)||Math.abs(r.score-50)>=2)
   const summary=<p>{meaning(p,r,band)}{rows.length>1&&
     (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
   return <section className="reading" aria-live="polite">

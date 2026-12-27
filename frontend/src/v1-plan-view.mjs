@@ -1,4 +1,4 @@
-import {activeAt,bandAt,center,clamp,day,iso} from "./v1-plan-range.mjs"
+import {activeAt,bandAt,center,clamp,day,driver,iso} from "./v1-plan-range.mjs"
 
 export const contains=(span,t)=>span.from<=t&&t<span.to
 
@@ -31,6 +31,52 @@ function intersection(span,window){
   return from<to?{from,to}:null
 }
 
+// Rank the actual points of one visible line. A missing neighbor inside
+// the window is not a chart edge and cannot establish a local maximum.
+export function relativePeaks(samples){
+  const scores=samples.map(s=>s.r.score)
+  const sorted=scores.filter(Number.isFinite).sort((a,b)=>a-b)
+  if(sorted.length<2)return []
+  const mid=Math.floor(sorted.length/2)
+  const median=sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2
+  const peaks=[]
+  for(let i=0;i<samples.length;i++){
+    const first=i,score=scores[i]
+    if(!Number.isFinite(score)||score<=50||score<=median)continue
+    while(scores[i+1]===score&&samples[i].to===samples[i+1].from)i++
+    const neighbors=[]
+    if(first>0){
+      if(samples[first-1].to!==samples[first].from)continue
+      neighbors.push(scores[first-1])
+    }
+    if(i+1<samples.length){
+      if(samples[i].to!==samples[i+1].from)continue
+      neighbors.push(scores[i+1])
+    }
+    if(!neighbors.length||!neighbors.every(n=>Number.isFinite(n)&&n<score))continue
+    peaks.push({first,length:i-first+1,score,shoulder:neighbors.reduce((a,b)=>a+b,0)/neighbors.length})
+  }
+  return peaks.sort((a,b)=>b.score-a.score||b.length-a.length||b.shoulder-a.shoulder||a.first-b.first).slice(0,2)
+}
+
+function addPeakBands(plan,samples,bands){
+  // Rank first: a peak inside an existing band still uses one of the two places.
+  for(const {first,length} of relativePeaks(samples)){
+    let last
+    for(const {from,to,r} of samples.slice(first,first+length)){
+      if(bandAt(plan,from))continue
+      const trait=driver(plan,r)
+      if(trait?.sign!==1)continue
+      if(last?.to===from&&last.axis===trait.axis)last.to=to
+      else{
+        last={from,to,axis:trait.axis,sign:1}
+        bands.push(last)
+      }
+    }
+  }
+  bands.sort((a,b)=>a.from-b.from)
+}
+
 export function viewFor(map){
   const plans=map.plans.map(p=>{
     const samples=[]
@@ -47,6 +93,7 @@ export function viewFor(map){
       const span=intersection(b,p)
       return span?[{...b,...span}]:[]
     })
+    addPeakBands(p,samples,bands)
     return {...p,samples,bands}
   })
   return {...map,plans}

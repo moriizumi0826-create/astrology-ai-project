@@ -113,7 +113,7 @@ test("共同事業の逆風と学業の持続型は未丸め点のまま帯を�
 test("描画と読みは入力行の半開区間のみ。期限・開始の前後と空白に値を出さない",()=>{
   const source=compute([age(3,30),age(4,35,"from")])
   const {plans}=viewFor(source)
-  assert.deepEqual(plans.map(p=>p.bands.length),[4,2])
+  assert.deepEqual(plans.map(p=>p.bands.length),[4,3])
   assert.deepEqual(source.plans.map(p=>p.bands.length),[6,7])
   for(const p of plans){
     assert.equal(p.samples[0].from,p.from)
