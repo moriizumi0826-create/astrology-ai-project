@@ -1,7 +1,9 @@
+import {openSolar} from '../v1-solar/screen.jsx'
 import {birthPlace,birthPlaces,initialBirth,initialCoords,initialPrefecture,isInitial} from '../v1-profile.mjs'
 import {weights,names} from './weights.mjs'
 import {birth,forecast} from './model.mjs'
 const el=id=>document.getElementById(id)
+el('open-sun').onclick=()=>openSolar('love')
 const colors=['#78e3cf','#ffa3ba','#f6cb76','#b4acff']
 const meaning=['新しい人と知り合いたい','誰かに心をひかれる','気になる人を誘ってみたい','信頼をじっくり育てたい']
 const now=new Date(),initial=Math.min(2040,Math.max(2027,now.getFullYear()))

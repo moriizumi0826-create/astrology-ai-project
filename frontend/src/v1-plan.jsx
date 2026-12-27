@@ -12,6 +12,7 @@ import {isMarriage,loveSource,marriageCalendar,marriageReading,monthLabel} from 
 import {meaning} from "./v1-plan-meaning.mjs"
 import {hasJobReading,jobText,workBoundary,workOutlook,workSource} from "./v1-plan-job.mjs"
 import "./v1-plan.css"
+import {openSolar} from "./v1-solar/screen.jsx"
 
 const examples=[
   ["A 東京","1992-04-18","08:00",35.68,139.76],
@@ -325,7 +326,9 @@ function App(){
     editor.current.open=false
   }
   return <main>
-    <header><a href="./index.html">← 試作一覧</a><span>THE CELESTIAL ATELIER</span></header>
+    <header><a href="./index.html">← 試作一覧</a><span>THE CELESTIAL ATELIER</span>
+      <button type="button" className="sun-open" aria-label="太陽星座のみで診断" aria-haspopup="dialog" onClick={()=>openSolar("plan")}>太陽星座のみで診断</button>
+    </header>
     <div className="planHeading">
       <div className="title"><h1>人生プラン</h1><span className="kicker">LIFE PLAN　/　V1</span></div>
       <details className="editor" ref={editor}>
