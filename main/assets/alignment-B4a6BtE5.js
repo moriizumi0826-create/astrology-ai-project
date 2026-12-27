@@ -1,4 +1,4 @@
-import{p as he,P as ue}from"./alignment-prefectures-DR3pU6n4.js";import{j as e,r,c as me}from"./client-C8r9MIfo.js";import{c as xe,a as pe,E as je,b as L,d as se,s as fe,e as ne}from"./alignment-api-BW_ZOzS4.js";import{c as O}from"./createLucideIcon-DWg-FVcG.js";/**
+import{p as he,j as e,P as ue,r,c as me}from"./alignment-prefectures-o0zAM-Oo.js";import{c as xe,a as pe,E as je,b as L,d as se,s as fe,e as ne}from"./alignment-api-C3mpIIJM.js";import{c as O}from"./createLucideIcon-B5lSTjJd.js";/**
  * @license lucide-react v1.8.0 - ISC
  *
  * This source code is licensed under the ISC license.
