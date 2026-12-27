@@ -105,7 +105,7 @@ test("仕事3種・事業2種だけを対象に、風向き3通りと2年の推�
 test("事業2種は目標を含む同じ四半期でも固有点を使い、予定日の仕事運だけを共有",async()=>{
   const db=await weights(readFileSync(new URL("../public/v1-shared/weights.csv",import.meta.url)))
   const calc=calculator({...data,db},profile)
-  for(const [age,expected] of [[46,[52.04,50.45]],[70,[51.77,52.30]]]){
+  for(const [age,base,expected] of [[46,[52.04,50.45],[52.30,50.13]],[70,[51.77,52.30],[46.92,52.39]]]){
     for(const mode of ["until","around","from"]){
       const {plans}=viewFor(calc(["共同事業","事業拡大"].map((name,i)=>({
         id:i+1,goal:goals.indexOf(name),age,mode,unit:"age"
@@ -113,9 +113,11 @@ test("事業2種は目標を含む同じ四半期でも固有点を使い、予�
       assert.equal(plans[0].mark,plans[1].mark)
       const {trend}=workOutlook(source,profile,plans[0].mark)
       for(const [i,p] of plans.entries()){
-        const score=p.samples.find(s=>contains(s,p.mark)).r.score
+        const row=p.samples.find(s=>contains(s,p.mark)).r
+        const score=row.score
+        assert.equal(+row.base.toFixed(2),base[i])
         assert.equal(+score.toFixed(2),expected[i])
-        assert.match(jobText(score,trend,goals[p.goal]),expected[i]>=52?/追い風/:/穏やか/)
+        assert.match(jobText(score,trend,goals[p.goal]),expected[i]>=52?/追い風/:expected[i]<=48?/時間がかかり/:/穏やか/)
       }
     }
   }
@@ -129,7 +131,8 @@ test("同日の3行は暦四半期ごとの望みの点数を使い、2年の向
     const map=viewFor(calc(wishes.map(w=>({...w,mode}))))
     assert.equal(new Set(map.plans.map(p=>p.mark)).size,1)
     const scores=map.plans.map(p=>p.samples.find(s=>contains(s,p.mark)).r.score)
-    assert.deepEqual(scores.map(x=>x.toFixed(1)),["52.6","51.4","49.5"])
+    assert.deepEqual(map.plans.map(p=>p.samples.find(s=>contains(s,p.mark)).r.base.toFixed(1)),["52.6","51.4","49.5"])
+    assert.deepEqual(scores.map(x=>x.toFixed(1)),["52.4","50.8","49.1"])
     const {trend}=workOutlook(source,profile,map.plans[0].mark)
     assert.equal(trend,"mixed")
     const texts=map.plans.map((p,i)=>jobText(scores[i],trend,goals[p.goal]))

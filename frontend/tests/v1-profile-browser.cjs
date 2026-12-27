@@ -26,7 +26,13 @@ async function expected(){
   const ps=new Float32Array(bytes('v1-plan/sky.bin')), pw=await plan.weights(csv)
   const {date,time,latitude,longitude}=requested
   const natal=plan.birth(ps,date,time,latitude,longitude)
-  const displayed=plan.periods(ps,pw,natal,0,120).slice(-20).reverse()
+  const {calculator}=await import('../src/v1-plan-range.mjs')
+  const calc=calculator({sky:ps,db:pw,extra:new Float32Array(bytes('v1-plan/noon.bin'))},
+    {date,time,lat:latitude,lon:longitude})
+  const map=calc([{goal:0,unit:"month",mode:"until",month:"2036-12"}])
+  const displayed=map.series.map(g=>g[0]).filter(r=>r.from>=map.plans[0].from&&r.to<=map.plans[0].to)
+  assert.deepEqual(displayed.map(r=>r.base),plan.periods(ps,pw,natal,0,120).slice(-20).map(r=>r.score))
+  displayed.reverse()
   return {
     place:initialBirth.place,
     money:scores(period.values),

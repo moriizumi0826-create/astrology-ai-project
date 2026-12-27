@@ -1,4 +1,5 @@
 import {birth, goals, interval, lastDay, legacyKeys, pick} from "./v1-plan-core.mjs"
+import {chartAdjustments,singleHeadwind} from "./v1-plan-adjust.mjs"
 
 export const day=86400000
 export const iso=t=>new Date(t).toISOString().slice(0,10)
@@ -67,8 +68,12 @@ export function windowFor(born,item){
 export function driver(plan,r){
   if(!Number.isFinite(r?.score)||!r.hit||!r.days||!r.v)return null
   const net=r.v.map(([plus,minus],i)=>(plus*plan.w[i][0]-minus*plan.w[i][1])/100)
-  if(!net.every(Number.isFinite)||r.plus===r.minus)return null
-  const sign=r.plus>r.minus?1:-1
+  if(!net.every(Number.isFinite)||r.score===50)return null
+  const sign=Math.sign(r.score-50)
+  if(Number.isFinite(r.base)&&sign*(r.base-50)<=0){
+    const pair=sign*r.pair>=sign*r.house
+    return {axis:pair?"天体ペア":"ハウス滞在",sign,value:pair?r.pair:r.house,adjusted:true}
+  }
   const value=sign*Math.max(...net.map(x=>sign*x))
   if(!(sign*value>0))return null
   return {axis:plan.labels[net.indexOf(value)],sign,value}
@@ -78,24 +83,24 @@ export function featurePeriods(plan,rows,from,to){
   const marked=new Set()
   const traits=rows.map(r=>{
     if(!r||r.from!==quarter(r.from)||r.to!==nextQuarter(r.from))return null
-    const d=driver(plan,r)
-    return d&&d.sign*(r.score-50)>=8?d:null
+    return driver(plan,r)
   })
   for(let i=1;i<rows.length;i++){
     const a=traits[i-1],b=traits[i]
     if(!a||!b||a.axis!==b.axis||a.sign!==b.sign||rows[i-1].to!==rows[i].from)continue
-    if(Math.max(a.sign*(rows[i-1].score-50),a.sign*(rows[i].score-50))>=10){
+    const first=a.sign*(rows[i-1].score-50),second=b.sign*(rows[i].score-50)
+    if(Math.min(first,second)>=8&&Math.max(first,second)>=10){
       marked.add(i-1)
       marked.add(i)
     }
   }
   const bands=[]
-  // Merge sustained periods and isolated tailwinds in calendar order.
+  // Merge sustained and isolated periods in calendar order.
   for(const [i,trait] of traits.entries()){
     if(!trait)continue
     const r=rows[i],{axis,sign}=trait
     const highTailwind=sign===1&&r.score>=65
-    if(!marked.has(i)&&!highTailwind)continue
+    if(!marked.has(i)&&!highTailwind&&!singleHeadwind(r))continue
     if(r.to<=from||r.from>=to)continue
     const last=bands.at(-1)
     if(last?.to===r.from&&last.axis===axis&&last.sign===sign)last.to=r.to
@@ -110,16 +115,22 @@ export function calculator({sky,db,extra},profile){
   const {date,time,unknown,lat,lon}=profile
   const natal=birth(sky,date,unknown?"":time,+lat,+lon)
   const born=Date.parse(date)
+  const period=chartAdjustments(db,natal,goals)
   // Cache only complete calendar quarters for this in-memory birth chart.
   const cache=new Map()
-  function rows(from,to){
+  function rows(from,to,chart=false){
     const list=[]
     for(let q=quarter(from);q<to;q=nextQuarter(q)){
       const left=Math.max(from,q),right=Math.min(nextQuarter(q),to)
-      if(left===Math.max(q,born)&&right===nextQuarter(q)){
-        if(!cache.has(q))cache.set(q,interval(sky,db,natal,left,right,ids,extra))
-        list.push(cache.get(q))
-      }else list.push(interval(sky,db,natal,left,right,ids,extra))
+      const full=left===Math.max(q,born)&&right===nextQuarter(q)
+      let result=full&&cache.get(q)
+      if(!result){
+        const adj=full?period():null
+        const base=interval(sky,db,natal,left,right,ids,extra,adj?.observe)
+        result={base,series:adj?base.map(adj.adjusted):base}
+        if(full)cache.set(q,result)
+      }
+      list.push(chart?result.series:result.base)
     }
     return list
   }
@@ -133,8 +144,8 @@ export function calculator({sky,db,extra},profile){
     if(!windows.length)return {plans:[],issues}
     const from=Math.max(born,quarter(Math.min(...windows.map(x=>x.from),anniversary(Math.min(...windows.map(x=>x.mark)),-1))))
     const to=Math.min(lastDay,nextQuarter(quarter(Math.max(...windows.map(x=>x.to-day),anniversary(Math.max(...windows.map(x=>x.mark)),1)))))
-    const series=rows(from,to)
-    const context=rows(Math.max(born,nextQuarter(quarter(from),-1)),Math.min(lastDay,nextQuarter(to)))
+    const series=rows(from,to,true)
+    const context=rows(Math.max(born,nextQuarter(quarter(from),-1)),Math.min(lastDay,nextQuarter(to)),true)
     const plans=windows.map(w=>{
       const list=rows(w.candidateStart,w.to).map((group,q)=>{
         const r=group[w.goal]

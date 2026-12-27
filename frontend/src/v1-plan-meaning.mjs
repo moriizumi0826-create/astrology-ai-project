@@ -1,5 +1,6 @@
 import {goals} from "./v1-plan-core.mjs"
 import {driver} from "./v1-plan-range.mjs"
+import {singleHeadwind} from "./v1-plan-adjust.mjs"
 
 // The axis is selected from the signed balance, never from the requested date.
 const meanings={
@@ -55,9 +56,21 @@ const meanings={
   }
 }
 
+const themes={
+  独立:"自分の裁量で仕事を始める",学業に専念:"勉強に集中する時間を確保する",
+  共同事業:"一緒に仕事を進める",結婚:"ふたりの将来を具体化する",
+  仕事復帰:"働くペースを取り戻す",転職:"新しい職場へ移る",
+  事業拡大:"事業の幅を広げる",資格取得:"試験に向けて準備を進める",
+  留学:"海外での学びに踏み出す",引っ越し:"住まいを移す",移住:"新しい土地で暮らし始める"
+}
+
 export function meaning(plan,r){
   const d=driver(plan,r)
   if(!d)return r.score==null?"この期間は判定できません。":"追い風と逆風が釣り合う時期です。"
-  if(Math.abs(r.score-50)<2)return goals[plan.goal]+"では、追い風と逆風の差が小さく、方向が定まりにくい時期です。"
+  if(d.adjusted){
+    const theme=themes[goals[plan.goal]]
+    return theme+(d.sign<0?"うえで、思うように進まない場面が出やすい時期です。":"流れに、追い風が感じられる時期です。")
+  }
+  if(!singleHeadwind(r)&&Math.abs(r.score-50)<2)return goals[plan.goal]+"では、追い風と逆風の差が小さく、方向が定まりにくい時期です。"
   return meanings[goals[plan.goal]][d.axis][d.sign>0?0:1]+"時期です。"
 }

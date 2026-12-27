@@ -17,7 +17,7 @@ export const categories = [
   {name:"仕事",ids:[5,4,0]},
   {name:"事業",ids:[2,6]}
 ]
-const names = "太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星".split(" ")
+export const names = "太陽 月 水星 金星 火星 木星 土星 天王星 海王星 冥王星".split(" ")
 const sides = ["追い風","逆風"]
 const seq = n => Array.from({length:n},(_,i)=>i)
 const mod = a => (a%360+360)%360
@@ -149,7 +149,7 @@ export const extraSize = (lastDay-extraStart)/day*10
 
 // Half-open JST calendar dates, represented as UTC day numbers. Share each
 // transit scan across wishes, keeping independent leading events and weights.
-export function interval(sky,db,natal,from,to,ids,extra){
+export function interval(sky,db,natal,from,to,ids,extra,observe){
   check(from>=start && from<to && to<=lastDay)
   const P=db.planets
   const totals=fields.map(()=>[0,0])
@@ -161,6 +161,7 @@ export function interval(sky,db,natal,from,to,ids,extra){
     const off=future?(date-extraStart)/day*10:(date-start)/day*44+24
     const pos=seq(10).map(i=>future?extra?.[off+i]:sky[off+i*2])
     check(pos.every(z=>Number.isFinite(z)&&z>=0&&z<=360))
+    observe?.(pos)
     let count=0
     for(let i=0;i<10;i++){
       const m=multiplier(P[i],pos,i)

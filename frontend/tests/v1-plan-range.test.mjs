@@ -4,7 +4,7 @@ import {readFile} from "node:fs/promises"
 import {weights,goals,categories,periods,birth,combine,interval,extraSize,lastDay,pick} from "../src/v1-plan-core.mjs"
 import {calculator,ageAt,windowFor,iso,activeAt,day,driver,featurePeriods,bandAt} from "../src/v1-plan-range.mjs"
 import {meaning} from "../src/v1-plan-meaning.mjs"
-import {viewFor,selectionAt,readingAt} from "../src/v1-plan-view.mjs"
+import {viewFor,selectionAt,readingAt,formatScore} from "../src/v1-plan-view.mjs"
 import {initialBirth} from "../src/v1-profile.mjs"
 
 const raw=path=>readFile(new URL("../public/"+path,import.meta.url))
@@ -18,11 +18,40 @@ const month=(goal,m,mode="until")=>({unit:"month",month:m,goal,mode})
 const compute=calculator({sky,extra,db},profile)
 const natal=birth(sky,profile.date,profile.time,profile.lat,profile.lon)
 
+test("最終点が50・65未満から境界に丸まる時だけ目安と一覧に未満を付ける",()=>{
+  for(const limit of [50,65]){
+    for(const n of [limit-.049,limit-.01,limit-1e-12]){
+      assert.equal(formatScore(n),limit+"未満")
+      assert.equal(formatScore(n,"点"),limit+"点未満")
+    }
+    for(const n of [limit-.051,limit,limit+.001,limit+.1,0,100]){
+      assert.equal(formatScore(n),n.toFixed(1))
+      assert.equal(formatScore(n,"点"),n.toFixed(1)+"点")
+    }
+  }
+})
+
+test("学業の逆風と共同事業の持続型は未丸め点のまま帯を維持する",()=>{
+  const {plans}=viewFor(compute([age(1,30,"from"),age(2,30)]))
+  const study=readingAt(plans[0],Date.parse("2015-11-01"))
+  assert.equal(study.band.sign,-1)
+  assert.equal(study.sample.r.pair.toFixed(2),"-5.18")
+  assert.equal(study.sample.r.score.toFixed(6),"49.994228")
+  assert.equal(formatScore(study.sample.r.score),"50未満")
+  assert.equal(formatScore(study.rows[0].r.score,"点"),"50点未満")
+  const joint=readingAt(plans[1],Date.parse("2012-02-01"))
+  assert.equal(joint.band.sign,1)
+  assert.equal(joint.rows.length,4)
+  assert.equal(joint.sample.r.score.toFixed(6),"64.977475")
+  assert.equal(formatScore(joint.sample.r.score),"65未満")
+  assert.equal(formatScore(joint.rows.at(-1).r.score,"点"),"65点未満")
+})
+
 test("描画と読みは入力行の半開区間のみ。期限・開始の前後と空白に値を出さない",()=>{
   const source=compute([age(3,30),age(4,35,"from")])
   const {plans}=viewFor(source)
   assert.deepEqual(plans.map(p=>p.bands.length),[2,1])
-  assert.deepEqual(source.plans.map(p=>p.bands.length),[4,2])
+  assert.deepEqual(source.plans.map(p=>p.bands.length),[4,3])
   for(const p of plans){
     assert.equal(p.samples[0].from,p.from)
     assert.equal(p.samples.at(-1).to,p.to)
@@ -131,7 +160,8 @@ test("独立40歳以降の単発と持続の切り取り。重複行でも点と
   const {plans}=viewFor(compute([age(0,40,"from"),age(0,40,"from"),month(0,"2027-08")]))
   const [p,q,cut]=plans
   assert.deepEqual(p.bands.map(b=>[iso(b.from),iso(b.to-day),b.axis,b.sign]),[
-    ["2027-07-01","2027-09-30","挑戦",1],["2029-07-01","2029-08-25","挑戦",1]])
+    ["2026-07-01","2026-09-30","天体ペア",-1],["2027-07-01","2027-09-30","挑戦",1],
+    ["2028-10-01","2029-03-31","挑戦",1],["2029-07-01","2029-08-25","挑戦",1]])
   assert.deepEqual(p.bands,q.bands)
   const t=Date.parse("2027-08-01")
   assert.equal(iso(bandAt(cut,t).to-day),"2027-08-31")
@@ -140,7 +170,8 @@ test("独立40歳以降の単発と持続の切り取り。重複行でも点と
     const {peak,sample,rows}=readingAt(item,t)
     assert.equal(rows.length,1)
     assert.equal(peak,sample)
-    assert.equal(sample.r.score,65.67497753254784)
+    assert.equal(sample.r.base,65.67497753254784)
+    assert.equal(sample.r.score,66.01628188037392)
   }
 })
 
@@ -199,11 +230,12 @@ test("等分時の構成を復元して他9種の節目と波を照合。留学�
   const items=[age(3,30),age(4,35,"from")]
   const old=equal(items),now=compute(items)
   for(const [a,b] of [[8,5],[10,4]]){
-    assert.ok(old.series.every(g=>g[a].score===g[b].score))
+    assert.ok(old.series.every(g=>g[a].base===g[b].base))
+    assert.ok(now.series.some(g=>g[a].base!==g[b].base))
     assert.ok(now.series.some(g=>g[a].score!==g[b].score))
   }
   const group=now.series.find(g=>iso(g[0].from)==="2014-07-01")
-  assert.deepEqual([5,8,4,10].map(i=>[group[i].plus,group[i].minus,group[i].score].map(n=>n.toFixed(3))),[
+  assert.deepEqual([5,8,4,10].map(i=>[group[i].plus,group[i].minus,group[i].base].map(n=>n.toFixed(3))),[
     ["41.415","25.811","57.802"],["40.926","24.791","58.068"],
     ["37.484","29.841","53.822"],["36.209","29.626","53.292"]
   ])
@@ -219,8 +251,10 @@ test("出生条件・時刻不明を含め11種の帯と説明が既存の純寄
         assert.doesNotMatch(meaning(p,r),/出会い|undefined|？|ください|しましょう/)
         if(!b)continue
         const net=r.v.map(([x,y],i)=>b.sign*(x*p.w[i][0]-y*p.w[i][1])/100)
-        assert.equal(b.axis,p.labels[net.indexOf(Math.max(...net))])
-        assert.ok((r.score-50)*b.sign>=8)
+        if((r.base-50)*b.sign>0)assert.equal(b.axis,p.labels[net.indexOf(Math.max(...net))])
+        else assert.equal(b.axis,b.sign*r.pair>=b.sign*r.house?"天体ペア":"ハウス滞在")
+        assert.equal(b.sign,Math.sign(r.score-50))
+        assert.ok((r.score-50)*b.sign>=8||(b.sign<0&&r.pair<=-4))
         assert.ok(r.hit.date>=r.from&&r.hit.date<r.to)
       }
     }
@@ -357,7 +391,8 @@ test("11種を同時に計算。目標時期・強調や重複を変えても同
       for(const [s,key] of [[0,"plus"],[1,"minus"]])
         assert.ok(Math.abs(g[i][key]-(g[i].v[0][s]*portion+g[i].v[1][s]*(1-portion)))<1e-10)
     }
-    assert.equal(g[3].score,combine(g[3].v,db.wishes[3]).score)
+    assert.equal(g[3].base,combine(g[3].v,db.wishes[3]).score)
+    assert.equal(g[3].score,g[3].base+g[3].pair+g[3].house)
     assert.notDeepEqual(g[3].v,g[4].v)
   }
 })

@@ -170,16 +170,26 @@ export function Graph({map,time,focus,onSelect,waves,remembered}){
     {monthly&&nav}
     <div className="plot" ref={box} role="slider" aria-label="年齢で時期を選ぶ" tabIndex="0"
       aria-valuemin={0} aria-valuemax={maxValue} aria-valuenow={value}
-      aria-valuetext={age(time)+"歳 "+(monthly?monthLabel(time)+" ":"")+(sample?sample.label+" "+goals[current.goal]+" "+(bandAt(current,time)?.axis??""):row.label)+" "+described}
+      aria-valuetext={age(time)+"歳 "+(monthly?monthLabel(time)+" ":"")+(sample?sample.label+" "+goals[current.goal]+" "+(bandAt(current,time)?.axis??""):row.label)+" "+described+(current&&bandAt(current,time)?.sign<0?" 逆風":"")}
       onPointerDown={e=>{pointer.current={clientX:e.clientX,clientY:e.clientY}}}
       onPointerCancel={()=>{pointer.current=null}}
       onClick={tap} onKeyDown={key}>
       <svg width="100%" height={axis+28+16*Math.max(...ticksAt.map(t=>t.level))} aria-hidden="true">
+        <defs>
+          <pattern id="headwind" width="7" height="7" patternUnits="userSpaceOnUse">
+            <rect width="7" height="7" fill="#020511"/>
+            <line x1="0" y1="7" x2="7" y2="0" stroke="#9fb4dc" strokeOpacity=".36" strokeWidth="1"/>
+          </pattern>
+        </defs>
         {ordered.map(p=>p.bands.map(b=>
           <rect className="era" key={p.id+"-"+b.from} data-slot={p.slot} data-start={iso(b.from)}
             data-end={iso(b.to-day)} data-axis={b.axis} x={x(b.from)} width={x(b.to)-x(b.from)}
-            y={top} height={bottom-top} fill={colors[p.slot]}
-            fillOpacity={current===p ? (contains(b,time) ? .44 : .3) : .17}/>))}
+            y={top} height={bottom-top} data-wind={b.sign<0?"逆風":"追い風"}
+            fill={b.sign<0?"url(#headwind)":colors[p.slot]}
+            stroke={b.sign<0?colors[p.slot]:"none"} strokeOpacity={current===p ? .85 : .38}
+            strokeDasharray="3 3" data-active={current===p&&contains(b,time)}
+            fillOpacity={b.sign<0?(current===p?(contains(b,time) ? .97 : .82):.6):
+              current===p ? (contains(b,time) ? .44 : .3) : .17}/>))}
         {Array.from({length:(max-min)/10+1},(_,i)=>min+10*i).map(n=><g key={n}>
           <line x1={left} x2={right} y1={y(n)} y2={y(n)} stroke="#b5c8eb30" strokeDasharray="3 4"/>
           <text x="10" y={y(n)+4}>{n}</text>

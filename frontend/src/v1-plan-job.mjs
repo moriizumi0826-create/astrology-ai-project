@@ -215,9 +215,9 @@ const readings={
 }
 export const hasJobReading=name=>Object.hasOwn(readings,name)
 
-export function jobText(score,trend,name="転職"){
+export function jobText(score,trend,name="転職",headwind=false){
   if(!hasJobReading(name))return ""
   if(!Number.isFinite(score)||!["up","down","flat","mixed"].includes(trend))return name+"後の傾向を判定できません。"
-  const wind=score>=52?"positive":score<=48?"negative":"neutral"
+  const wind=score>=52?"positive":score<=48||headwind?"negative":"neutral"
   return readings[name][wind]+readings[name][trend]
 }

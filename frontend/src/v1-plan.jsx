@@ -2,9 +2,10 @@ import React, {useState, useRef, useEffect, useLayoutEffect, useMemo} from "reac
 import {createRoot} from "react-dom/client"
 import {birthPlace,birthPlaces,initialBirth} from "./v1-profile.mjs"
 import {normalizeBirthDate, normalizeBirthTime} from "./birth-input.mjs"
-import {categories, goals, weights, birth, extraSize} from "./v1-plan-core.mjs"
+import {categories, goals, weights, birth, extraSize, names} from "./v1-plan-core.mjs"
+import {singleHeadwind} from "./v1-plan-adjust.mjs"
 import {calculator,ageAt,driver,clamp,day,timingLabels} from "./v1-plan-range.mjs"
-import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
+import {viewFor,readingAt,selectionAt,dateSpan,contains,formatScore} from "./v1-plan-view.mjs"
 import {Graph,colors} from "./v1-plan-graph.jsx"
 import {isMarriage,loveSource,marriageCalendar,marriageReading,monthLabel} from "./v1-plan-marriage.mjs"
 import {meaning} from "./v1-plan-meaning.mjs"
@@ -177,7 +178,8 @@ function JobReading({plan,data,profile}){
     try{return workOutlook(source,profile,mark)}
     catch{return false}
   },[source,profile,mark])
-  const score=plan.samples.find(s=>contains(s,mark))?.r.score
+  const target=plan.samples.find(s=>contains(s,mark))?.r
+  const negative=singleHeadwind(target)||(target?.base>50&&target.score<50)
   return <div className="job-outlook">
     <small className="period">
       <span>{name}予定日からの2年間</span>
@@ -185,7 +187,7 @@ function JobReading({plan,data,profile}){
       {profile.unknown&&<span>（仕事運は正午の参考値）</span>}
     </small>
     <p>{source===null?"仕事運を確認中です。":result===false?"仕事運のデータを確認できません。":
-      !result?"2年分の暦がそろわないため、"+name+"後の傾向は判定できません。":jobText(score,result.trend,name)}</p>
+      !result?"2年分の暦がそろわないため、"+name+"後の傾向は判定できません。":jobText(target?.score,result.trend,name,negative)}</p>
   </div>
 }
 
@@ -196,21 +198,23 @@ function Reading({map,time,focus,data,profile,waves}){
   const {sample,band,rows,peak}=reading
   const {r}=sample,d=driver(p,r)
   const love=waves&&marriageReading(waves,time)
+  const showWind=d&&(d.adjusted||singleHeadwind(r)||Math.abs(r.score-50)>=2)
   const summary=<p>{meaning(p,r)}{rows.length>1&&
     (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
   return <section className="reading" aria-live="polite">
     <h2>この時期</h2>
     <div className="insight" key={p.id} style={{"--tone":colors[p.slot]}} data-selected="true">
       <div className="row"><strong>{p.slot+1}　{goals[p.goal]}</strong>
-        {d&&Math.abs(r.score-50)>=2&&<span>{d.axis}・{d.sign>0?"追い風":"逆風"}</span>}
+        {showWind&&<span>{d.axis}・{d.sign>0?"追い風":"逆風"}</span>}
       </div>
       <small className="period">{band?span(map.born,band):sample.label}</small>
-      {love?<p className="loveReading">{monthLabel(time)}　{love}</p>:summary}
+      {(!love||d?.sign<0)&&summary}
+      {love&&<p className="loveReading">{monthLabel(time)}の恋愛　{love}</p>}
       {hasJobReading(goals[p.goal])&&<JobReading plan={p} data={data} profile={profile}/>}
       {r.score!=null&&<details>
         <summary>点数と星の配置</summary>
-        {love&&summary}
-        {band&&<p>{rows.map(q=>q.label+" "+fmt(q.r.score)+"点").join(" ／ ")}</p>}
+        {love&&!(d?.sign<0)&&summary}
+        {band&&<p>{rows.map(q=>q.label+" "+formatScore(q.r.score,"点")).join(" ／ ")}</p>}
         {(sample.partial||rows.some(q=>q.partial))&&<p>端の期間の点数は暦の四半期の値です。</p>}
         <Evidence plan={p} r={r} partial={sample.partial}/>
       </details>}
@@ -218,14 +222,25 @@ function Reading({map,time,focus,data,profile,waves}){
   </section>
 }
 
+function Corrections({r}){
+  const {aspect:a,stay:s}=r
+  const signed=n=>(n>0?"+":"")+n.toFixed(2)
+  return <div className="adjustments">
+    <p>基本点 {r.base.toFixed(2)}　天体ペア {signed(r.pair)}　ハウス滞在 {signed(r.house)}</p>
+    {a&&<p>ペアの例　運行中の{names[a.i]}と出生時の{names[a.j]}が{a.angle}°付近（{a.mult}倍）</p>}
+    {s&&<p>滞在の例　{names[s.i]}が{[s.asc&&"ASC基準の第"+s.asc,s.solar&&"太陽基準の第"+s.solar].filter(Boolean).join("・")}ハウス</p>}
+  </div>
+}
+
 function Evidence({plan,r,partial=false}){
   const d=driver(plan,r)
   const showHit=contains(plan,r.hit.date)
   return <>
-    <p className="numbers">目安 {fmt(r.score)} / 100　追い風 {fmt(r.plus)}　逆風 {fmt(r.minus)}</p>
+    <p className="numbers">目安 {formatScore(r.score)} / 100　補正前の追い風 {fmt(r.plus)}　逆風 {fmt(r.minus)}</p>
+    <Corrections r={r}/>
     {!partial&&<p>{r.label}のうち判定できた{r.days}日。</p>}
-    {showHit&&<p>配置の一例　{r.why.split("。")[0]}。</p>}
-    {d&&<p>最も影響した項目　{d.axis}（配分後の差 {d.value>0?"+":""}{fmt(d.value)}）</p>}
+    {showHit&&<p>基本点の配置の一例　{r.why.split("。")[0]}。</p>}
+    {d&&!d.adjusted&&<p>基本点の主因　{d.axis}（配分後の差 {d.value>0?"+":""}{fmt(d.value)}）</p>}
     <table>
       <caption>配分は追い風／逆風の順。各点は配分前の平均</caption>
       <thead><tr><th>項目</th><th>配分％</th><th>追い風</th><th>逆風</th></tr></thead>

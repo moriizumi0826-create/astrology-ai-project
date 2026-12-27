@@ -2,6 +2,15 @@ import {activeAt,bandAt,center,clamp,day,iso} from "./v1-plan-range.mjs"
 
 export const contains=(span,t)=>span.from<=t&&t<span.to
 
+// Keep the unrounded side of a band threshold visible in both score labels.
+export function formatScore(score,unit=""){
+  const rounded=score.toFixed(1)
+  for(const limit of [50,65]){
+    if(score<limit&&Number(rounded)===limit)return limit+unit+"未満"
+  }
+  return rounded+unit
+}
+
 // Only the visible dates are trimmed. Keep the original calendar-quarter values.
 function intersection(span,window){
   const from=Math.max(span.from,window.from),to=Math.min(span.to,window.to)

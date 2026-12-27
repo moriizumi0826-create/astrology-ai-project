@@ -36,7 +36,8 @@ for(const [p,r] of [[mar,ref.marriage],[move,ref.migration]]){
  assert.equal(p.samples.length,r.quarters.length)
  p.samples.forEach((s,i)=>{
  const e=r.quarters[i]
- assert.deepEqual([iso(s.from),iso(s.to-day),iso(s.point),s.r.score],[e.start,e.last,e.point,e.score])
+ assert.deepEqual([iso(s.from),iso(s.to-day),iso(s.point),s.r.base],[e.start,e.last,e.point,e.score])
+ assert.equal(s.r.score,Math.min(100,Math.max(0,e.score+s.r.pair+s.r.house)))
  })
 }
 console.log('exact',months.length*4,(months.length-2)*4,waves.map(w=>w.bands.length),mar.samples.length,move.samples.length)
