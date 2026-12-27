@@ -90,8 +90,12 @@ export function featurePeriods(plan,rows,from,to){
     }
   }
   const bands=[]
-  for(const i of marked){
-    const r=rows[i],{axis,sign}=traits[i]
+  // Merge sustained periods and isolated tailwinds in calendar order.
+  for(const [i,trait] of traits.entries()){
+    if(!trait)continue
+    const r=rows[i],{axis,sign}=trait
+    const highTailwind=sign===1&&r.score>=65
+    if(!marked.has(i)&&!highTailwind)continue
     if(r.to<=from||r.from>=to)continue
     const last=bands.at(-1)
     if(last?.to===r.from&&last.axis===axis&&last.sign===sign)last.to=r.to

@@ -351,6 +351,25 @@ async function run(){
       assert.match(await selected.locator(".numbers").textContent(),/58\.5 \//)
       await select("目標時期の指定",1,"until")
       await action(0)
+      await select("年齢または年月",1,40)
+      await select("目標時期の指定",1,"from")
+      assert.deepEqual(await plot.locator(".era").evaluateAll(ns=>ns.map(n=>[n.dataset.start,n.dataset.end])),
+        [["2027-07-01","2027-09-30"],["2029-07-01","2029-08-25"]])
+      const independent=await lines()
+      for(const [start,period,points] of [
+        ["2027-07-01","2027年07月〜2027年09月","65.7"],
+        ["2029-07-01","2029/07/01〜2029/08/25","59.8"]
+      ]){
+        await bandTap(0,start)
+        assert.ok((await selected.locator(":scope > .period").innerText()).includes(period))
+        assert.match(await selected.innerText(),/挑戦・追い風[\s\S]*自分の裁量/)
+        assert.ok((await selected.locator(".numbers").textContent()).includes("目安 "+points+" /"))
+        await selected.locator(".job-outlook").filter({hasText:/独立予定日からの2年間[\s\S]*2年目/}).waitFor()
+        assert.deepEqual(await lines(),independent)
+        await fits()
+        await page.screenshot({path:"dist/peak-"+width+"-"+start+".png",fullPage:true,style:".editor small{visibility:hidden}"})
+      }
+      await select("目標時期の指定",1,"until")
       await select("年齢または年月",1,"month")
       await page.locator("input[type=month]").fill("2027-01")
       assert.equal(await plot.locator(".wave").getAttribute("data-start"),"2022-02-01")

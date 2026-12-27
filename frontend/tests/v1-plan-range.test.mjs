@@ -66,7 +66,7 @@ test("同じ期間にある三つの帯を行ID順に巡回し、範囲外の行
   assert.equal(selectionAt(plans,plans[0].to,1,true),undefined)
 })
 
-test("特徴期は同方向・同主因の連続期に限定。両側の境界、同率、弱い期・欠測・端",()=>{
+test("持続型は同方向・同主因の連続期に限定。両側の境界、同率、弱い期・欠測・端",()=>{
   const plan={labels:db.labels[3],w:db.wishes[3],goal:3}
   const at=i=>Date.UTC(2030,i*3,1)
   const row=(i,x,y=0)=>{
@@ -84,6 +84,64 @@ test("特徴期は同方向・同主因の連続期に限定。両側の境界�
   }
   assert.equal(featurePeriods(plan,[a,b],at(1),at(2))[0].from,at(1))
   assert.match(meaning(plan,row(0,-40)),/ペースに差/)
+})
+
+test("全11種で未丸め65以上の追い風だけを単発採用。平坦・欠測・根拠なしは除外",()=>{
+  const from=Date.UTC(2030,0,1),to=Date.UTC(2030,3,1)
+  assert.equal(goals.length,11)
+  for(const goal of goals.keys()){
+    const plan={goal,w:db.wishes[goal],labels:db.labels[goal]}
+    const row=delta=>{
+      const v=plan.w.map(()=>[Math.max(0,delta),Math.max(0,-delta)])
+      return {from,to,hit:{date:from},days:90,v,...combine(v,plan.w)}
+    }
+    const single=r=>featurePeriods(plan,[r],from,to)
+    const exact=row(30)
+    assert.equal(exact.score,65)
+    assert.ok(Math.abs(row(29.98).score-64.99)<1e-12)
+    assert.deepEqual(single({...row(29.98),score:64.99}),[])
+    assert.deepEqual(single({...exact,score:64.99999999999999}),[])
+    for(const r of [exact,row(30.02)]){
+      assert.deepEqual(single(r),[{from,to,axis:driver(plan,r).axis,sign:1}])
+    }
+    for(const r of [row(29.98),row(-40),row(0),{...exact,days:0},{...exact,hit:null},
+      {...exact,score:null},{...exact,v:null},{...exact,from:from+day},{...exact,to:to-day}]){
+      assert.deepEqual(single(r),[])
+    }
+  }
+})
+
+test("単発と持続の和集合は時系列順。同一主因だけ結合し、重複・欠測越しの連結なし",()=>{
+  const plan={w:db.wishes[3],labels:db.labels[3]}
+  const at=i=>Date.UTC(2030,i*3,1)
+  const row=(i,x,y=0)=>{
+    const v=[[x,0],[y,0]]
+    return {from:at(i),to:at(i+1),days:90,hit:{date:at(i)},v,...combine(v,plan.w)}
+  }
+  const rows=[row(0,60),null,row(2,32),row(3,60),row(4,62),row(5,0,60)]
+  assert.deepEqual(featurePeriods(plan,rows,at(0),at(6)),[
+    {from:at(0),to:at(1),axis:"関係の進展",sign:1},
+    {from:at(2),to:at(5),axis:"関係の進展",sign:1},
+    {from:at(5),to:at(6),axis:"絆の深まり",sign:1}
+  ])
+  assert.deepEqual(featurePeriods(plan,[0,1,2].map(i=>row(i,32)),at(0),at(3)),[])
+})
+
+test("独立40歳以降の単発と持続の切り取り。重複行でも点と解説の対象が一致",()=>{
+  const {plans}=viewFor(compute([age(0,40,"from"),age(0,40,"from"),month(0,"2027-08")]))
+  const [p,q,cut]=plans
+  assert.deepEqual(p.bands.map(b=>[iso(b.from),iso(b.to-day),b.axis,b.sign]),[
+    ["2027-07-01","2027-09-30","挑戦",1],["2029-07-01","2029-08-25","挑戦",1]])
+  assert.deepEqual(p.bands,q.bands)
+  const t=Date.parse("2027-08-01")
+  assert.equal(iso(bandAt(cut,t).to-day),"2027-08-31")
+  assert.equal(readingAt(cut,cut.to),null)
+  for(const item of plans){
+    const {peak,sample,rows}=readingAt(item,t)
+    assert.equal(rows.length,1)
+    assert.equal(peak,sample)
+    assert.equal(sample.r.score,65.67497753254784)
+  }
 })
 
 test("目標の移動・重複で特徴期と同日の点を変えない。節目の期間外でも検出",()=>{
