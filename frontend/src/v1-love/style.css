@@ -19,13 +19,10 @@ input:not([type=checkbox]),label select{display:block;width:100%}
 button:hover,#go{background:#ead2aa;color:#131b31}
 .panel,#why{border:1px solid #ffffff20;border-radius:22px;background:#111a30cc;padding:clamp(10px,3vw,24px);margin-bottom:16px}
 #why .over{margin-top:0}
-#legend,#months{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-#legend button{color:var(--c);font-size:14px;background:#121b31;border-color:transparent}
-#legend b{display:block;font-size:22px}
-#legend [aria-pressed=true]{border-color:currentColor;background:#ffffff09}
+#plot{position:relative}
 svg{width:100%;display:block;margin-top:18px}
-#months{grid-template-columns:repeat(12,1fr);gap:0;padding:0 2%}
+#months{display:grid;grid-template-columns:repeat(12,1fr);gap:0;padding:0 2%}
 #months button{border:0;background:none;padding:6px 0}
 #months [aria-pressed=true]{background:#f1d8b4;color:#141b2a}
 .panel p,#scope,#why details p{font-size:13px;margin:10px 0}
-@media(max-width:600px){#legend{grid-template-columns:1fr 1fr}#legend b{display:inline;font-size:16px}#legend button{padding:8px 0;font-size:13px}small{font-size:10px}body{font-size:14px}#months button{font-size:12px}.top strong{font-size:12px}svg text{font-size:21px}label{max-width:100%}}
+@media(max-width:600px){small{font-size:10px}body{font-size:14px}#months button{font-size:12px}.top strong{font-size:12px}svg text{font-size:21px}label{max-width:100%}}

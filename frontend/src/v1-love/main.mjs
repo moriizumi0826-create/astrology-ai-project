@@ -1,10 +1,15 @@
 import {openSolar} from '../v1-solar/screen.jsx'
 import {birthPlace,birthPlaces,initialBirth,initialCoords,initialPrefecture,isInitial} from '../v1-profile.mjs'
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {WaveLegend} from './legend.jsx'
+import {waveColors as colors,withTotal,waveSegments,visibleWaves,showAll,emptyHint} from './waves.mjs'
 import {weights,names} from './weights.mjs'
 import {birth,forecast} from './model.mjs'
 const el=id=>document.getElementById(id)
 el('open-sun').onclick=()=>openSolar('love')
-const colors=['#78e3cf','#ffa3ba','#f6cb76','#b4acff']
+const legend=createRoot(el('legend'))
+const shown=showAll()
 const meaning=['新しい人と知り合いたい','誰かに心をひかれる','気になる人を誘ってみたい','信頼をじっくり育てたい']
 const now=new Date(),initial=Math.min(2040,Math.max(2027,now.getFullYear()))
 let data,w,b,months,month=0,axis=0
@@ -36,27 +41,49 @@ function update(){
  draw()
 }
 const fmt=n=>n.toFixed(1)
-function draw(){
+function toggle(i){
+ shown[i]=!shown[i]
+ const previous=axis
+ if(!shown[axis])axis=shown.indexOf(true)
+ draw(previous===axis)
+}
+function draw(keepDetails=false){
  const current=months[month]
- el('legend').innerHTML=names.map((n,i)=>`<button style="--c:${colors[i]}" aria-pressed="${axis===i}">${n} <b>${current[i]?fmt(current[i].score):'—'}</b></button>`).join('')
- const scores=months.flat().filter(Boolean).map(o=>o.score)
+ const values=months.map(row=>withTotal(row.map(o=>o?.score)))
+ legend.render(React.createElement(WaveLegend,{
+   scores:values[month],shown,focus:axis,toggle,choose:i=>{axis=i;draw()}
+ }))
+ const scores=values.flat().filter(Number.isFinite)
  const min=Math.floor(Math.min(40,...scores)/10)*10,max=Math.ceil(Math.max(60,...scores)/10)*10
  const x=i=>36+48*i,y=s=>18+222*(max-s)/(max-min)
  let chart=''
  for(let s=min;s<=max;s+=10)chart+=`<path d="M30 ${y(s)}H580" stroke="#ffffff20"/><text x="0" y="${y(s)+5}" fill="#b2bdd4">${s}</text>`
- chart+=`<path d="M${x(month)} 8V247" stroke="white" stroke-dasharray="4 5"/>`
- for(const i of [0,1,2,3].filter(i=>i!==axis).concat(axis)){
- let path='',move=true
- months.forEach((m,j)=>{
- if(!m[i]){move=true;return}
- path+=(move?'M':'L')+x(j)+' '+y(m[i].score)
- move=false
- chart+=`<circle cx="${x(j)}" cy="${y(m[i].score)}" r="${j===month?6:3}" fill="${colors[i]}"/>`
- })
- chart+=`<path d="${path}" stroke="${colors[i]}" stroke-width="${axis===i?4:2}" fill="none"/>`
+ const lines=visibleWaves(shown,axis)
+ if(lines.length)chart+=`<path d="M${x(month)} 8V247" stroke="white" stroke-dasharray="4 5"/>`
+ for(const i of lines){
+   const width=(i===4?5:2)+(i===axis?2:0)
+   chart+=`<g data-wave="${i}">`
+   for(const run of waveSegments(values,i)){
+     const path=run.map(([j,v])=>x(j)+' '+y(v)).join('L')
+     chart+=`<path d="M${path}" stroke="${colors[i]}" stroke-width="${width}" fill="none" stroke-linejoin="round"/>`
+     for(const [j,v] of run)chart+=`<circle cx="${x(j)}" cy="${y(v)}" r="${j===month?6:3}" fill="${colors[i]}"/>`
+   }
+   chart+='</g>'
  }
- el('plot').innerHTML=`<svg viewBox="0 0 600 255" role="img" aria-label="1月から12月までの4つの波">${chart}</svg>`
+ el('plot').innerHTML=`<svg viewBox="0 0 600 255" role="img" aria-label="1月から12月の恋愛運">${chart}</svg>`+
+   (lines.length?'':`<div class="wave-empty" role="status"><span>${emptyHint}</span></div>`)
  el('months').innerHTML=months.map((_,i)=>`<button aria-pressed="${month===i}" aria-label="${i+1}月">${i+1}</button>`).join('')
+ if(keepDetails)return
+ const why=el('why')
+ why.hidden=axis<0
+ if(axis<0){why.replaceChildren();return}
+ if(axis===4){
+   const total=values[month][4]
+   why.innerHTML=`<p class="over">${month+1}月　 /　 総合運</p>
+    <h2>${total===null?'—':fmt(total)+'点'}</h2>
+    <p>${total===null?'4つの波に欠測があるため、総合運は表示できません。':'出会い・ときめき・関係の進展・絆の深まりの平均です。非表示の波も含みます。'}</p>`
+   return
+ }
  const a=current[axis]
  if(!a){el('why').textContent=(month+1)+'月は確定できる角がなく欠測です。';return}
  const peak=months.reduce((best,m,i)=>(m[axis]?.score??-1)>(months[best][axis]?.score??-1)?i:best,month)
@@ -69,13 +96,12 @@ function draw(){
  <p>日別の寄与が大きい順。運行天体のハウスはソーラー／ネイタルの順、— は対象外。</p>
  ${a.events.map(t=>`<p>${t.day}日　${t.row.name} × 出生${t.natal.name} ${t.angle}°　＋${fmt(t.p)} ／ −${fmt(t.n)}<br>誤差 ${t.err.toFixed(2)}°　合の倍率 ${Math.round(t.mult*100)}%　テーマ倍率 ${t.weight}倍　ハウス ${t.homes.map(h=>h===null?'—':h+1).join('／')}</p>`).join('')}</details>`
 }
-for(const id of ['months','legend'])el(id).onclick=e=>{
- const i=[...el(id).children].indexOf(e.target.closest('button'))
+el('months').onclick=e=>{
+ const i=[...el('months').children].indexOf(e.target.closest('button'))
  if(i<0)return
- if(id==='months')month=i
- else axis=i
+ month=i
  draw()
- el(id).children[i].focus({preventScroll:true})
+ el('months').children[i].focus({preventScroll:true})
 }
 el('plot').onclick=e=>{
  const r=el('plot').getBoundingClientRect()
@@ -83,7 +109,7 @@ el('plot').onclick=e=>{
  draw()
 }
 el('year').onchange=update
-el('reset').onclick=()=>{axis=month=0;el('year').value=initial;fill(sample);calculate(sample);el('result').scrollIntoView()}
+el('reset').onclick=()=>{axis=shown.indexOf(true);month=0;el('year').value=initial;fill(sample);calculate(sample);el('result').scrollIntoView()}
 document.querySelector('form').onsubmit=e=>{
  e.preventDefault()
  calculate({date:el('date').value,time:el('unknown').checked?'':el('time').value,place:el('place').value})

@@ -36,7 +36,10 @@ async function expected(){
   return {
     place:initialBirth.place,
     money:scores(period.values),
-    love:year=>scores(love.forecast(ls,lw,love.birth(ls,date,time,requested),year)[0]),
+    love:year=>{
+      const first=love.forecast(ls,lw,love.birth(ls,date,time,requested),year)[0]
+      return [...scores(first),(first.reduce((sum,x)=>sum+x.score,0)/4).toFixed(1)]
+    },
     plan:displayed.map(s=>[s.label,s.score.toFixed(1),s.plus.toFixed(1),s.minus.toFixed(1)])
   }
 }

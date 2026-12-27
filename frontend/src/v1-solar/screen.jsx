@@ -1,12 +1,16 @@
 import React,{useEffect,useMemo,useRef,useState} from "react"
 import {createRoot} from "react-dom/client"
-import {goals,loadSolar,names,signs,years} from "./model.mjs"
+import {goals,loadSolar,signs,years} from "./model.mjs"
 import {posts} from "./story.mjs"
 import "./style.css"
+import {WaveLegend} from "../v1-love/legend.jsx"
+import {withTotal,waveSegments,visibleWaves,showAll,emptyHint} from "../v1-love/waves.mjs"
 
-const colors=["#71e2d1","#ffa2be","#ffcf85","#b6afff"]
+const colors=["#71e2d1","#ffa2be","#ffcf85","#b6afff","#fff"]
+// The dialog unmounts on close. Only the anonymous love view is resumed.
+let loveView
 
-function Plot({series,sign,index,select,love,focus}){
+function Plot({series,values,index,select,love,focus,shown}){
   const ref=useRef(null)
   const [width,resize]=useState(300)
   useEffect(()=>{
@@ -14,14 +18,14 @@ function Plot({series,sign,index,select,love,focus}){
     observer.observe(ref.current)
     return ()=>observer.disconnect()
   },[])
-  const values=series.map(period=>period.rows[sign].scores)
-  const low=Math.min(40,Math.floor(Math.min(...values.flat())/10)*10)
-  const high=Math.max(60,Math.ceil(Math.max(...values.flat())/10)*10)
+  const valid=values.flat().filter(Number.isFinite)
+  const low=Math.min(40,Math.floor(Math.min(...valid)/10)*10)
+  const high=Math.max(60,Math.ceil(Math.max(...valid)/10)*10)
   const bottom=width>520?205:160
   const step=(width-44)/(values.length-1)
   const x=i=>32+i*step,y=n=>12+(high-n)*(bottom-12)/(high-low)
-  const lines=values[0].map((_,i)=>i).sort((a,b)=>Number(a===focus)-Number(b===focus))
-  return <div className="sun-plot" role="slider" ref={ref} tabIndex={0} aria-label={love?"月を選択":"四半期を選択"}
+  const lines=love?visibleWaves(shown,focus):[0]
+  return <div className={love?"sun-plot wave-plot":"sun-plot"} role="slider" ref={ref} tabIndex={0} aria-label={love?"月を選択":"四半期を選択"}
     aria-valuemin={0} aria-valuemax={series.length-1} aria-valuenow={index} aria-valuetext={series[index].label}
     onClick={e=>select(Math.round((e.clientX-e.currentTarget.getBoundingClientRect().left-32)/step))}
     onKeyDown={e=>{
@@ -37,13 +41,18 @@ function Plot({series,sign,index,select,love,focus}){
         {!love&&i>0&&<path d={"M"+x(i-.5)+" 10V"+bottom} stroke="#455577"/>}
         <text x={x(love?i:i+1.5)} y={bottom+20} className={(love?i===index:series[index].year===p.year)?"sun-current":""}>{love?i+1:p.year}</text>
       </g>:null)}
-      <path d={"M"+x(index)+" 4V"+(bottom+3)} stroke="white" strokeOpacity=".85"/>
-      {lines.map(i=><g key={i} opacity={focus==null||focus===i?1:.37}>
-        <polyline points={values.map((v,k)=>x(k)+","+y(v[i])).join(" ")} fill="none"
-          stroke={colors[i]} strokeWidth={focus===i||!love?3:2} strokeLinejoin="round"/>
-        <circle cx={x(index)} cy={y(values[index][i])} r={4} fill={colors[i]} stroke="#fff" strokeWidth="1.5"/>
+      {lines.length>0&&<path d={"M"+x(index)+" 4V"+(bottom+3)} stroke="white" strokeOpacity=".85"/>}
+      {lines.map(i=><g key={i} data-wave={love?i:undefined} opacity={focus==null||focus===i?1:.47}>
+        {waveSegments(values,i).map(run=>
+          run.length===1&&run[0][0]!==index?
+          <circle key={run[0][0]} cx={x(run[0][0])} cy={y(run[0][1])} r={3} fill={colors[i]}/>:
+          <polyline key={run[0][0]} points={run.map(([k,v])=>x(k)+","+y(v)).join(" ")} fill="none"
+            stroke={colors[i]} strokeWidth={i===4?(focus===4?5:3.5):focus===i||!love?3:2} strokeLinejoin="round"/>)}
+        {Number.isFinite(values[index][i])&&
+          <circle cx={x(index)} cy={y(values[index][i])} r={4} fill={colors[i]} stroke="#fff" strokeWidth="1.5"/>}
       </g>)}
     </svg>
+    {!lines.length&&<div className="wave-empty" role="status"><span>{emptyHint}</span></div>}
   </div>
 }
 
@@ -84,10 +93,20 @@ function Copy({entries,sign}){
 
 function Forecast({model,kind}){
   const love=kind==="love"
-  const [sign,setSign]=useState(0),[goal,setGoal]=useState(goals.indexOf("転職"))
-  const [start,setStart]=useState(2027),[index,setIndex]=useState(0),[focus,setFocus]=useState(null)
+  const saved=love?loveView:null
+  const [sign,setSign]=useState(saved?.sign??0),[goal,setGoal]=useState(goals.indexOf("転職"))
+  const [start,setStart]=useState(saved?.start??2027),[index,setIndex]=useState(saved?.index??0)
+  const [focus,setFocus]=useState(saved?.focus??null),[shown,setShown]=useState(saved?.shown??showAll)
+  useEffect(()=>{
+    if(love)loveView={sign,start,index,focus,shown}
+  },[love,sign,start,index,focus,shown])
+  function toggle(i){
+    setShown(prev=>prev.map((on,k)=>i===k?!on:on))
+    if(focus===i)setFocus(null)
+  }
   const series=useMemo(()=>model.series(kind,start,goal),[model,kind,start,goal])
-  const period=series[index],scores=period.rows[sign].scores
+  const values=series.map(p=>love?withTotal(p.rows[sign].scores):p.rows[sign].scores)
+  const period=series[index],scores=values[index]
   const entries=useMemo(()=>posts(period,kind,goal),[period,kind,goal])
   const select=i=>setIndex(Math.max(0,Math.min(series.length-1,i)))
   function changeYear(y){
@@ -113,10 +132,11 @@ function Forecast({model,kind}){
         <div><strong>{period.label}</strong>{!love&&<span>{start}〜{start+4}年</span>}</div>
         <button aria-label={love?"次の月":"次の四半期"} disabled={index===series.length-1} onClick={()=>select(index+1)}>›</button>
       </div>
-      {love?<div className="sun-legend">{names.map((n,i)=><button key={n} style={{"--tone":colors[i]}}
-        aria-pressed={focus===i} onClick={()=>setFocus(focus===i?null:i)}>{n}<b>{scores[i].toFixed(2)}</b></button>)}</div>:
+      {love?<><div className="sun-legend wave-legend">
+        <WaveLegend {...{scores,shown,focus,toggle}} solar choose={i=>setFocus(focus===i?null:i)}/>
+      </div><div className="wave-hint">チェックで線の表示、項目名で強調を切り替えます。</div></>:
         <div className="sun-score">{goals[goal]} <b>{scores[0].toFixed(2)}</b></div>}
-      <Plot {...{series,sign,index,select,love,focus}}/>
+      <Plot {...{series,values,index,select,love,focus,shown}}/>
       <div className={"sun-periods "+(love?"months":"quarters")}>
         {Array.from({length:love?12:4},(_,i)=>{
           const n=love?i:index-index%4+i
