@@ -7,11 +7,23 @@ import swisseph as swe
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from backend.v3.money_houses import Houses
 from backend.v3.money import Birth, comparison_sign, fortune_reading, score
 from backend.v3.money_rules import ANGLES, ORBS, PLANETS, RULES
 from backend.v3.money_item_links import ITEM_LINKS
 from backend.v3.money_axis_rules import summarize_axis
 from backend.v3.money_score import aspect, corrections, dignity, evaluate, rounded, sign, structures
+
+
+def test_wheel_shape():
+    with pytest.raises(ValueError):
+        Houses((0,) * 12)
+    with pytest.raises(ValueError):
+        Houses(tuple(range(11)))
+
+
+def wheel_at(hour):
+    return Houses(swe.houses(swe.julday(2000, 1, 1, hour), 35.69, 139.7, b"P")[0])
 
 
 def birth(**kwargs):
@@ -116,7 +128,7 @@ def test_item_specific_and_caps():
         rows, _ = corrections(RULES[3], edges, list(structures(edges)))
         assert sum(n for _, n in rows) == expected
         assert sum("制限" in label for label, n in rows) == 2
-    rows = evaluate([0]*10, 0, 0)["axes"][0]["items"][1]["rows"]
+    rows = evaluate([0]*10, wheel_at(3), wheel_at(3).cusps[9])["axes"][0]["items"][1]["rows"]
     assert any("計上済み" in label and n == 0 for label, n in rows)
 
 
@@ -124,9 +136,10 @@ def test_reproducible_and_all_ledger_sums():
     rng = Random(42)
     for _ in range(200):
         positions = [rng.random()*360 for _ in range(10)]
-        asc, mc = rng.random()*360, rng.random()*360
-        result = evaluate(positions, asc, mc)
-        assert evaluate(positions, asc, mc) == result
+        wheel = wheel_at(rng.random()*24)
+        mc = wheel.cusps[9]
+        result = evaluate(positions, wheel, mc)
+        assert evaluate(positions, wheel, mc) == result
         assert [len(a["items"]) for a in result["axes"]] == [8, 6, 6, 6]
         for axis in result["axes"]:
             items = axis["items"]
@@ -145,7 +158,7 @@ def test_reproducible_and_all_ledger_sums():
 
 
 def test_no_placeholder_or_extra_data():
-    for result in [evaluate([1]*9, 30, 60), evaluate([float("nan")]*10, 0, 0),
+    for result in [evaluate([1]*9, wheel_at(1), 60), evaluate([float("nan")]*10, wheel_at(2), 0),
                    evaluate([1]*10, None, 20), score(Birth(day="2000-02-29", clock=None))]:
         assert all(a["score"] is None and a["total"] is None and all(i["score"] is None and not i["aspects"] for i in a["items"])
                    for a in result["axes"])
@@ -184,31 +197,32 @@ def test_axis_rounding(scores, expected):
 def test_mean_uses_exact_displayed_items():
     result = score(birth(day="1991-02-04", clock="11:37", latitude=35.69115, longitude=139.70854))
     assert result["version"] == "natal-money-3.0"
-    assert [a["score"] for a in result["axes"]] == [59, 60, 61, 65]
+    assert [a["score"] for a in result["axes"]] == [60, 58, 58, 65]
     use = result["axes"][2]
-    assert [i["score"] for i in use["items"]] == [59, 58, 69, 62, 59, 58]
-    assert use["total"] == 365 and use["count"] == 6
+    assert [i["score"] for i in use["items"]] == [59, 54, 59, 62, 59, 54]
+    assert use["total"] == 347 and use["count"] == 6
 
 
-def test_all_items_match_8563bb7():
-    # Stable longitudes independent of ephemeris version. Covers scores, rows, aspects and labels.
+def test_all_placidus_items_regression():
+    # Pin scores, rows, aspects and labels with 48 Placidus charts.
     rng = Random(913)
     digest = sha256()
     for _ in range(48):
-        result = evaluate([rng.random()*360 for _ in range(10)], rng.random()*360, rng.random()*360)
+        wheel = wheel_at(rng.random()*24)
+        result = evaluate([rng.random()*360 for _ in range(10)], wheel, wheel.cusps[9])
         for axis in result["axes"]:
             digest.update(json.dumps(axis["items"], separators=(",", ":"), ensure_ascii=False,
                                      sort_keys=True).encode())
-    assert digest.hexdigest() == "1bc2708faf01e9116dfb38bbbc970241f128a8b9a0a60a684f8990dfabcffe55"
+    assert digest.hexdigest() == "9502b23a836a31bbcab1e1ed73b09df3c1558119aa50bd64f7d1343581c3deef"
 
 
 @pytest.mark.parametrize("day,clock,index,expected,ruler,sign_name,destination,pair,angle", [
     ("2003-02-27", "20:20", 0, 74, "火星", "射手座", 3, (2, 6), 120),
-    ("1967-06-27", "17:29", 0, 74, "土星", "牡羊座", 5, (2, 7), 60),
-    ("1960-11-22", "01:37", 15, 86, "金星", "山羊座", 5, (3, 9), 120),
-    ("1979-08-12", "04:40", 10, 88, "水星", "獅子座", 1, (0, 5), 0),
+    ("1967-06-27", "17:29", 0, 70, "土星", "牡羊座", 4, (2, 7), 60),
+    ("1960-11-22", "01:37", 15, 80, "金星", "山羊座", 4, (3, 9), 120),
+    ("1979-08-12", "04:40", 10, 88, "水星", "獅子座", 12, (0, 5), 0),
 ])
-def test_reading_matches_whole_sign_chart(day, clock, index, expected, ruler, sign_name,
+def test_reading_matches_placidus_chart(day, clock, index, expected, ruler, sign_name,
                                           destination, pair, angle):
     result = score(birth(day=day, clock=clock, latitude=35.68944, longitude=139.69167))
     assert result["version"] == "natal-money-3.0"
@@ -227,49 +241,58 @@ def test_reading_matches_whole_sign_chart(day, clock, index, expected, ruler, si
 def test_rulers_share_natal_boundaries_and_require_complete_data():
     positions = [0.0] * 10
     positions[3] = 59.999
-    assert evaluate(positions, 29.999, 0)["reading"]["rulers"]["2"] == dict(
+    # Same ASC, the second cusp moves from the end of Taurus to Gemini.
+    before = Houses((20, 59.999, 80, 105, 130, 165, 200, 239.999, 260, 285, 310, 345))
+    after = Houses((20, 60, 80, 105, 130, 165, 200, 240, 260, 285, 310, 345))
+    assert evaluate(positions, before, 285)["reading"]["rulers"]["2"] == dict(
         planet="金星", sign="牡牛座", house=2)
-    assert evaluate(positions, 30, 0)["reading"]["rulers"]["2"] == dict(
+    assert evaluate(positions, after, 285)["reading"]["rulers"]["2"] == dict(
         planet="水星", sign="牡羊座", house=12)
     assert "reading" not in evaluate()
     assert "reading" not in score(birth(clock=None))
 
 
 def test_fortune_formulas_and_exact_boundaries():
-    # ASC in Pisces, Mars just before Taurus, Saturn just inside Taurus.
+    wheel = Houses((350, 20, 45, 83, 110, 138, 170, 200, 225, 263, 290, 318))
     positions = [10, 50, 0, 0, 29.999, 0, 30, 0, 0, 0]
-    assert fortune_reading(positions, 350, 0) == dict(
-        daytime=True, sign="牡牛座", house=3, ruler="金星", ruler_house=2)
-    assert fortune_reading(positions, 350, -1e-8) == dict(
-        daytime=False, sign="水瓶座", house=12, ruler="土星", ruler_house=3)
-    assert fortune_reading(positions, 349.999, 1e-8) == dict(
+    assert fortune_reading(positions, wheel, 0) == dict(
+        daytime=True, sign="牡牛座", house=2, ruler="金星", ruler_house=1)
+    assert fortune_reading(positions, wheel, -1e-8) == dict(
+        daytime=False, sign="水瓶座", house=11, ruler="土星", ruler_house=2)
+    positions[1] = 49.999
+    assert fortune_reading(positions, wheel, 1e-8) == dict(
         daytime=True, sign="牡羊座", house=2, ruler="火星", ruler_house=2)
-    assert fortune_reading(positions, 320, 80)["sign"] == "牡羊座"  # Exactly 360°
-    assert fortune_reading(positions, 10, -80) == dict(
-        daytime=False, sign="魚座", house=12, ruler="木星", ruler_house=1)  # -30°
-    positions[0:2] = [1e-15, 0]
-    assert fortune_reading(positions, 0, 1)["sign"] == "牡羊座"
+    positions[1] = 20
+    assert fortune_reading(positions, wheel, 80)["sign"] == "牡羊座"  # 360°
+    positions[1] = 30
+    assert fortune_reading(positions, wheel, -80) == dict(
+        daytime=False, sign="魚座", house=12, ruler="木星", ruler_house=1)
+    positions[0:2] = [30, 40 - 1e-13]
+    assert fortune_reading(positions, wheel, 1)["sign"] == "魚座"
 
 
-def test_fortune_all_whole_sign_houses_and_traditional_rulers():
+def test_fortune_all_placidus_houses_and_traditional_rulers():
     rulers = "火星 金星 水星 月 太陽 水星 金星 火星 木星 土星 土星 木星".split()
-    for rising in range(12):
+    for hour in range(0, 24, 2):
+        wheel = wheel_at(hour)
+        def reference(x):
+            return min(range(12), key=lambda i: (x - wheel.cusps[i]) % 360) + 1
         for zodiac, planet in enumerate(rulers):
-            # Sun at 0°, Moon offset from the ASC by the arc required to land on this sign.
-            arc = (zodiac - rising) % 12
-            positions = [0, arc*30, 60, 90, 120, 150, 180, 210, 240, 270]
-            pof = fortune_reading(positions, rising*30, 15)
-            assert (pof["house"], pof["ruler"]) == (arc + 1, planet)
-            assert pof["ruler_house"] == (int(positions[PLANETS.index(planet)]/30) - rising) % 12 + 1
+            target = zodiac*30 + 10
+            arc = (target - wheel.cusps[0]) % 360
+            positions = [0, arc, 60, 90, 120, 150, 180, 210, 240, 270]
+            pof = fortune_reading(positions, wheel, 15)
+            assert (pof["house"], pof["ruler"]) == (reference(target), planet)
+            assert pof["ruler_house"] == reference(positions[PLANETS.index(planet)])
 
 
 @pytest.mark.parametrize("clock,daytime,zodiac,house,planet,destination", [
-    ("06:44", False, "双子座", 5, "水星", 12), ("06:45", True, "天秤座", 9, "金星", 2),
-    ("17:06", True, "牡羊座", 9, "火星", 11), ("17:07", False, "射手座", 5, "木星", 1),
+    ("06:44", False, "双子座", 4, "水星", 12), ("06:45", True, "天秤座", 8, "金星", 1),
+    ("17:06", True, "牡羊座", 9, "火星", 10), ("17:07", False, "射手座", 4, "木星", 12),
 ])
-def test_fortune_sun_crosses_horizon_inside_one_whole_sign(clock, daytime, zodiac, house,
+def test_fortune_sun_crosses_horizon(clock, daytime, zodiac, house,
                                                           planet, destination):
-    # Tokyo. The Sun stays in house 1 at dawn and 7 at dusk. Apparent altitude is
+    # Tokyo. The Sun and ASC stay in the same signs across each crossing. Apparent altitude is
     # positive at all four instants. Verify against a separate disc-centre rise/set calculation.
     place = (139.69167, 35.68944, 0)
     start = swe.julday(1991, 2, 4, -9)
@@ -279,7 +302,7 @@ def test_fortune_sun_crosses_horizon_inside_one_whole_sign(clock, daytime, zodia
                      for event in (swe.CALC_RISE, swe.CALC_SET)]
     assert (rise <= instant < setting) == daytime
     sun = swe.calc_ut(instant, swe.SUN, swe.FLG_MOSEPH)[0]
-    asc = swe.houses_ex(instant, place[1], place[0], b"W")[1][0]
+    asc = swe.houses_ex(instant, place[1], place[0], b"P")[1][0]
     assert (sign(sun[0]) - sign(asc)) % 12 + 1 == (1 if clock.startswith("06") else 7)
     result = score(birth(day="1991-02-04", clock=clock, latitude=place[1], longitude=place[0]))
     assert result["reading"]["pof"] == dict(daytime=daytime, sign=zodiac, house=house,

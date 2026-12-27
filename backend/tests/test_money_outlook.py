@@ -3,11 +3,16 @@ from datetime import date, timedelta
 from fractions import Fraction as F
 
 import pytest
+import swisseph as swe
+
+from backend.v3.money_rules import PLANETS, RULERS, SIGNS
 from fastapi.testclient import TestClient
 
 from backend.v3 import money_forecast as m, money_routes as api
 from backend.tests.outlook_fixture import PROFILE, fixture
 
+# Unequal test intervals isolate the existing aspect / coefficient examples.
+WHEEL = m.Houses((0, 33, 65, 94, 121, 151, 180, 213, 245, 274, 301, 331))
 DAY = date(2026, 12, 19)
 DETAIL = "/api/v3/money/forecast"
 SCORE = "/api/v3/money/score"
@@ -36,7 +41,7 @@ def test_reference_example_and_master():
         numeric += pair["positive"] is not None
         assert value == (pair["positive"] or 0) - (pair["negative"] or 0)
     assert numeric == 2400
-    chart = m.prepare_chart([16,16,45,16,16,16,156,16,16,16], 0)
+    chart = m.prepare_chart([16,16,45,16,16,16,156,16,16,16], WHEEL)
     sparse = dict.fromkeys(table,0)
     for key in [(5,2,60,2),(6,6,90,6)]:
         sparse[key] = table[key]
@@ -58,20 +63,21 @@ def test_reference_example_and_master():
 
 @pytest.mark.parametrize("asc", range(12))
 def test_all_rulers_and_weights(asc):
-    chart = m.prepare_chart([30*i for i in range(10)], 30*asc)
-    assert chart.rising == asc and len(set(chart.weights)) == 4
+    cusps, _ = swe.houses(swe.julday(2000, 1, 1, 2*asc), 35.69, 139.7, b"P")
+    chart = m.prepare_chart([30*i for i in range(10)], m.Houses(cusps))
+    assert chart.wheel.cusps == cusps and len(set(chart.weights)) == 4
     for i,weights in enumerate(chart.weights):
         assert sum(weights) == 1
-        rulers = {m.RULERS[(asc+h-1)%12] for h in m.HOUSES[i]}
+        rulers = {RULERS[int(cusps[h-1] // 30)] for h in m.HOUSES[i]}
         for n in range(10):
             p = sum((6 if n==m.RULES[j][2][0] else 0)+(4 if n==m.RULES[j][2][1] else 0)
                     for j in m.ITEMS[i])
             assert weights[n] == F(6*p,100*m.COUNTS[i]) + F(2*int(n in rulers),5*len(rulers))
-    assert m.house(30*asc,asc)==1 and m.house((30*asc-F(1,10))%360,asc)==12
+    assert chart.wheel.locate(cusps[0]) == 1 and chart.wheel.locate(cusps[0] - .1) == 12
 
 
 def test_boundaries_and_extremes():
-    chart = m.prepare_chart([359]*10, 0)
+    chart = m.prepare_chart([359]*10, WHEEL)
     for x,expected in [(359,100),(0,50),(1,0),(1.00001,0)]:
         parts = m.components(chart,[x,10,10,10,10,10],{(0,i,0,12):100 for i in range(10)})
         assert sum(v[0] for v in parts.values()) == expected
@@ -298,7 +304,7 @@ def test_representative_date_and_master_reload(monkeypatch):
     monkeypatch.setitem(m.reading.MASTER_DATAFRAMES,"aspect",m.reading.MASTER_DATAFRAMES["aspect"].copy())
     second_tag, second_table = m.master()
     assert second_tag == tag and second_table is not table and second_table == table
-    chart = m.prepare_chart([0]*10,0)
+    chart = m.prepare_chart([0]*10, WHEEL)
     parts = {(1,0,2,0):(F(2),)*4, (0,5,2,60):(F(2),)*4,
              (0,2,2,60):(F(2),)*4, (0,0,6,90):(F(-1),)*4}
     tips = m.explain(chart,parts,4)
@@ -420,3 +426,94 @@ def test_yearly_aspect_order_matches_dataframe_reference():
         for order in (rows, rows[::-1]):
             reference = m.reading._pick_highest_priority(pd.DataFrame(order))
             assert m.reading._best_aspect_row(order)["name"] == reference["name"]
+
+
+@pytest.mark.parametrize("zone,offset,lat,lon", [
+    ("Asia/Tokyo", 9, 35.69, 139.69),
+    ("Asia/Kathmandu", 5.75, 27.71, 85.32),
+    ("America/New_York", -4, 40.71, -74.01),
+    ("Australia/Adelaide", 9.5, -34.93, 138.60),
+])
+def test_money_placidus_against_swiss(client, zone, offset, lat, lon):
+    # The saved numerical offset is deliberately stale. Use local rules on the birth date.
+    profile = dict(PROFILE, birth_date="2001-06-15", timezone_name=zone, timezone_offset=0,
+                   latitude=lat, longitude=lon, birth_time="12:00")
+    birth = api.legacy._yearly_birth_input(api.ReadingRequest.model_validate(profile))
+    chart = m.birth_chart(birth)
+    result = client.post(SCORE, json=dict(INPUT, day=profile["birth_date"], latitude=lat,
+                                          longitude=lon, zone=zone)).json()
+    jd = swe.julday(2001, 6, 15, 12-offset)
+    cusps, _ = swe.houses(jd, lat, lon, b"P")
+    assert chart.wheel.cusps == pytest.approx(cusps, abs=1e-9)
+    planets = [swe.calc_ut(jd, n, swe.FLG_MOSEPH)[0][0] for n in range(10)]
+    assert list(map(float, chart.natal)) == pytest.approx(planets, abs=1e-9)
+
+    def house(x):
+        return min(range(12), key=lambda i: (x - cusps[i]) % 360) + 1
+
+    rulers = [RULERS[int(x // 30)] for x in cusps]
+    assert list(chart.houses) == [house(x) for x in planets]
+    for key, record in result["reading"]["rulers"].items():
+        n = rulers[int(key)-1]
+        assert record == dict(planet=PLANETS[n], sign=SIGNS[int(planets[n] // 30)], house=house(planets[n]))
+    items = [item for axis in result["axes"] for item in axis["items"]]
+    for rule, item in zip(m.RULES, items, strict=True):
+        targets = rule[4]
+        ordered = [*rule[2], *(rulers[h-1] for h in targets)]
+        seen = set()
+        for n, weight, (label, delta) in zip(ordered, [6, 4, 4, 4], item["rows"][5:9], strict=True):
+            h = house(planets[n])
+            assert PLANETS[n] in label
+            assert ("計上済み" if n in seen else f"第{h}ハウス") in label
+            assert delta == (weight if n not in seen and h in targets else 0)
+            seen.add(n)
+    rows = m.days(chart, DAY, len(result["outlook"]["daily"]), m.master()[1])
+    assert [r["overall"] for r in rows] == [r["overall"] for r in result["outlook"]["daily"]]
+    for row in rows:
+        assert row["money"] is not None and len(row["axes"]) == 4
+
+
+def test_cusp_wrap_interceptions_and_transit_stay():
+    wheel = m.Houses((359.32371, 36, 64, 89.6088, 112.2569, 141,
+                      179.32371, 216, 244, 269.6088, 292.2569, 321))
+    for i, cusp in enumerate(wheel.cusps):
+        assert wheel.locate(cusp - 1e-8) == (i or 12)
+        assert wheel.locate(cusp) == wheel.locate(cusp + 1e-8) == i+1
+    assert wheel.locate(0) == wheel.locate(359.999) == 1
+    assert wheel.ruler(10) == swe.JUPITER
+    assert wheel.locate(269.9) == wheel.locate(273.146) == 10
+    assert wheel.locate(293) == 11
+    chart = m.prepare_chart([10]*10, wheel)
+    for x, h in [(269.60879999, 9), (269.6088, 10), (273.146, 10), (292.2569, 11)]:
+        parts = m.components(chart, [x, 15, 15, 15, 15, 15], {})
+        if h == 9:
+            assert not parts
+        else:
+            assert parts[1,0,h,0] == tuple(F(2,3) if h in targets else 0 for targets in m.HOUSES)
+
+
+def test_unknown_and_polar_never_invent_houses(client, monkeypatch):
+    for fields in [dict(clock=None), dict(latitude=82)]:
+        result = client.post(SCORE, json=dict(INPUT, **fields)).json()
+        assert result["reason"] and "reading" not in result and "outlook" not in result
+        assert all(a["score"] is None for a in result["axes"])
+    monkeypatch.setattr(api, "saved_profile", lambda _: dict(profile=dict(PROFILE, latitude=82), revision=1))
+    failure = client.post(DETAIL, json=QUERY).json()
+    assert failure["money_status"] == "calculation_failed" and "rows" not in failure
+    # The combined graph also requires a valid natal wheel for the other genres.
+    for suffix in ("?year=2026", "/detail?scope=month&month=12&year=2026&month_only=true",
+                   "/detail?scope=day&date=2026-12-22&year=2026&day_only=true"):
+        response = client.post(YEAR + suffix, json=dict(PROFILE, latitude=82, **YES))
+        assert response.status_code == 400 and response.json() == {"detail": "出生情報と対象期間を確認してください。"}
+
+
+def test_snapshot_separates_cusps_even_with_same_asc_sign(client, monkeypatch):
+    profiles = [dict(PROFILE, latitude=lat) for lat in [35, 36]]
+    charts = [m.birth_chart(api.legacy._yearly_birth_input(api.ReadingRequest.model_validate(p))) for p in profiles]
+    a, b = charts
+    assert a.natal == b.natal and a.wheel.cusps != b.wheel.cusps
+    assert a.wheel.cusps[0] // 30 == b.wheel.cusps[0] // 30
+    for i, expected in [(0,"miss"), (1,"miss"), (0,"hit"), (1,"hit")]:
+        monkeypatch.setattr(api, "saved_profile", lambda _, i=i: dict(profile=profiles[i],revision=1))
+        response = client.post(DETAIL, json=QUERY)
+        assert response.headers["x-forecast-cache"] == expected

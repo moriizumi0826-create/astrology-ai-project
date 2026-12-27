@@ -11,7 +11,8 @@ from threading import Lock
 import swisseph as swe
 
 from backend.app.services import reading_service as reading
-from .money_rules import ANGLES, AXES, COUNTS, PLANETS, RULES, RULERS
+from .money_houses import Houses, natal_geometry
+from .money_rules import ANGLES, AXES, COUNTS, PLANETS, RULES
 
 VERSION = "money-outlook-2"
 JST = timezone(timedelta(hours=9))
@@ -109,27 +110,24 @@ def sky(day):
     return tuple(longitude(jd, p) for p in TRANSITS)
 
 
-def house(x, rising):
-    return (x // 30 - rising) % 12 + 1
-
-
 @dataclass(frozen=True)
 class Chart:
     natal: tuple
-    rising: int
+    wheel: Houses
     houses: tuple
     weights: tuple
     roles: tuple
 
 
-def prepare_chart(natal, asc):
-    natal = tuple(number(x) % 360 for x in natal)
+def prepare_chart(natal, wheel):
+    natal = tuple(natal)
     if len(natal) != 10:
         raise ValueError("出生天体が不足しています")
-    rising = number(asc) % 360 // 30
+    placements = tuple(wheel.locate(x) for x in natal)
+    natal = tuple(number(x) % 360 for x in natal)
     weights, roles = [], []
     for axis, targets in enumerate(HOUSES):
-        rulers = {h: RULERS[(rising + h - 1) % 12] for h in targets}
+        rulers = {h: wheel.ruler(h) for h in targets}
         coeff = [F(0)] * 10
         hints = [[] for _ in range(10)]
         for pos, weight in enumerate((6, 4)):
@@ -143,14 +141,16 @@ def prepare_chart(natal, asc):
             hints[n].extend((f"第{h}室の支配星", None) for h in targets if rulers[h] == n)
         weights.append(tuple(coeff))
         roles.append(hints)
-    return Chart(natal, rising, tuple(house(x, rising) for x in natal), tuple(weights), tuple(roles))
+    return Chart(natal, wheel, placements, tuple(weights), tuple(roles))
 
 
 def birth_chart(birth):
+    if birth.birth_time_unknown or not birth.birth_time:
+        raise ValueError("出生時刻が不明です")
     local = datetime.fromisoformat(f"{birth.birth_date}T{birth.birth_time}")
     jd = jd_utc(local - timedelta(hours=birth.timezone_offset))
-    asc = swe.houses_ex(jd, birth.latitude, birth.longitude, b"W")[1][0]
-    return prepare_chart([longitude(jd, n) for n in range(10)], asc)
+    coordinates, wheel, _ = natal_geometry(jd, birth.latitude, birth.longitude)
+    return prepare_chart([point[0] for point in coordinates], wheel)
 
 
 # Only these aspect angles can lie within 2 degrees of a value in [i, i+1).
@@ -165,8 +165,8 @@ def components(chart, positions, table):
     aspects = [[] for _ in range(10)]
     contributions = {}
     for j, (t, x) in enumerate(zip(TRANSITS, positions, strict=True)):
+        h = chart.wheel.locate(x)
         x = number(x) % 360
-        h = house(x, chart.rising)
         stay = F((SECOND if h == 2 else OTHER)[j], 150)
         if stay and any(h in group for group in HOUSES):
             contributions[(1, t, h, 0)] = tuple(stay if h in group else 0 for group in HOUSES)
@@ -223,7 +223,7 @@ def explain(chart, contributions, series):
             label = f"{PLANETS[t]}と出生{PLANETS[target]}が約{angle}度（{'・'.join(h[0] for h in hints)}）"
             item = hints[0][1]
             step = STEPS[item] if item is not None else HOUSE_ACTIONS[next(
-                h for h in HOUSES[axis] if RULERS[(chart.rising + h - 1) % 12] == target)]
+                h for h in HOUSES[axis] if chart.wheel.ruler(h) == target)]
         chosen[positive] = value, dict(positive=positive, axis=axis, label=label, step=step)
     return [chosen[k][1] for k in (True, False) if k in chosen]
 

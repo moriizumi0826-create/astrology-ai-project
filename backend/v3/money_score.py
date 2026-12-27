@@ -2,6 +2,7 @@
 from itertools import combinations
 from math import copysign, floor, isfinite
 
+from .money_houses import Houses
 from .money_axis_rules import summarize_axis
 from .money_item_links import ITEM_LINKS
 from .money_rules import ANGLES, AXES, COUNTS, EXALT, ORBS, PLANETS, RULES, RULERS, SIGNS, VERSION
@@ -122,7 +123,7 @@ def corrections(rule, edges, patterns):
     return rows, aspects
 
 
-def item_score(rule, signs, asc, mc, edges, patterns):
+def item_score(rule, signs, placements, wheel, mc, edges, patterns):
     name, meaning, focus, affinity, houses, _ = rule
     rows = [("基準", 50)]
     for i, p in enumerate(focus):
@@ -132,7 +133,7 @@ def item_score(rule, signs, asc, mc, edges, patterns):
         rows.append((f"{PLANETS[p]}のサインと項目の相性", (5, 3)[i] if z in affinity else 0))
     seen = set()
     def placement(p, title, amount):
-        house = (signs[p] - asc) % 12 + 1
+        house = placements[p]
         if p in seen:
             rows.append((f"{title}・{PLANETS[p]}の在室は計上済み", 0))
             return
@@ -141,8 +142,8 @@ def item_score(rule, signs, asc, mc, edges, patterns):
     placement(focus[0], "主天体", 6)
     placement(focus[1], "副天体", 4)
     for h in houses:
-        placement(RULERS[(asc + h - 2) % 12], f"第{h}ハウス支配星", 4)
-    for label, z in (("ASC", asc), ("MC", mc)):
+        placement(wheel.ruler(h), f"第{h}ハウス支配星", 4)
+    for label, z in (("ASC", sign(wheel.cusps[0])), ("MC", mc)):
         rows.append((f"{label}・{SIGNS[z-1]}", 4 if z in affinity else 0))
     changes, aspects = corrections(rule, edges, patterns)
     for index, reading in enumerate(aspects, len(rows)):
@@ -157,16 +158,17 @@ def item_score(rule, signs, asc, mc, edges, patterns):
                 key=f"注目する配置　{target} ／ 第{houses[0]}・第{houses[1]}ハウス")
 
 
-def evaluate(longitudes=None, asc=None, mc=None, reason=""):
-    valid = longitudes is not None and len(longitudes) == 10 and all(
+def evaluate(longitudes=None, wheel=None, mc=None, reason=""):
+    valid = isinstance(wheel, Houses) and longitudes is not None and len(longitudes) == 10 and all(
         isinstance(v, (int, float)) and isfinite(v) and 0 <= v < 360
-        for v in (*longitudes, asc, mc))
+        for v in (*longitudes, mc))
     if valid:
         signs = [sign(v) for v in longitudes]
         edges = {pair: hit for pair in combinations(range(10), 2)
                  if (hit := aspect(*(longitudes[p] for p in pair)))}
         patterns = list(structures(edges))
-        items = [item_score(r, signs, sign(asc), sign(mc), edges, patterns) for r in RULES]
+        placements = [wheel.locate(v) for v in longitudes]
+        items = [item_score(r, signs, placements, wheel, sign(mc), edges, patterns) for r in RULES]
     else:
         reason = reason or "出生図の一部を算出できないため、全項目が未採点です。"
         items = [dict(name=r[0], meaning=r[1], score=None, rows=[], aspects=[]) for r in RULES]
@@ -177,14 +179,11 @@ def evaluate(longitudes=None, asc=None, mc=None, reason=""):
         start += count
     result = dict(version=VERSION, axes=axes, reason=reason)
     if valid:
-        # Interpretation only. Reuse the same whole-sign chart and traditional rulers.
-        # Keep the integer scores, contribution rows and unscored response unchanged.
-        rising = sign(asc)
         rulers = {}
         for house in (2, 4, 6, 7, 8, 10, 11):
-            planet = RULERS[(rising + house - 2) % 12]
+            planet = wheel.ruler(house)
             zodiac = signs[planet]
             rulers[str(house)] = dict(planet=PLANETS[planet], sign=SIGNS[zodiac - 1],
-                                      house=(zodiac - rising) % 12 + 1)
+                                      house=placements[planet])
         result["reading"] = dict(rulers=rulers)
     return result

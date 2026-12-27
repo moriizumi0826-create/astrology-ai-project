@@ -96,16 +96,27 @@ def get_house(ecliptic_longitude: float, house_cusps) -> int:
     return 12
 
 
-def build_chart_rows(payload: BirthInput) -> dict[str, list[list]]:
-    planets = require_swisseph()
+def _birth_jd(payload: BirthInput) -> float:
     # When the birth time is unknown, use local noon as a stable fallback so
     # Swiss Ephemeris can still calculate approximate chart positions.
     effective_birth_time = payload.birth_time or "12:00"
     local_dt = datetime.fromisoformat(f"{payload.birth_date}T{effective_birth_time}")
     utc_dt = local_dt - timedelta(hours=payload.timezone_offset)
     utc_hour_decimal = utc_dt.hour + (utc_dt.minute / 60) + (utc_dt.second / 3600)
-    jd = swe.julday(utc_dt.year, utc_dt.month, utc_dt.day, utc_hour_decimal)
+    return swe.julday(utc_dt.year, utc_dt.month, utc_dt.day, utc_hour_decimal)
 
+
+def natal_cusps(payload: BirthInput) -> list[float]:
+    """Map geometry only. Do not feed chart CSV display rounding back into forecasts."""
+    if payload.birth_time_unknown:
+        return []
+    require_swisseph()
+    return list(swe.houses(_birth_jd(payload), payload.latitude, payload.longitude, b"P")[0])
+
+
+def build_chart_rows(payload: BirthInput, *, precise_cusps: bool = False) -> dict[str, list[list]]:
+    planets = require_swisseph()
+    jd = _birth_jd(payload)
     houses, ascmc = swe.houses(jd, payload.latitude, payload.longitude, b"P")
 
     planet_rows = []
@@ -165,7 +176,7 @@ def build_chart_rows(payload: BirthInput) -> dict[str, list[list]]:
         house_rows = []
         for i, cusp in enumerate(houses, start=1):
             sign_name, degree_in_sign = get_sign_info(cusp)
-            house_rows.append([i, round(cusp, 2), sign_name, round(degree_in_sign, 2)])
+            house_rows.append([i, cusp if precise_cusps else round(cusp, 2), sign_name, round(degree_in_sign, 2)])
 
     aspect_rows = []
     for planet1, planet2 in combinations(planet_positions.keys(), 2):

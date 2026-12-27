@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.app.services.birth_timezone import resolve_birth_timezone
 from .location_search import search_locations
 from . import money_forecast as outlook
+from .money_houses import natal_geometry
 from .money_rules import PLANETS, RULERS, SIGNS
 from .money_score import evaluate, sign
 from .rate_limit import check_request_limit
@@ -61,14 +62,13 @@ def score(birth: Birth):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     utc = local.astimezone(timezone.utc)
-    jd = swe.julday(utc.year, utc.month, utc.day, utc.hour + utc.minute / 60 + utc.second / 3600)
+    jd = outlook.jd_utc(utc)
     try:
-        coordinates = [swe.calc_ut(jd, i, swe.FLG_MOSEPH)[0] for i in range(10)]
-        positions = [point[0] for point in coordinates]
-        _, angles = swe.houses_ex(jd, birth.latitude, birth.longitude, b"W")
-    except swe.Error:
+        coordinates, wheel, mc = natal_geometry(jd, birth.latitude, birth.longitude)
+    except (swe.Error, ValueError):
         return evaluate()
-    result = evaluate(positions, angles[0], angles[1])
+    positions = [point[0] for point in coordinates]
+    result = evaluate(positions, wheel, mc)
     # Article comparison metadata only; never feed provisional scores into evaluate().
     if not result["reason"]:
         if outlook.enabled():
@@ -76,7 +76,7 @@ def score(birth: Birth):
             end = outlook.end_exclusive(start)
             try:
                 tag, table = outlook.master()
-                chart = outlook.prepare_chart(positions, angles[0])
+                chart = outlook.prepare_chart(positions, wheel)
                 rows = outlook.days(chart, start, (end - start).days, table, reasons=False)
                 result["outlook"] = dict(version=outlook.VERSION, master=tag, start=start.isoformat(),
                                          endExclusive=end.isoformat(),
@@ -92,21 +92,20 @@ def score(birth: Birth):
         except swe.Error:
             return result
         if isfinite(altitude) and -90 <= altitude <= 90:
-            result["reading"]["pof"] = fortune_reading(positions, angles[0], altitude)
+            result["reading"]["pof"] = fortune_reading(positions, wheel, altitude)
     return result
 
 
-def fortune_reading(positions, asc, altitude):
+def fortune_reading(positions, wheel, altitude):
     """Supplement only. Use the natal chart's unrounded longitudes and traditional rulers."""
     daytime = altitude >= 0
     arc = positions[swe.MOON] - positions[swe.SUN]
-    longitude = (asc + (arc if daytime else -arc)) % 360
+    longitude = (wheel.cusps[0] + (arc if daytime else -arc)) % 360
     # A tiny negative remainder can round to 360.0 in floating point.
     zodiac = sign(0 if longitude == 360 else longitude)
-    rising = sign(asc)
     ruler = RULERS[zodiac - 1]
-    return dict(daytime=daytime, sign=SIGNS[zodiac - 1], house=(zodiac - rising) % 12 + 1,
-                ruler=PLANETS[ruler], ruler_house=(sign(positions[ruler]) - rising) % 12 + 1)
+    return dict(daytime=daytime, sign=SIGNS[zodiac - 1], house=wheel.locate(longitude),
+                ruler=PLANETS[ruler], ruler_house=wheel.locate(positions[ruler]))
 
 
 def comparison_sign(longitude):

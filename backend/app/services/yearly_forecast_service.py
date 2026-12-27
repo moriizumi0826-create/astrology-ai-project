@@ -506,9 +506,17 @@ def _sign_id_from_longitude(longitude: float) -> str:
 
 
 def _build_natal_points(birth_input: BirthInput) -> tuple[list[dict[str, Any]], list[float], str]:
-    chart_rows = reading_service.build_chart_rows(birth_input)
+    chart_rows = reading_service.build_chart_rows(birth_input, precise_cusps=True)
     points: list[dict[str, Any]] = []
-    natal_sun_sign = "ARIES"
+    natal_sun_sign = ""
+    if birth_input.birth_time_unknown:
+        # Only the solar reference can survive, and only for a stable local day.
+        start = datetime.fromisoformat(birth_input.birth_date) - timedelta(hours=birth_input.timezone_offset)
+        jd = swe.julday(start.year, start.month, start.day, start.hour + start.minute / 60)
+        signs = {_sign_id_from_longitude(swe.calc_ut(jd + offset, swe.SUN, swe.FLG_SPEED)[0][0])
+                 for offset in (0, 1)}
+        if len(signs) == 1:
+            natal_sun_sign = signs.pop()
     for row in chart_rows["planets"]:
         if len(row) < 6:
             continue
@@ -516,12 +524,12 @@ def _build_natal_points(birth_input: BirthInput) -> tuple[list[dict[str, Any]], 
         if longitude is None:
             continue
         planet = reading_service._normalize_planet(row[0])
-        if planet == "SUN":
-            natal_sun_sign = _sign_id_from_longitude(longitude)
+        if planet == "SUN" and not birth_input.birth_time_unknown:
+            natal_sun_sign = reading_service._normalize_sign(row[2])
         points.append({
             "planet": planet,
             "longitude": longitude,
-            "house": reading_service._normalize_int(row[5]) or 1,
+            "house": reading_service._normalize_int(row[5]),
         })
 
     if not birth_input.birth_time_unknown:
@@ -859,7 +867,7 @@ def _build_day_forecast(
 
     for transit_planet in FORECAST_PLANETS:
         transit_longitude, is_retrograde, calendar_row = scratch.calendar_state(day, transit_planet)
-        solar_house = _solar_house(calendar_row["Sign_ID"], natal_sun_sign)
+        solar_house = _solar_house(calendar_row["Sign_ID"], natal_sun_sign) if natal_sun_sign else None
         natal_house = get_house(transit_longitude, house_cusps) if len(house_cusps) == 12 else "ANY"
         transit_states[transit_planet] = (transit_longitude, is_retrograde)
 
@@ -868,7 +876,7 @@ def _build_day_forecast(
                 day - timedelta(days=1),
                 transit_planet,
             )
-            previous_solar_house = _solar_house(previous_calendar_row["Sign_ID"], natal_sun_sign)
+            previous_solar_house = _solar_house(previous_calendar_row["Sign_ID"], natal_sun_sign) if natal_sun_sign else None
             previous_natal_house = (
                 get_house(previous_longitude, house_cusps)
                 if len(house_cusps) == 12
@@ -887,13 +895,14 @@ def _build_day_forecast(
                 target_house=natal_house,
                 previous_house=previous_natal_house,
             ))
-        peak_events.append(_house_peak_event(
-            day,
-            transit_planet,
-            house_system="solar",
-            target_house=solar_house,
-            previous_house=previous_solar_house,
-        ))
+        if solar_house is not None:
+            peak_events.append(_house_peak_event(
+                day,
+                transit_planet,
+                house_system="solar",
+                target_house=solar_house,
+                previous_house=previous_solar_house,
+            ))
         if is_retrograde:
             peak_events.append(_peak_event(
                 f"PEAK_RETROGRADE_{transit_planet}_{day.isoformat()}",
@@ -922,6 +931,9 @@ def _build_day_forecast(
                 transit_state="direct",
             ))
         for natal_point in natal_points:
+            # The aspect master requires N_House. Never select an arbitrary row.
+            if natal_point["house"] is None:
+                continue
             angle_diff = get_angle_diff(transit_longitude, natal_point["longitude"])
             _, exact_angle, orb = get_aspect(angle_diff)
             if exact_angle is None:
@@ -1587,12 +1599,12 @@ def build_monthly_themes(
     return themes
 
 
-def _natal_house_for_planet(natal_points: list[dict[str, Any]], planet: str) -> int:
+def _natal_house_for_planet(natal_points: list[dict[str, Any]], planet: str) -> int | None:
     normalized = reading_service._normalize_planet(planet)
     for point in natal_points:
         if reading_service._normalize_planet(point.get("planet")) == normalized:
-            return reading_service._normalize_int(point.get("house")) or 1
-    return 1
+            return reading_service._normalize_int(point.get("house"))
+    return None
 
 
 def _summary_master_text(row: dict[str, Any], column: str) -> str:

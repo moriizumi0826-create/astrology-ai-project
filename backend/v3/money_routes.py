@@ -107,7 +107,7 @@ def outlook(payload: ForecastRequest, request: Request, access=Depends(authorize
         return dict(result, **calc.period(chart, payload.date, payload.view, table),
                     first_year=1900, last_year=last_year)
 
-    return reuse_forecast(request, access, payload, ("money", tag, tuple(map(str, chart.natal)), int(chart.rising), last_year), generate)
+    return reuse_forecast(request, access, payload, ("money", tag, tuple(map(str, chart.natal)), chart.wheel.cusps, last_year), generate)
 
 
 def _money_aspects(periods):
@@ -156,9 +156,9 @@ def annual_response(request, access, payload, year, scope=None, day_date=None, m
             return generate()
         tag, _ = calc.master()
         key = ("year", year, scope, day_date.isoformat() if day_date else None, month,
-               month_only, include_annual, day_only, tag)
+               month_only, include_annual, day_only, tag, chart.wheel.cusps)
         return reuse_forecast(request, access, payload, key, generate)
-    except (ValueError, FileNotFoundError):
+    except (ValueError, FileNotFoundError, calc.swe.Error):
         raise HTTPException(400, "出生情報と対象期間を確認してください。") from None
 
 

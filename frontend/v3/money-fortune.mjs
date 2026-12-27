@@ -1,4 +1,4 @@
-// Whole-sign houses in order. The first phrase describes the setting of the lot,
+// Placidus houses in order. The first phrase describes the setting of the lot,
 // the second the channel suggested by its ruler. Neither changes any score.
 const houses = [
   ["自分の持ち味が人に伝わる場面","自分の得意なことや希望を自分から伝える機会"],
