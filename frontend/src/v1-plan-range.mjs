@@ -89,7 +89,8 @@ export function featurePeriods(plan,rows,from,to){
     const a=traits[i-1],b=traits[i]
     if(!a||!b||a.axis!==b.axis||a.sign!==b.sign||rows[i-1].to!==rows[i].from)continue
     const first=a.sign*(rows[i-1].score-50),second=b.sign*(rows[i].score-50)
-    if(Math.min(first,second)>=8&&Math.max(first,second)>=10){
+    // Matching negative drivers already require both raw scores to be below 50.
+    if(a.sign<0 ? Math.max(first,second)>=1 : Math.min(first,second)>=8&&Math.max(first,second)>=10){
       marked.add(i-1)
       marked.add(i)
     }

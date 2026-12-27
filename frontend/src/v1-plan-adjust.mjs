@@ -34,14 +34,8 @@ export function pairValue(longitude,[center,width],soft,hard){
 
 const limit=(n,max)=>Math.max(-max,Math.min(max,n))
 const house=(sign,base)=>base==null?null:1+(sign-base+12)%12
-export const singleHeadwind=r=>Number.isFinite(r?.score)&&r.score<50&&Number.isFinite(r.pair)&&r.pair<=-4
-
-// The examples are actual daily contributions before the daily limit.
-function example(best,value,info){
-  if(!value)return
-  const side=value>0?1:0
-  if(!best[side]||Math.abs(value)>Math.abs(best[side].value))best[side]={value,...info}
-}
+export const singleHeadwind=r=>Number.isFinite(r?.score)&&
+  (r.score<=48||(r.score<50&&Number.isFinite(r.pair)&&r.pair<=-3))
 
 export function chartAdjustments(db,natal,goals){
   const rules=goals.map((name,id)=>{
@@ -55,8 +49,8 @@ export function chartAdjustments(db,natal,goals){
       s+(p.v[a][0]-p.v[a][1])*db.wishes[id][b][0]/100,0))
     return {factors,houses,power}
   })
-  return function period(){
-    const sums=rules.map(()=>({pair:0,house:0,angles:[],stays:[]}))
+  return function period(trace){
+    const sums=rules.map(()=>({pair:0,house:0}))
     let calendarDays=0
     function observe(pos){
       calendarDays++
@@ -66,14 +60,16 @@ export function chartAdjustments(db,natal,goals){
         return [house(sign,natal.asc),house(sign,natal.solar)]
       })
       rules.forEach(({factors,houses,power},id)=>{
+        if(trace&&trace.goal!==id)return
         const sum=sums[id]
+        const parts=trace?[]:null
         let pair=0,stay=0
         for(const {k,i,j,mult} of factors){
           const a=aspects[k]
           if(!a)continue
           const value=mult*a.value
           pair+=value
-          example(sum.angles,value,{i,j,angle:a.angle,mult})
+          parts?.push({i,j,angle:a.angle,value})
         }
         for(let k=0;k<5;k++){
           const [asc,solar]=places[k]
@@ -81,10 +77,17 @@ export function chartAdjustments(db,natal,goals){
           if(!hits||!power[k])continue
           const value=power[k]*hits/2
           stay+=value
-          example(sum.stays,value,{i:k+5,asc:houses.includes(asc)?asc:null,solar:houses.includes(solar)?solar:null})
+          if(parts){
+            if(houses.includes(asc))parts.push({i:k+5,house:asc,source:"ASC",value:power[k]/2})
+            if(houses.includes(solar))parts.push({i:k+5,house:solar,source:"太陽",value:power[k]/2})
+          }
         }
         sum.pair+=limit(pair,8)
         sum.house+=limit(stay,3)
+        if(parts)for(const part of parts){
+          const scale=part.house?3/Math.max(3,Math.abs(stay)):8/Math.max(8,Math.abs(pair))
+          trace.add(part,part.value*scale)
+        }
       })
     }
     function adjusted(row,id){
@@ -92,8 +95,7 @@ export function chartAdjustments(db,natal,goals){
       const sum=sums[id]
       const pair=sum.pair/row.days,house=sum.house/calendarDays*.5
       const score=Math.min(100,Math.max(0,row.score+pair+house))
-      return {...row,base:row.score,pair,house,score,
-        aspect:pair?sum.angles[Number(pair>0)]:null,stay:house?sum.stays[Number(house>0)]:null}
+      return {...row,base:row.score,pair,house,score}
     }
     return {observe,adjusted}
   }

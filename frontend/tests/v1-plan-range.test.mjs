@@ -6,6 +6,8 @@ import {calculator,ageAt,windowFor,iso,activeAt,day,driver,featurePeriods,bandAt
 import {meaning} from "../src/v1-plan-meaning.mjs"
 import {viewFor,selectionAt,readingAt,formatScore} from "../src/v1-plan-view.mjs"
 import {initialBirth} from "../src/v1-profile.mjs"
+import {rankFactors,scoreFactors} from "../src/v1-plan-factors.mjs"
+import {formatPair,signedPoints} from "../src/v1-plan-view.mjs"
 
 const raw=path=>readFile(new URL("../public/"+path,import.meta.url))
 const array=async path=>new Float32Array(Uint8Array.from(await raw("v1-plan/"+path)).buffer)
@@ -17,6 +19,61 @@ const age=(goal,n,mode="until")=>({unit:"age",age:n,goal,mode})
 const month=(goal,m,mode="until")=>({unit:"month",month:m,goal,mode})
 const compute=calculator({sky,extra,db},profile)
 const natal=birth(sky,profile.date,profile.time,profile.lat,profile.lon)
+
+test("境界の超・未満と微小値、同値の順・欠測・ゼロ",()=>{
+  for(const n of [48,49]){
+    assert.equal(formatScore(n),n+".0")
+    assert.equal(formatScore(n+.001,"点"),n+"点超")
+    assert.equal(formatScore(n-.1),String(n-.1))
+  }
+  assert.equal(formatPair(-2.9999),"-3超")
+  assert.equal(formatPair(-3),"-3.00")
+  assert.equal(formatPair(-3.001),"-3.00")
+  assert.equal(signedPoints(.00041),"+0.0004")
+  assert.equal(signedPoints(-.00041),"-0.0004")
+  const list=[2,-2,0,NaN,-4].map((value,i)=>({key:"edcba"[i],value}))
+  assert.deepEqual(rankFactors(list).map(f=>f.key),["a","d","e"])
+  assert.deepEqual(scoreFactors({},{},{score:null}),[])
+})
+
+test("選択期の配置を配分・角度別に統合、同じ帯の別期・表示端・時刻不明でも総和が一致",()=>{
+  const data={sky,extra,db}
+  for(const unknown of [true,false]){
+    const run=calculator(data,{...profile,unknown})
+    const {plans}=viewFor(run(goals.map((_,i)=>age(i,40,"from"))))
+    for(const p of plans){
+      for(const sample of [p.samples[0],p.samples.at(-1),...p.samples.filter(s=>bandAt(p,s.from))]){
+        const r=sample.r
+        const entries=scoreFactors(data,p,r)
+        assert.equal(new Set(entries.map(x=>x.label)).size,entries.length)
+        assert.ok(Math.abs(entries.reduce((s,f)=>s+f.value,50)-r.score)<1e-10)
+        if(unknown)assert.ok(entries.every(f=>!f.label.includes("ASC")))
+        assert.ok(entries.every(f=>f.label.includes("出生時")||f.label.includes("ハウス")))
+      }
+    }
+    if(!unknown){
+      const p=plans[0],r=readingAt(p,Date.parse("2026-07-01")).sample.r
+      const [first]=scoreFactors(data,p,r)
+      assert.equal(first.key,"A:8:5:90")
+      assert.ok(first.basic!==0&&first.pair!==0)
+      assert.equal(first.value.toFixed(2),"-5.34")
+      const late=readingAt(p,p.to-day).sample
+      assert.ok(late.partial)
+      assert.equal(iso(late.r.to),"2029-10-01")
+    }
+  }
+})
+
+test("持続型のみの逆風は帯・主因・本文を選択期でそろえ、予定期と分ける",()=>{
+  const [p]=viewFor(compute([age(4,30)])).plans
+  const {sample:{r},band,peak}=readingAt(p,Date.parse("2010-07-01"))
+  assert.equal(band.sign,-1)
+  assert.equal(r.score.toFixed(2),"49.43")
+  assert.equal(r.pair,0)
+  assert.equal(iso(peak.from),"2010-04-01")
+  assert.match(meaning(p,r,band),/勤務と生活の両立/)
+  assert.equal(bandAt(p,p.mark),undefined)
+})
 
 test("最終点が50・65未満から境界に丸まる時だけ目安と一覧に未満を付ける",()=>{
   for(const limit of [50,65]){
@@ -50,8 +107,8 @@ test("学業の逆風と共同事業の持続型は未丸め点のまま帯を�
 test("描画と読みは入力行の半開区間のみ。期限・開始の前後と空白に値を出さない",()=>{
   const source=compute([age(3,30),age(4,35,"from")])
   const {plans}=viewFor(source)
-  assert.deepEqual(plans.map(p=>p.bands.length),[2,1])
-  assert.deepEqual(source.plans.map(p=>p.bands.length),[4,3])
+  assert.deepEqual(plans.map(p=>p.bands.length),[3,2])
+  assert.deepEqual(source.plans.map(p=>p.bands.length),[5,6])
   for(const p of plans){
     assert.equal(p.samples[0].from,p.from)
     assert.equal(p.samples.at(-1).to,p.to)
@@ -108,10 +165,11 @@ test("持続型は同方向・同主因の連続期に限定。両側の境界�
   assert.equal(driver(plan,row(1,20,20)).axis,"関係の進展")
   assert.deepEqual(bands(row(0,0,-40),row(1,0,-32)),[{from:at(0),to:at(2),axis:"絆の深まり",sign:-1}])
   for(const input of [[a],[a,c],[a,null,c],[a,{...b,score:null},c],[a,{...b,hit:null}],
-    [a,row(1,31.99)],[row(0,39.99),b],[a,row(1,-45)],[a,row(1,0,48)],[{...a,from:a.from+day},b]]){
+    [a,row(1,31.99)],[row(0,39.99),b],[a,row(1,-5)],[a,row(1,0,48)],[{...a,from:a.from+day},b]]){
     assert.deepEqual(bands(...input),[])
   }
   assert.equal(featurePeriods(plan,[a,b],at(1),at(2))[0].from,at(1))
+  assert.deepEqual(bands(a,row(1,-45)),[{from:at(1),to:at(2),axis:"関係の進展",sign:-1}])
   assert.match(meaning(plan,row(0,-40)),/ペースに差/)
 })
 
@@ -133,7 +191,8 @@ test("全11種で未丸め65以上の追い風だけを単発採用。平坦・�
     for(const r of [exact,row(30.02)]){
       assert.deepEqual(single(r),[{from,to,axis:driver(plan,r).axis,sign:1}])
     }
-    for(const r of [row(29.98),row(-40),row(0),{...exact,days:0},{...exact,hit:null},
+    assert.equal(single(row(-40))[0].sign,-1)
+    for(const r of [row(29.98),row(-3.99),row(0),{...exact,days:0},{...exact,hit:null},
       {...exact,score:null},{...exact,v:null},{...exact,from:from+day},{...exact,to:to-day}]){
       assert.deepEqual(single(r),[])
     }
@@ -179,6 +238,7 @@ test("目標の移動・重複で特徴期と同日の点を変えない。節�
   const map=compute([age(3,30),age(4,35,"from")])
   const [p,q]=map.plans
   assert.deepEqual(p.bands.map(b=>[iso(b.from),iso(b.to-day),b.axis]),[
+    ["2009-10-01","2009-12-31","天体ペア"],
     ["2011-04-01","2012-03-31","絆の深まり"],["2012-07-01","2012-12-31","絆の深まり"],
     ["2017-10-01","2018-03-31","絆の深まり"],["2019-10-01","2020-03-31","関係の進展"]])
   assert.equal(bandAt(q,Date.parse("2019-10-01")).axis,"挑戦")
@@ -254,7 +314,15 @@ test("出生条件・時刻不明を含め11種の帯と説明が既存の純寄
         if((r.base-50)*b.sign>0)assert.equal(b.axis,p.labels[net.indexOf(Math.max(...net))])
         else assert.equal(b.axis,b.sign*r.pair>=b.sign*r.house?"天体ペア":"ハウス滞在")
         assert.equal(b.sign,Math.sign(r.score-50))
-        assert.ok((r.score-50)*b.sign>=8||(b.sign<0&&r.pair<=-4))
+        if(b.sign>0)assert.ok(r.score>=58)
+        else{
+          assert.ok(r.score<50)
+          assert.ok(r.score<=48||r.pair<=-3||series.some(group=>{
+            const other=group[goal]
+            return (other.from===r.to||other.to===r.from)&&other.score<50&&
+              Math.min(r.score,other.score)<=49&&driver(p,other)?.axis===b.axis
+          }))
+        }
         assert.ok(r.hit.date>=r.from&&r.hit.date<r.to)
       }
     }

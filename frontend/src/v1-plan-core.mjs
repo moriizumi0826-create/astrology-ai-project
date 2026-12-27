@@ -149,7 +149,7 @@ export const extraSize = (lastDay-extraStart)/day*10
 
 // Half-open JST calendar dates, represented as UTC day numbers. Share each
 // transit scan across wishes, keeping independent leading events and weights.
-export function interval(sky,db,natal,from,to,ids,extra,observe){
+export function interval(sky,db,natal,from,to,ids,extra,observe,onAspect){
   check(from>=start && from<to && to<=lastDay)
   const P=db.planets
   const totals=fields.map(()=>[0,0])
@@ -182,6 +182,7 @@ export function interval(sky,db,natal,from,to,ids,extra,observe){
           totals[a][s]+=val
           values[a*2+s]=val
         }
+        onAspect?.(i,j,angle.a,values)
         for(const track of tracks){
           const {group,w,hit,ret}=track
           let power=0

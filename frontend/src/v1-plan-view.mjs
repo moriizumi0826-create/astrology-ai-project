@@ -5,10 +5,24 @@ export const contains=(span,t)=>span.from<=t&&t<span.to
 // Keep the unrounded side of a band threshold visible in both score labels.
 export function formatScore(score,unit=""){
   const rounded=score.toFixed(1)
+  for(const limit of [48,49]){
+    if(score>limit&&Number(rounded)===limit)return limit+unit+"超"
+  }
   for(const limit of [50,65]){
     if(score<limit&&Number(rounded)===limit)return limit+unit+"未満"
   }
   return rounded+unit
+}
+
+export function signedPoints(n){
+  if(!n)return "0.00"
+  const value=Math.abs(n).toFixed(2)
+  return (n>0?"+":"-")+(value==="0.00"?Math.abs(n).toPrecision(1):value)
+}
+
+export function formatPair(n){
+  if(n>-3&&n.toFixed(2)==="-3.00")return "-3超"
+  return signedPoints(n)
 }
 
 // Only the visible dates are trimmed. Keep the original calendar-quarter values.

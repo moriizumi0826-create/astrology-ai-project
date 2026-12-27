@@ -64,13 +64,13 @@ const themes={
   留学:"海外での学びに踏み出す",引っ越し:"住まいを移す",移住:"新しい土地で暮らし始める"
 }
 
-export function meaning(plan,r){
+export function meaning(plan,r,band){
   const d=driver(plan,r)
   if(!d)return r.score==null?"この期間は判定できません。":"追い風と逆風が釣り合う時期です。"
   if(d.adjusted){
     const theme=themes[goals[plan.goal]]
     return theme+(d.sign<0?"うえで、思うように進まない場面が出やすい時期です。":"流れに、追い風が感じられる時期です。")
   }
-  if(!singleHeadwind(r)&&Math.abs(r.score-50)<2)return goals[plan.goal]+"では、追い風と逆風の差が小さく、方向が定まりにくい時期です。"
+  if(band?.sign!==-1&&!singleHeadwind(r)&&Math.abs(r.score-50)<2)return goals[plan.goal]+"では、追い風と逆風の差が小さく、方向が定まりにくい時期です。"
   return meanings[goals[plan.goal]][d.axis][d.sign>0?0:1]+"時期です。"
 }
