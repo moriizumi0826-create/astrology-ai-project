@@ -2287,10 +2287,11 @@ function collectNatalHouseCusps(forecast) {
         : Array.isArray(forecast?.houseCusps)
           ? forecast.houseCusps
           : [];
-  const cusps = source
-    .map((item) => normalizeLongitude(typeof item === "object" ? item?.longitude ?? item?.cusp ?? item?.degree : item))
-    .filter((longitude) => longitude !== null);
-  return cusps.length >= 12 ? cusps.slice(0, 12) : Array.from({ length: 12 }, (_, index) => index * 30);
+  const cusps = source.map((item) => {
+    const value = typeof item === "object" ? item?.longitude ?? item?.cusp ?? item?.degree : item;
+    return value == null || value === "" ? null : normalizeLongitude(value);
+  });
+  return cusps.length === 12 && !cusps.includes(null) ? cusps : [];
 }
 
 function collectTransitHouseCusps(day, transits = []) {
@@ -2328,11 +2329,17 @@ function houseForLongitude(longitudeValue, houseCusps = []) {
   return null;
 }
 
+// Keep the house computed from the unrounded birth longitude at a cusp.
+function positionHouse(item, houseCusps) {
+  if (!item || item.estimated || houseCusps?.length !== 12) return null;
+  return item.natalHouse ?? houseForLongitude(item.longitude, houseCusps);
+}
+
 function transitPositionLabel(item, houseCusps) {
   const longitude = normalizeLongitude(item?.longitude) ?? 0;
   const signIndex = clamp(Math.floor(longitude / 30), 0, 11);
   const degreeInSign = Math.floor(longitude % 30);
-  const house = houseForLongitude(longitude, houseCusps);
+  const house = positionHouse(item, houseCusps);
   return `${ZODIAC_SIGN_NAMES[signIndex]} ${ZODIAC_SIGNS[signIndex]} / ${degreeInSign}° / ${house ? `${house}ハウス` : "-ハウス"}`;
 }
 
@@ -2340,7 +2347,7 @@ function chartPositionParts(item, houseCusps) {
   const longitude = normalizeLongitude(item?.longitude) ?? 0;
   const signIndex = clamp(Math.floor(longitude / 30), 0, 11);
   const degreeInSign = Math.floor(longitude % 30);
-  const house = houseForLongitude(longitude, houseCusps);
+  const house = positionHouse(item, houseCusps);
   return {
     signName: ZODIAC_SIGN_NAMES[signIndex],
     signSymbol: ZODIAC_SIGNS[signIndex],
@@ -2381,7 +2388,7 @@ function ChartPositionCompact({ item, houseCusps, className = "" }) {
 
 function collectNatalPoints(forecast) {
   const byPlanet = new Map();
-  const addPoint = (planetValue, longitudeValue, estimated = false) => {
+  const addPoint = (planetValue, longitudeValue, estimated = false, natalHouse = null) => {
     const planet = normalizedPlanet(planetValue);
     const longitude = normalizeLongitude(longitudeValue);
     if (!NATAL_POINT_ORDER.includes(planet) || longitude === null || byPlanet.has(planet)) return;
@@ -2390,6 +2397,7 @@ function collectNatalPoints(forecast) {
       label: planet === "SUN" ? "ネイタル太陽" : `ネイタル${planetLabel(planet)}`,
       longitude,
       color: PLANET_COLORS[planet] || "#e2e2e2",
+      natalHouse,
       estimated,
     });
   };
@@ -2399,9 +2407,10 @@ function collectNatalPoints(forecast) {
     : Array.isArray(forecast?.natalPoints)
       ? forecast.natalPoints
       : [];
-  directPoints.forEach((point) => addPoint(point?.planet || point?.name, point?.longitude));
+  directPoints.forEach((point) => addPoint(point?.planet || point?.name, point?.longitude, false, point?.house));
 
   NATAL_POINT_ORDER.forEach((planet) => {
+    if ((planet === "ASC" || planet === "MC") && !collectNatalHouseCusps(forecast).length) return;
     if (!byPlanet.has(planet)) {
       addPoint(planet, fallbackNatalLongitude(planet), true);
     }
@@ -2806,7 +2815,7 @@ function TransitNatalSunMap({ day, forecast, availableDays = [], selectedDayInde
     [tableDay]
   );
   const tableNatalNodeItems = useMemo(
-    () => nodeTableItems(forecast?.natal_points || forecast?.natalPoints),
+    () => nodeTableItems(forecast?.natal_points || forecast?.natalPoints).map(item => ({ ...item, natalHouse: item.house })),
     [forecast]
   );
   const aspectLineSky = playbackTransitChart ? tableSky : sky;
@@ -4358,7 +4367,7 @@ function TransitNatalSunMap({ day, forecast, availableDays = [], selectedDayInde
 
       state.natalHouseLines.forEach(({ line, index }) => {
         const longitude = sceneSky.natalHouseCusps[index];
-        if (longitude === undefined) return;
+        if (longitude === undefined) { line.visible = false; return; }
         updateLine(
           line,
           longitudePosition(longitude, radii.natalHouseInnerRadius, -0.03),
@@ -4369,7 +4378,7 @@ function TransitNatalSunMap({ day, forecast, availableDays = [], selectedDayInde
       state.natalHouseLabels.forEach(({ mesh, index }) => {
         const longitude = sceneSky.natalHouseCusps[index];
         const nextLongitude = sceneSky.natalHouseCusps[(index + 1) % sceneSky.natalHouseCusps.length];
-        if (longitude === undefined || nextLongitude === undefined) return;
+        if (longitude === undefined || nextLongitude === undefined) { mesh.visible = false; return; }
         setOrbitTextPlaneTransform(mesh, midpointLongitude(longitude, nextLongitude), radii.natalHouseLabelRadius, 0.07);
         mesh.visible = layoutShowNatal;
       });
