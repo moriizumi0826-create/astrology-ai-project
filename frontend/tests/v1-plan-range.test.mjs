@@ -47,7 +47,8 @@ test("選択期の配置を配分・角度別に統合、同じ帯の別期・�
         const entries=scoreFactors(data,p,r)
         assert.equal(new Set(entries.map(x=>x.label)).size,entries.length)
         assert.ok(Math.abs(entries.reduce((s,f)=>s+f.value,50)-r.score)<1e-10)
-        if(unknown)assert.ok(entries.every(f=>!f.label.includes("ASC")))
+        if(unknown)assert.ok(entries.every(f=>!f.label.includes("ネイタル")&&f.transit.length===0&&f.birthHouse===null))
+        else assert.ok(entries.every(f=>f.transit.length>0&&f.transit.every(h=>h>=1&&h<=12)))
         assert.ok(entries.every(f=>f.label.includes("出生時")||f.label.includes("ハウス")))
       }
     }
@@ -56,7 +57,12 @@ test("選択期の配置を配分・角度別に統合、同じ帯の別期・�
       const [first]=scoreFactors(data,p,r)
       assert.equal(first.key,"A:8:5:90")
       assert.ok(first.basic!==0&&first.pair!==0)
-      assert.equal(first.value.toFixed(2),"-5.34")
+      assert.equal(first.value.toFixed(2),"-5.56")
+      assert.deepEqual(first.transit,[1])
+      assert.equal(first.birthHouse,10)
+      const crossing=scoreFactors(data,p,p.samples[0].r).find(x=>x.key==="A:8:8:90")
+      assert.deepEqual(crossing.transit,[1,12])
+      assert.equal(crossing.birthHouse,9)
       const late=readingAt(p,p.to-day).sample
       assert.ok(late.partial)
       assert.equal(iso(late.r.to),"2029-10-01")
@@ -65,13 +71,13 @@ test("選択期の配置を配分・角度別に統合、同じ帯の別期・�
 })
 
 test("持続型のみの逆風は帯・主因・本文を選択期でそろえ、予定期と分ける",()=>{
-  const [p]=viewFor(compute([age(4,30)])).plans
+  const [p]=viewFor(compute([age(10,30)])).plans
   const {sample:{r},band,peak}=readingAt(p,Date.parse("2010-07-01"))
   assert.equal(band.sign,-1)
-  assert.equal(r.score.toFixed(2),"49.43")
+  assert.equal(r.score.toFixed(2),"49.60")
   assert.equal(r.pair,0)
   assert.equal(iso(peak.from),"2010-04-01")
-  assert.match(meaning(p,r,band),/勤務と生活の両立/)
+  assert.match(meaning(p,r,band),/以前の暮らしと地域/)
   assert.equal(bandAt(p,p.mark),undefined)
 })
 
@@ -88,27 +94,27 @@ test("最終点が50・65未満から境界に丸まる時だけ目安と一覧�
   }
 })
 
-test("学業の逆風と共同事業の持続型は未丸め点のまま帯を維持する",()=>{
-  const {plans}=viewFor(compute([age(1,30,"from"),age(2,30)]))
-  const study=readingAt(plans[0],Date.parse("2015-11-01"))
-  assert.equal(study.band.sign,-1)
-  assert.equal(study.sample.r.pair.toFixed(2),"-5.18")
-  assert.equal(study.sample.r.score.toFixed(6),"49.994228")
-  assert.equal(formatScore(study.sample.r.score),"50未満")
-  assert.equal(formatScore(study.rows[0].r.score,"点"),"50点未満")
-  const joint=readingAt(plans[1],Date.parse("2012-02-01"))
-  assert.equal(joint.band.sign,1)
-  assert.equal(joint.rows.length,4)
-  assert.equal(joint.sample.r.score.toFixed(6),"64.977475")
-  assert.equal(formatScore(joint.sample.r.score),"65未満")
-  assert.equal(formatScore(joint.rows.at(-1).r.score,"点"),"65点未満")
+test("共同事業の逆風と学業の持続型は未丸め点のまま帯を維持する",()=>{
+  const {plans}=viewFor(compute([age(2,30,"from"),age(1,30,"from")]))
+  const joint=readingAt(plans[0],Date.parse("2015-11-01"))
+  assert.equal(joint.band.sign,-1)
+  assert.equal(joint.sample.r.pair.toFixed(2),"-4.36")
+  assert.equal(joint.sample.r.score.toFixed(6),"49.991793")
+  assert.equal(formatScore(joint.sample.r.score),"50未満")
+  assert.equal(formatScore(joint.rows[0].r.score,"点"),"50点未満")
+  const learning=readingAt(plans[1],Date.parse("2017-11-01"))
+  assert.equal(learning.band.sign,1)
+  assert.equal(learning.rows.length,10)
+  assert.equal(learning.sample.r.score.toFixed(6),"64.999658")
+  assert.equal(formatScore(learning.sample.r.score),"65未満")
+  assert.equal(formatScore(learning.rows[3].r.score,"点"),"65点未満")
 })
 
 test("描画と読みは入力行の半開区間のみ。期限・開始の前後と空白に値を出さない",()=>{
   const source=compute([age(3,30),age(4,35,"from")])
   const {plans}=viewFor(source)
-  assert.deepEqual(plans.map(p=>p.bands.length),[3,2])
-  assert.deepEqual(source.plans.map(p=>p.bands.length),[5,6])
+  assert.deepEqual(plans.map(p=>p.bands.length),[4,2])
+  assert.deepEqual(source.plans.map(p=>p.bands.length),[8,7])
   for(const p of plans){
     assert.equal(p.samples[0].from,p.from)
     assert.equal(p.samples.at(-1).to,p.to)
@@ -229,8 +235,8 @@ test("独立40歳以降の単発と持続の切り取り。重複行でも点と
     const {peak,sample,rows}=readingAt(item,t)
     assert.equal(rows.length,1)
     assert.equal(peak,sample)
-    assert.equal(sample.r.base,65.67497753254784)
-    assert.equal(sample.r.score,66.01628188037392)
+    assert.equal(sample.r.base,65.72928777307204)
+    assert.equal(sample.r.score,66.07059212089813)
   }
 })
 
@@ -240,7 +246,9 @@ test("目標の移動・重複で特徴期と同日の点を変えない。節�
   assert.deepEqual(p.bands.map(b=>[iso(b.from),iso(b.to-day),b.axis]),[
     ["2009-10-01","2009-12-31","天体ペア"],
     ["2011-04-01","2012-03-31","絆の深まり"],["2012-07-01","2012-12-31","絆の深まり"],
-    ["2017-10-01","2018-03-31","絆の深まり"],["2019-10-01","2020-03-31","関係の進展"]])
+    ["2014-01-01","2014-06-30","絆の深まり"],["2017-01-01","2017-06-30","絆の深まり"],
+    ["2017-10-01","2018-03-31","絆の深まり"],["2019-10-01","2020-03-31","関係の進展"],
+    ["2020-10-01","2021-03-31","絆の深まり"]])
   assert.equal(bandAt(q,Date.parse("2019-10-01")).axis,"挑戦")
   assert.equal(bandAt(p,p.mark),undefined)
   assert.ok(p.bands.at(-1).from>p.to)
@@ -296,8 +304,8 @@ test("等分時の構成を復元して他9種の節目と波を照合。留学�
   }
   const group=now.series.find(g=>iso(g[0].from)==="2014-07-01")
   assert.deepEqual([5,8,4,10].map(i=>[group[i].plus,group[i].minus,group[i].base].map(n=>n.toFixed(3))),[
-    ["41.415","25.811","57.802"],["40.926","24.791","58.068"],
-    ["37.484","29.841","53.822"],["36.209","29.626","53.292"]
+    ["41.524","25.331","58.096"],["41.124","24.559","58.282"],
+    ["37.847","29.335","54.256"],["36.711","29.364","53.674"]
   ])
 })
 
@@ -470,7 +478,7 @@ test("別の出生条件・時刻不明、最終年、複数の望みで根拠�
     const calc=calculator({sky,extra,db},{...profile,date,unknown})
     const map=calc([age(3,30),age(4,35,"from"),age(6,90,"from")])
     for(const p of map.plans){
-      if(unknown)assert.equal(p.natal.asc,null)
+      if(unknown)assert.equal(p.natal.cusps,null)
       assert.ok(p.rows.every(r=>r.score==null||(r.hit.date>=p.from&&r.hit.date<p.to&&r.score>=0&&r.score<=100)))
       assert.ok(p.base.every((s,i)=>!i||s.q>p.base[i-1].q))
     }

@@ -90,7 +90,7 @@ async function run(){
       for(const n of [1,2,3])await age(n,46)
       for(const i of [0,1,2]){
         await press(legend.nth(i))
-        await expectJob(names[i],/2030.08.26.*2032.08.25/,i===0?/追い風/:/穏やか/)
+        await expectJob(names[i],/2030.08.26.*2032.08.25/,[/追い風/,/穏やか/,/仕事のリズムを取り戻すまでに時間/][i])
       }
       for(const n of [1,2,3])await age(n,51)
       assert.equal(await plot.locator(".targetAge").count(),1)
@@ -131,9 +131,9 @@ async function run(){
         const meanings=[rises[k],/一緒に取り組める仕事の幅/,/次の展開につながり/]
         await press(legend.last())
         await plot.scrollIntoViewIfNeeded()
-        const box=await plot.locator('.era[data-slot="1"][data-start="2033-04-01"]').boundingBox()
+        const box=await plot.locator('.era[data-slot="2"][data-start="2033-04-01"]').boundingBox()
         const bounds=await plot.boundingBox()
-        const spot={x:box.x-bounds.x+box.width/6,y:box.y-bounds.y+box.height/2}
+        const spot={x:box.x-bounds.x+box.width/4,y:box.y-bounds.y+box.height/2}
         for(const i of [0,1,2]){
           if(width<600)await plot.tap({position:spot})
           else await plot.click({position:spot})

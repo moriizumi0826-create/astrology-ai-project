@@ -1,10 +1,10 @@
+import {placidus} from './v1-houses.mjs';
 import { normalizeBirthDate, normalizeBirthTime } from './birth-input.mjs';
 
 export const DAY = 86400000;
 export const start = Date.UTC(1951,11,20);
 export const wrap = x => ((x%360)+360)%360;
 export const sign = x => Math.floor(wrap(x)/30);
-const rad = Math.PI/180;
 
 // Twelve surrounding JST noons. Unwrap longitude before interpolation.
 // Column 10 is sidereal time: remove one complete turn per day first.
@@ -53,14 +53,8 @@ export function chart(sky,{date,time,latitude,longitude,unknown}) {
   });
   const [sun,width]=positions[0];
   const solar=sign(sun-width)===sign(sun+width) ? sign(sun) : null;
-  let asc=null;
-  if (!unknown) {
-    const theta=(trajectory(sky,index,10)(t)+longitude)*rad;
-    const eps=trajectory(sky,index,11)(t)*rad;
-    asc=sign(Math.atan2(Math.cos(theta),-Math.sin(theta)*Math.cos(eps)-Math.tan(latitude*rad)*Math.sin(eps))/rad);
-    if (!Number.isFinite(asc)) throw Error('出生地を確認してください。');
-  }
-  return {positions,solar,asc};
+  const cusps=unknown?null:placidus(trajectory(sky,index,10)(t)+longitude,trajectory(sky,index,11)(t),latitude);
+  return {positions,solar,cusps};
 }
 
 export function anniversary(birth,age) {

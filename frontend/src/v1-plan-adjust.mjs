@@ -1,3 +1,4 @@
+import {natalHouse,solarHouse} from "./v1-houses.mjs"
 // Transit, natal body (in CSV order), soft/hard coefficient. Only the plan uses these.
 const pairs=[
   [5,0,4,-2],[5,2,4,-3],[5,3,4,-2],[5,1,4,-2],
@@ -33,7 +34,6 @@ export function pairValue(longitude,[center,width],soft,hard){
 }
 
 const limit=(n,max)=>Math.max(-max,Math.min(max,n))
-const house=(sign,base)=>base==null?null:1+(sign-base+12)%12
 export const singleHeadwind=r=>Number.isFinite(r?.score)&&
   (r.score<=48||(r.score<50&&Number.isFinite(r.pair)&&r.pair<=-3))
 
@@ -55,10 +55,7 @@ export function chartAdjustments(db,natal,goals){
     function observe(pos){
       calendarDays++
       const aspects=pairs.map(([i,j,soft,hard])=>pairValue(pos[i],natal.ranges[j],soft,hard))
-      const places=pos.slice(5).map(x=>{
-        const sign=Math.floor(x%360/30)
-        return [house(sign,natal.asc),house(sign,natal.solar)]
-      })
+      const places=pos.slice(5).map(x=>[natalHouse(x,natal.cusps),solarHouse(x,natal.solar)])
       rules.forEach(({factors,houses,power},id)=>{
         if(trace&&trace.goal!==id)return
         const sum=sums[id]
@@ -72,21 +69,21 @@ export function chartAdjustments(db,natal,goals){
           parts?.push({i,j,angle:a.angle,value})
         }
         for(let k=0;k<5;k++){
-          const [asc,solar]=places[k]
-          const hits=Number(houses.includes(asc))+Number(houses.includes(solar))
+          const [native,solar]=places[k]
+          const hits=Number(houses.includes(native))+Number(houses.includes(solar))
           if(!hits||!power[k])continue
           const value=power[k]*hits/2
           stay+=value
           if(parts){
-            if(houses.includes(asc))parts.push({i:k+5,house:asc,source:"ASC",value:power[k]/2})
-            if(houses.includes(solar))parts.push({i:k+5,house:solar,source:"太陽",value:power[k]/2})
+            if(houses.includes(native))parts.push({i:k+5,house:native,source:"ネイタル",value:power[k]/2})
+            if(houses.includes(solar))parts.push({i:k+5,house:solar,source:"ソーラー",value:power[k]/2})
           }
         }
         sum.pair+=limit(pair,8)
         sum.house+=limit(stay,3)
         if(parts)for(const part of parts){
           const scale=part.house?3/Math.max(3,Math.abs(stay)):8/Math.max(8,Math.abs(pair))
-          trace.add(part,part.value*scale)
+          trace.add(part,part.value*scale,pos[part.i])
         }
       })
     }

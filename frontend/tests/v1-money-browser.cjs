@@ -261,6 +261,7 @@ async function run(){
       await click(p.locator('.peak'));
       await click(p.locator('.notes summary'));
       await p.locator('table').waitFor();
+      assert.match(await p.locator('.notes').innerText(),/ネイタルはプラシーダス、ソーラーは太陽星座基準/);
       await fit();
       await p.screenshot({path:'dist/v1-money-'+width+'.png',fullPage:true});
       await click(p.locator('.settings summary'));

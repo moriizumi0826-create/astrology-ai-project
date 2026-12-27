@@ -1,10 +1,9 @@
+import {natalHouse,solarHouse} from "./v1-houses.mjs"
 import {birth,lastDay} from "./v1-plan-core.mjs"
 import {day} from "./v1-plan-range.mjs"
 import {versions} from "./v1-plan-job-version.mjs"
 
 const start=Date.UTC(1952,0,1),cut=Date.UTC(2037,0,1)
-const mod=x=>(x%360+360)%360
-const rad=Math.PI/180
 
 // Match Python round (including exact midpoint ties to even).
 const even=x=>x-Math.floor(x)===.5?2*Math.round(x/2):Math.round(x)
@@ -34,43 +33,12 @@ export async function workSource({sky,extra},buffer){
   return {...rules,positions,sky}
 }
 
-// Placidus: trisect the semi-diurnal or semi-nocturnal arc, solving for
-// declination at each cusp. V1 accepts Japanese latitudes only.
-function cusps(sky,profile){
-  const [h,m]=profile.time.split(":").map(Number)
-  const j=(Date.parse(profile.date)-start)/day*44+(h>=12?22:0)
-  const f=(h%12+m/60)/12
-  const theta=(sky[j]+mod(sky[j+22]-sky[j])*f+Number(profile.lon))*rad
-  const eps=(sky[j+1]*(1-f)+sky[j+23]*f)*rad
-  const out=[]
-  for(let i=0;i<6;i++){
-    let ra=theta+i*30*rad,lon
-    for(let n=0;n<24;n++){
-      lon=Math.atan2(Math.sin(ra),Math.cos(ra)*Math.cos(eps))
-      const dec=Math.asin(Math.sin(eps)*Math.sin(lon))
-      const ad=Math.asin(Math.tan(profile.lat*rad)*Math.tan(dec))
-      ra=theta+i*30*rad+Math.min(i,6-i)*ad/3
-    }
-    out[(i+9)%12]=mod(lon/rad)
-    out[i+3]=mod(lon/rad+180)
-  }
-  if(!out.every(Number.isFinite))throw Error("出生図を計算できません。")
-  return out
-}
-function house(x,edges){
-  const index=edges.findIndex((a,i)=>{
-    const b=edges[(i+1)%12]
-    return a<=b?a<=x&&x<b:a<=x||x<b
-  })
-  return index<0?12:index+1
-}
 export function workChart(sky,profile){
   const {date,time,unknown,lat,lon}=profile
-  const positions=birth(sky,date,unknown?"12:00":time,unknown?35:+lat,unknown?139:+lon).ranges
-  const edges=unknown?null:cusps(sky,profile)
-  const points=positions.map(([x],j)=>({j,x:cents(x),h:edges?house(x,edges):1}))
-  if(edges)for(const h of [1,10])points.push({j:points.length,x:cents(edges[h-1]),h})
-  return {points,edges:edges?.map(cents),sun:Math.floor(points[0].x/30)%12}
+  const {ranges,cusps,solar}=birth(sky,date,unknown?"":time,+lat,+lon)
+  const points=ranges.map(([x],j)=>({j,x:cents(x),h:natalHouse(x,cusps)}))
+  if(cusps)for(const h of [1,10])points.push({j:points.length,x:cents(cusps[h-1]),h})
+  return {points,edges:cusps,sun:solar}
 }
 
 export function workDay(source,chart,t,current=source.positions(t),prev=t===start?current:source.positions(t-day)){
@@ -109,14 +77,14 @@ export function workDay(source,chart,t,current=source.positions(t),prev=t===star
   current.forEach((p,k)=>{
     const {i,x,retro}=p,old=prev[k]
     if(chart.edges){
-      const h=house(x,chart.edges)
-      count(`natal/${i}/${h}/${Number(h!==house(old.x,chart.edges))}`)
+      const h=natalHouse(x,chart.edges)
+      count(`natal/${i}/${h}/${Number(h!==natalHouse(old.x,chart.edges))}`)
     }
     const sign=Math.floor(x/30)
-    count(`solar/${i}/${(sign-chart.sun+12)%12+1}/${Number(sign!==Math.floor(old.x/30))}`)
+    if(chart.sun!=null)count(`solar/${i}/${solarHouse(x,chart.sun)}/${Number(sign!==Math.floor(old.x/30))}`)
     if(retro)count("retrograde/"+i)
     if(!jan1&&retro!==old.retro)count((retro?"station/":"direct/")+i)
-    for(const point of chart.points)aspect(p,point.x,point.j,point.h)
+    for(const point of chart.points)if(point.h!=null)aspect(p,point.x,point.j,point.h)
   })
   for(const p of current)for(const q of current)if(p!==q)aspect(p,q.x,q.i)
   activation=cents(activation)

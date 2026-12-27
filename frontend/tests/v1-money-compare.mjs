@@ -21,7 +21,7 @@ import swisseph as s,sys,json
 rows=[]
 for _,date,h,lat,lon,_ in json.load(sys.stdin):
     jd=s.julday(*map(int,date.split('-')),int(h)-9)
-    rows.append([s.houses_ex(jd,float(lat),float(lon),b'W')[1][0],
+    rows.append([s.houses_ex(jd,float(lat),float(lon),b'P')[0],
                  *[s.calc_ut(jd,i,s.FLG_MOSEPH)[0][0] for i in range(10)]])
 print(json.dumps(rows))
 `],{input:JSON.stringify(inputs),env:{...process.env,PYTHONUTF8:'1'}}));
@@ -49,11 +49,13 @@ let displayDiff=0;
 const begin=performance.now();
 for(const [n,[id,date,h,lat,lon]] of inputs.entries()){
   const birth={date,time:h.padStart(2,'0')+':00',latitude:+lat,longitude:+lon};
-  const [asc,...planets]=charts[n];
-  const exact={positions:planets.map(p=>[p,0]),solar:sign(planets[0]),asc:sign(asc)};
-  const {periods,solar,asc:rising}=timeline({sky,weights},birth,Date.UTC(2027,0),Date.UTC(2037,0));
-  assert.equal(rising,exact.asc);
+  const [cusps,...planets]=charts[n];
+  const exact={positions:planets.map(p=>[p,0]),solar:sign(planets[0]),cusps};
+  const {periods,solar,cusps:rising}=timeline({sky,weights},birth,Date.UTC(2027,0),Date.UTC(2037,0));
+  assert.ok(rising.every((x,i)=>Math.abs((x-cusps[i]+540)%360-180)<.0002));
   assert.equal(solar,exact.solar);
+  const legacy={...exact,cusps:cusps.map((_,i)=>(sign(cusps[0])+i)%12*30)};
+  const control=periods.map(p=>exactValues(legacy,p.first,p.end));
   const check=periods.map(p=>exactValues(exact,p.first,p.end));
   for(const row of expected.filter(r=>r[1]===id)){
     const [,year,month]=row[3].match(/(\d+)年(\d+)/);
@@ -63,15 +65,15 @@ for(const [n,[id,date,h,lat,lon]] of inputs.entries()){
     const vals=periods[quarter].values[f];
     ['before','score','addPlus','addMinus'].forEach((key,i)=>{
       const target=Number(row[[5,6,8,9][i]]);
-      direct[i]=Math.max(direct[i],Math.abs(check[quarter][f][key]-target));
-      interpolated[i]=Math.max(interpolated[i],Math.abs(vals[key]-target));
-      if(i===1 && vals.score.toFixed(1)!==target.toFixed(1)) displayDiff++;
+      direct[i]=Math.max(direct[i],Math.abs(control[quarter][f][key]-target));
+      interpolated[i]=Math.max(interpolated[i],Math.abs(vals[key]-check[quarter][f][key]));
+      if(i===1 && vals.score.toFixed(1)!==check[quarter][f][key].toFixed(1)) displayDiff++;
     });
   }
   if(n<3){
     const unknown={...birth,unknown:true};
     const other=timeline({sky,weights},unknown,Date.UTC(2027,0),Date.UTC(2037,0));
-    assert.equal(other.asc,null);
+    assert.equal(other.cusps,null);
     assert.equal(other.solar,solar);
     const summaries=list=>forces.map((_,k)=>{
       const series=list.map(p=>p.values[k].score);

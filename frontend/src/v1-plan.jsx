@@ -229,9 +229,12 @@ function Corrections({data,plan,r}){
     <p>基本点 {r.base.toFixed(2)}　天体ペア {formatPair(r.pair)}　ハウス滞在 {signedPoints(r.house)}</p>
     {factors.length>0&&<>
       <h3>{r.label}の主な寄与</h3>
+      <small>{plan.natal.cusps?"ネイタルはプラシーダス。":"時刻不明のためネイタル室は対象外。"}{plan.natal.solar==null?"ソーラーも対象外。":"ソーラーは太陽星座基準。"}</small>
       <ul className="factors">
         {factors.map(f=><li key={f.key}>
-          <span>{f.label}</span>
+          <span>{f.label}{f.transit.length>0&&<small className="rooms">
+            ネイタル　運行 第{f.transit.join("・")}室{f.birthHouse!=null&&" ／ 出生 第"+f.birthHouse+"室"}
+          </small>}</span>
           <strong className={f.value>0?"gain":"loss"}>{signedPoints(f.value)}点</strong>
         </li>)}
       </ul>

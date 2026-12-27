@@ -22,9 +22,9 @@ test("逆行境界の日別点と内訳は年次エンジンの基準値に一�
   const leap=workChart(data.sky,{date:"1992-02-29",time:"04:21",lat:34.69,lon:135.5})
   const unknown=workChart(data.sky,{date:"1971-06-02",unknown:true})
   assert.equal(unknown.points.length,10)
-  assert.equal(unknown.edges,undefined)
+  assert.equal(unknown.edges,null)
   assert.deepEqual(workDay(source,leap,Date.parse("2034-10-29")),{score:7,activation:4.44,caution:3.64})
-  assert.deepEqual(workDay(source,unknown,Date.parse("2039-01-08")),{score:-13,activation:5.97,caution:7.5})
+  assert.deepEqual(workDay(source,unknown,Date.parse("2039-01-08")),{score:-10,activation:5.92,caution:7.14})
 })
 
 test("起点の月末から8期、うるう日、年齢、2037年の切替と収録末",()=>{
@@ -34,7 +34,7 @@ test("起点の月末から8期、うるう日、年齢、2037年の切替と収
   assert.equal(iso(workBoundary(Date.parse("2036-11-30"),2)),"2037-05-30")
   assert.equal(windowFor(Date.parse("1992-02-29"),{unit:"age",age:36,mode:"from",goal:5}).mark,mark)
   assert.equal(windowFor(Date.parse(profile.date),{unit:"month",month:"2028-02",mode:"until",goal:5}).mark,mark)
-  assert.deepEqual(workOutlook(source,profile,mark).quarters,[19,7.5,2,1,2,14,18.5,3])
+  assert.deepEqual(workOutlook(source,profile,mark).quarters,[19,7.5,2,1,2,14,18,3])
   assert.equal(workOutlook(source,profile,Date.parse("2036-12-31")).quarters.length,8)
   assert.equal(workOutlook(source,profile,Date.parse("2120-01-01")).quarters.length,8)
   assert.equal(workOutlook(source,profile,Date.parse("2120-01-02")),null)
@@ -105,7 +105,7 @@ test("仕事3種・事業2種だけを対象に、風向き3通りと2年の推�
 test("事業2種は目標を含む同じ四半期でも固有点を使い、予定日の仕事運だけを共有",async()=>{
   const db=await weights(readFileSync(new URL("../public/v1-shared/weights.csv",import.meta.url)))
   const calc=calculator({...data,db},profile)
-  for(const [age,base,expected] of [[46,[52.04,50.45],[52.30,50.13]],[70,[51.77,52.30],[46.92,52.39]]]){
+  for(const [age,base,expected] of [[46,[51.41,49.61],[52.26,49.98]],[70,[51.85,52.36],[47.62,52.95]]]){
     for(const mode of ["until","around","from"]){
       const {plans}=viewFor(calc(["共同事業","事業拡大"].map((name,i)=>({
         id:i+1,goal:goals.indexOf(name),age,mode,unit:"age"
@@ -131,8 +131,8 @@ test("同日の3行は暦四半期ごとの望みの点数を使い、2年の向
     const map=viewFor(calc(wishes.map(w=>({...w,mode}))))
     assert.equal(new Set(map.plans.map(p=>p.mark)).size,1)
     const scores=map.plans.map(p=>p.samples.find(s=>contains(s,p.mark)).r.score)
-    assert.deepEqual(map.plans.map(p=>p.samples.find(s=>contains(s,p.mark)).r.base.toFixed(1)),["52.6","51.4","49.5"])
-    assert.deepEqual(scores.map(x=>x.toFixed(1)),["52.4","50.8","49.1"])
+    assert.deepEqual(map.plans.map(p=>p.samples.find(s=>contains(s,p.mark)).r.base.toFixed(1)),["52.6","51.2","49.8"])
+    assert.deepEqual(scores.map(x=>x.toFixed(1)),["52.3","50.6","49.4"])
     const {trend}=workOutlook(source,profile,map.plans[0].mark)
     assert.equal(trend,"mixed")
     const texts=map.plans.map((p,i)=>jobText(scores[i],trend,goals[p.goal]))

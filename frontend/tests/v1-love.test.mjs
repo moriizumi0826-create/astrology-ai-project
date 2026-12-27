@@ -22,7 +22,7 @@ test('短弧、合の境界、日内で許容角を外れる場合',()=>{
 })
 test('時刻不明と欠測・うるう年',()=>{
  const b=birth(data,'2000-03-20','')
- assert.equal(b.sun,null);assert.equal(b.asc,null)
+ assert.equal(b.sun,null);assert.equal(b.cusps,null)
  assert.ok(b.ranges[1][1]-b.ranges[1][0]>4)
  const year=forecast(data,w,b,2028)
  assert.equal(year[1][0].days+year[1][0].excluded,29)
@@ -33,11 +33,11 @@ test('架空3例の差と同時上昇、月別と四半期',()=>{
  const peaks=[]
  for(const [date,time,latitude,longitude] of [['1992-04-18','08:00',35.68,139.76],['1985-09-03','17:00',43.06,141.35],['1999-12-20','22:00',33.59,130.4]]){
  const b=birth(data,date,time,{latitude,longitude})
- if(date==='1992-04-18')assert.equal(b.asc,2) // Swiss Ephemeris ASC 79.76°
+ if(date==='1992-04-18')assert.ok(Math.abs(b.cusps[0]-79.76)<.02) // Swiss Ephemeris ASC 79.76°
  const t=performance.now(),y=forecast(data,w,b,2027),ms=performance.now()-t
  const q=forecast(data,w,b,2027,3)
  const top=y[0].map((_,i)=>1+y.findIndex(m=>m[i].score===Math.max(...y.map(z=>z[i].score))))
- console.log(date,b.asc,ms.toFixed(1),top,q[0].map(o=>o.score.toFixed(2)))
+ console.log(date,b.cusps,ms.toFixed(1),top,q[0].map(o=>o.score.toFixed(2)))
  peaks.push(top.join())
  assert.equal(y.length,12);assert.equal(q.length,4)
  assert.ok(y.flat().every(o=>o.score>=0&&o.score<=100&&o.plus>=0&&o.minus>=0))

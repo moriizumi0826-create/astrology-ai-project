@@ -109,7 +109,7 @@ async function run(){
       assert.equal(await plot.locator("line.target[stroke-dasharray]").count(),2)
       assert.deepEqual(await plot.locator(".targetAge").allTextContents(),["30歳","35歳"])
       const selected=reading.locator(".insight[data-selected=true]")
-      assert.equal(await plot.locator(".era").count(),5)
+      assert.equal(await plot.locator(".era").count(),6)
       assert.equal(await plot.locator('.era[data-wind="逆風"]').count(),2)
       const bandTap=async(slot,start,expected=slot,fraction=.5)=>{
         const band=plot.locator('.era[data-slot="'+slot+'"][data-start="'+start+'"]')
@@ -130,7 +130,7 @@ async function run(){
       }
       assert.match(await age(),/^30歳 .*結婚/)
       assert.match(await page.innerText(".nav"),/振り返り/)
-      assert.match(await selected.innerText(),/結婚[\s\S]*絆の深まり[\s\S]*2014\/07\/01〜2014\/08\/26/)
+      assert.match(await selected.innerText(),/結婚[\s\S]*関係の進展[\s\S]*2014\/07\/01〜2014\/08\/26/)
       assert.doesNotMatch(await page.locator("main").textContent(),/5年間を強調|太線|タップ|試してみ|しましょう|V1の仮設定|？/)
       assert.doesNotMatch(await selected.innerText(),/出会い/)
       assert.deepEqual(await plot.locator(".loveBands text").allTextContents(),["出会い","ときめき","関係の進展","絆の深まり"])
@@ -200,7 +200,7 @@ async function run(){
       assert.match(await selected.locator(".loveReading").innerText(),/新しく知り合った人/)
       await click(selected.locator("summary"))
       assert.match(await selected.innerText(),/安心感.*2012年1〜3月/)
-      assert.match(await selected.innerText(),/61\.3点.*58\.4点.*61\.2点.*66\.2点/)
+      assert.match(await selected.innerText(),/62\.0点.*58\.3点.*61\.9点.*66\.4点/)
       assert.match(await selected.innerText(),/出生時の/)
       await click(selected.locator("summary"))
       assert.equal(await plot.locator('.era[data-slot="0"][data-start="2019-10-01"]').count(),0)
@@ -244,8 +244,8 @@ async function run(){
       await select("望み",2,0)
       await select("目標時期の指定",2,"until")
       await select("年齢または年月",2,30)
-      assert.equal(await plot.locator(".era").count(),5)
-      assert.equal(await plot.locator('.era[data-wind="追い風"]').count(),4)
+      assert.equal(await plot.locator(".era").count(),6)
+      assert.equal(await plot.locator('.era[data-wind="追い風"]').count(),5)
       const dateText=()=>page.innerText(".nav strong")
       await bandTap(0,"2011-04-01",0)
       const sameTime=await dateText()
@@ -351,13 +351,13 @@ async function run(){
       assert.equal(await legend.count(),1)
       // Both labels must preserve the below-threshold side, including a sustained band.
       for(const [goal,mode,start,limit,period,wind] of [
-        [1,"from","2015-10-01",50,"2015年10〜12月","逆風"],
-        [2,"until","2011-04-01",65,"2012年1〜3月","追い風"]
+        [2,"from","2015-10-01",50,"2015年10〜12月","逆風"],
+        [1,"from","2017-01-01",65,"2017年10〜12月","追い風"]
       ]){
         await action(goal)
         await select("年齢または年月",1,30)
         await select("目標時期の指定",1,mode)
-        await bandTap(0,start,0,goal===2 ? .875 : .5)
+        await bandTap(0,start,0,goal===1 ? .35 : .5)
         assert.equal(await plot.locator('.era[data-active="true"]').getAttribute("data-wind"),wind)
         if(!await selected.locator(".numbers").isVisible())await click(selected.locator("summary"))
         assert.ok((await selected.locator(".numbers").innerText()).startsWith("目安 "+limit+"未満 / 100"))
@@ -366,17 +366,18 @@ async function run(){
         await page.screenshot({path:"dist/rounding-"+width+"-"+limit+".png",fullPage:true,style:".editor small{visibility:hidden}"})
         await click(selected.locator("summary"))
       }
-      await action(4)
+      await action(10)
+      await select("目標時期の指定",1,"until")
       const entries=selected.locator(".factors li")
       await bandTap(0,"2010-04-01",0,.25)
       await click(selected.locator("summary"))
-      assert.match(await entries.first().innerText(),/土星.*海王星.*90°[\s\S]*-3\.24点/)
+      assert.match(await entries.first().innerText(),/海王星.*月.*180°[\s\S]*-3\.31点/)
       await bandTap(0,"2010-04-01",0,.75)
       assert.match(await selected.innerText(),/定着・逆風[\s\S]*2010年7〜9月の主な寄与/)
       assert.doesNotMatch(await selected.innerText(),/方向が定まりにくい|配置の一例|ペアの例|滞在の例/)
       assert.equal(await entries.count(),5)
-      assert.match(await entries.first().innerText(),/海王星.*月.*180°[\s\S]*-2\.71点/)
-      assert.match(await selected.locator(".job-outlook").innerText(),/2014\/08\/26/)
+      assert.match(await entries.first().innerText(),/海王星.*月.*180°[\s\S]*-2\.85点/)
+      assert.equal(await selected.locator(".job-outlook").count(),0)
       await fits()
       await page.screenshot({path:"dist/factors-"+width+".png",fullPage:true,style:".editor small{visibility:hidden}"})
       await click(selected.locator("summary"))
@@ -401,16 +402,17 @@ async function run(){
       assert.match(await selected.innerText(),/天体ペア・逆風[\s\S]*2026年07月〜2026年09月[\s\S]*思うように進まない/)
       if(!await selected.locator(".numbers").isVisible())await click(selected.locator("summary"))
       assert.match(await selected.locator(".numbers").innerText(),/目安 48\.2/)
-      assert.match(await selected.locator(".adjustments").innerText(),/基本点 54\.00.*天体ペア -5\.72.*ハウス滞在 -0\.13[\s\S]*海王星.*木星.*90°/)
-      assert.match(await entries.first().innerText(),/海王星.*木星.*90°[\s\S]*-5\.34点/)
+      assert.match(await selected.locator(".adjustments").innerText(),/基本点 54\.04.*天体ペア -5\.72.*ハウス滞在 -0\.10[\s\S]*海王星.*木星.*90°/)
+      assert.match(await entries.first().innerText(),/海王星.*木星.*90°[\s\S]*-5\.56点/)
+      assert.match(await entries.first().locator(".rooms").innerText(),/運行 第1室.*出生 第10室/)
       assert.equal(await entries.filter({hasText:/海王星.*木星.*90°/}).count(),1)
       await fits()
       await page.screenshot({path:"dist/headwind-"+width+".png",fullPage:true,style:".editor small{visibility:hidden}"})
       await click(selected.locator("summary"))
       for(const [start,period,points] of [
-        ["2027-07-01","2027年07月〜2027年09月","66.0"],
+        ["2027-07-01","2027年07月〜2027年09月","66.1"],
         ["2028-10-01","2028年10月〜2029年03月",null],
-        ["2029-07-01","2029/07/01〜2029/08/25","60.3"]
+        ["2029-07-01","2029/07/01〜2029/08/25","60.1"]
       ]){
         await bandTap(0,start)
         assert.ok((await selected.locator(":scope > .period").innerText()).includes(period))
@@ -418,7 +420,7 @@ async function run(){
         if(points)assert.ok((await selected.locator(".numbers").textContent()).includes("目安 "+points+" /"))
         else{
           await click(selected.locator("summary"))
-          assert.match(await selected.innerText(),/59\.2点.*60\.2点/)
+          assert.match(await selected.innerText(),/59\.1点.*60\.3点/)
           await click(selected.locator("summary"))
         }
         await selected.locator(".job-outlook").filter({hasText:/独立予定日からの2年間[\s\S]*2年目/}).waitFor()

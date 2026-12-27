@@ -71,7 +71,9 @@ def compare():
         natal = y._build_natal_points(birth)
         expected = [(p["longitude"], p["house"]) for p in natal[0] if p["planet"] not in ("NODE", "ドラゴンテール")]
         assert expected == [(p["x"], p["h"]) for p in case["chart"]["points"]], i
-        assert natal[1] == (case["chart"].get("edges") or []), i
+        edges = case["chart"]["edges"] or []
+        assert len(natal[1]) == len(edges)
+        assert all(abs((a-b+180)%360-180)<0.0002 for a,b in zip(natal[1],edges,strict=True)), i
         mismatches = [0, 0, 0]
         for d, value in zip(days, case["values"], strict=True):
             row = y._build_day_forecast(d, birth, *natal)

@@ -21,7 +21,7 @@ const meanings=['自分の力で収入につなげる','周囲からの支援や
   '持っている資源を生かして育てる','得たお金を管理して守る'];
 
 function Result({data,birth}) {
-  const {periods,solar,asc}=data;
+  const {periods,solar,cusps}=data;
   const [view,setView]=useState(()=>current(periods,Date.parse(today())));
   const [anchor,setAnchor]=useState(view);
   const {index,start}=view;
@@ -93,9 +93,9 @@ function Result({data,birth}) {
       {v && <table><thead><tr><th>配置</th><th>追い風</th><th>逆風</th></tr></thead>
         <tbody>{Object.entries({base:'出生天体との角度',stay:'同じハウスへの滞在',pairs:'長周期天体の角度',extra:'関連度の上乗せ'}).map(([key,label])=>
           <tr key={key}><th>{label}</th>{[0,1].map(side=><td key={side}>
-            {asc==null && solar==null && ['stay','extra'].includes(key)?'対象外':(selected.sums[key][focus*2+side]/selected.days).toFixed(2)}
+            {cusps==null && solar==null && ['stay','extra'].includes(key)?'対象外':(selected.sums[key][focus*2+side]/selected.days).toFixed(2)}
           </td>)}</tr>)}</tbody></table>}
-      <p>運行中の月を除く9天体を、日本時間の正午で計算。出生天体との角度は延べ{selected.contacts}件、うち出生時の月は{selected.moon}件。{birth.unknown && '時刻によって判定が変わり得る延べ'+selected.rejected+'件を除外。'}</p>
+      <p>{!birth.unknown && "ネイタルはプラシーダス、ソーラーは太陽星座基準。"}運行中の月を除く9天体を、日本時間の正午で計算。出生天体との角度は延べ{selected.contacts}件、うち出生時の月は{selected.moon}件。{birth.unknown && '時刻によって判定が変わり得る延べ'+selected.rejected+'件を除外。'}</p>
       <p>年4回、1・4・7・10月から3か月ごとに集計します。出生時と90歳の境界は対象日だけ。追い風と逆風を別々に平均し、差の半分を50に加えます。大きな力が拮抗しても50点になることがあります。</p>
       <p>幼少期は将来に生かせる経験や支援として読めます。年齢による一律の減点はありません。V1の仮配点で、将来の収入額や投資成果を予測するものではありません。</p>
     </details>
@@ -165,7 +165,7 @@ function App(){
       })}</div>
     </details>
     {error?<p role="alert">{error} <button onClick={()=>location.reload()}>再読み込み</button></p>:result?<>
-      {birth.unknown && <p className="notice">時刻不明のため、出生地の一日を通して確定した角度だけを採用。出生図のハウスは除外し、{result.solar==null?'太陽星座も変わるためハウス補正は使いません。':'太陽星座のハウスだけを使います。'}</p>}
+      {birth.unknown && <p className="notice">時刻不明のため、出生地の一日を通して確定した角度だけを採用。ネイタルハウスは除外し、{result.solar==null?'太陽星座も変わるためハウス補正は使いません。':'太陽星座のハウスだけを使います。'}</p>}
       <Result data={result} birth={birth}/>
     </>:<p role="status">天体暦と共通配点表を照合し、波を計算しています…</p>}
     <footer>V1の仮配点による試作です。将来の収入額を示すものではありません。</footer>

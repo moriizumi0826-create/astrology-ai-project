@@ -39,7 +39,7 @@ test("日界と時刻不明・うるう日・短い期間",async()=>{
   assert.throws(()=>birth(sky,"2026-02-29","",0,0))
   assert.throws(()=>birth(sky,"2000-01-01","24:00",35,139))
   const u=birth(sky,"2000-02-29","",0,0)
-  assert.equal(u.asc,null)
+  assert.equal(u.cusps,null)
   assert.ok(u.ranges[1][1]>2)
   assert.equal(birth(sky,"1992-03-20","",0,0).solar,null)
   const f=periods(sky,db,u,2,120)
@@ -65,12 +65,14 @@ test("許容角度の端と内部・重複倍率",async()=>{
   const offset=(Date.UTC(2027,0,1)-Date.UTC(1952,0,1))/86400000*44+24
   for(let d=0;d<31;d++) for(let i=0;i<10;i++) mock[offset+d*44+i*2]=0
   const at=x=>periods(mock,db,{
-    solar:null,asc:null,ranges:Array.from({length:10},()=>[x,0])
+    solar:null,cusps:null,ranges:Array.from({length:10},()=>[x,0])
   },0,1)[0]
   assert.equal(at(2).score,null)
   assert.ok(at(1.999).days===31)
 })
 
+// Reproduce only the historical control fixtures, never used by V1.
+function legacyControl(n){return {...n,cusps:n.cusps?.map((_,i)=>(i+Math.floor(n.cusps[0]/30))%12*30)??null}}
 test("初稿の試算内訳と両側およびスコアを360区間照合",async()=>{
   const {db,sky}=await fixture()
   // 比較専用。現行天体の追加倍率を適用する前の初稿を再現。
@@ -80,7 +82,7 @@ test("初稿の試算内訳と両側およびスコアを360区間照合",async(
   const ref=csv.trim().split(/\r?\n/).slice(1).map(line=>line.split(","))
   let count=0,max=0
   for(const [i,e] of samples.entries()){
-    const rows=periods(sky,old,birth(sky,...e),0,120)
+    const rows=periods(sky,old,legacyControl(birth(sky,...e)),0,120)
     for(const row of rows){
       const v=axes.map(a=>{
         const match=ref.filter(x=>x[0]==="ABC"[i]&&x[1]===row.label&&x[2]===a)
@@ -113,7 +115,7 @@ test("追加8目標の両側を共通試算の項目から独立に加重平均�
     ["学び","定着"],["学び","挑戦"],["協力","定着"],["挑戦","定着"]]
   let count=0,max=0
   for(const [i,e] of samples.entries())for(const [j,pair] of pairs.entries()){
-    for(const row of periods(sky,db,birth(sky,...e),j+3,120)){
+    for(const row of periods(sky,db,legacyControl(birth(sky,...e)),j+3,120)){
       const [a,b]=pair.map(axis=>ref.get("ABC"[i]+row.label+axis))
       const fraction=[.5,.5,.5,.5,.5,.6,.5,.4][j]
       const plus=a[0]*fraction+b[0]*(1-fraction),minus=a[1]*fraction+b[1]*(1-fraction)

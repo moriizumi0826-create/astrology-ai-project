@@ -64,7 +64,7 @@ test('unknown time: interior reversal, edge of orb and change of solar sign',()=
   assert.ok(worstError(center,width,90)>2);
   assert.equal(worstError(180,2,180),2);
   const unknown=chart(sky,{...birth,date:'1992-04-20',unknown:true});
-  assert.equal(unknown.asc,null);
+  assert.equal(unknown.cusps,null);
   assert.equal(unknown.solar,null);
   const noHouses=daily([20,2,60,90,120,0,120,30,34,150],unknown,weights);
   assert.ok(!noHouses.extra.some(Boolean) && !noHouses.stay.some(Boolean));
@@ -73,9 +73,9 @@ test('unknown time: interior reversal, edge of orb and change of solar sign',()=
 
 test('solar only uses one house per planet, without doubling or changing the daily cap',()=>{
   const half=chart(sky,{...birth,unknown:true});
-  assert.equal(half.asc,null);
+  assert.equal(half.cusps,null);
   assert.equal(half.solar,0);
-  const both={...half,asc:half.solar};
+  const both={...half,cusps:Array.from({length:12},(_,i)=>(i+half.solar)%12*30)};
   const x=[0,20,40,80,130,0,120,31,44,75];
   const a=daily(x,half,weights), b=daily(x,both,weights);
   assert.ok(a.stay.some(Boolean));

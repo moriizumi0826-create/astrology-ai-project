@@ -1,3 +1,4 @@
+import {placidus,natalHouse,solarHouse} from '../v1-houses.mjs'
 import {names} from './weights.mjs'
 const wrap=x=>(x%360+360)%360
 const delta=(x,y)=>wrap(x-y+180)-180
@@ -25,12 +26,8 @@ export function birth(data,date,time,place){
  return [Math.min(...values)-margin,Math.max(...values)+margin]
  })
  const [lo,hi]=ranges[0]
- let asc=null
- if(time){
- const rad=Math.PI/180,theta=(position(data,t,10)+place.longitude)*rad,e=position(data,t,11)*rad
- asc=sign(Math.atan2(Math.cos(theta),-Math.sin(theta)*Math.cos(e)-Math.tan(place.latitude*rad)*Math.sin(e))/rad)
- }
- return {ranges,asc,sun:sign(lo)===sign(hi)?sign(lo):null}
+ const cusps=time?placidus(position(data,t,10)+place.longitude,position(data,t,11),place.latitude):null
+ return {ranges,cusps,sun:sign(lo)===sign(hi)?sign(lo):null}
 }
 
 export function multiplier(row,i,sky){
@@ -71,7 +68,7 @@ export function forecast(data,w,b,year,span=1){
  let used=false
  sky.forEach((x,i)=>{
  const row=w.bodies[i],mult=multiplier(row,i,sky)
- const homes=[b.sun,b.asc].map(s=>s===null?null:(sign(x)-s+12)%12)
+ const homes=[solarHouse(x,b.sun),natalHouse(x,b.cusps)].map(h=>h==null?null:h-1)
  const hs=homes.filter(h=>h!==null).map(h=>w.houses[h])
  b.ranges.forEach((range,j)=>{
  for(const {angle,k} of w.angles){

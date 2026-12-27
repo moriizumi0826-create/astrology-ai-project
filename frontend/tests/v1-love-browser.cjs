@@ -4,7 +4,7 @@ const origin='http://127.0.0.1:'+Number(process.env.V1_PORT||5212)+'/'
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true})
  try{
- for(const width of [1366,390,320]){
+ for(const width of [1280,390,320]){
  const page=await browser.newPage({viewport:{width,height:844},hasTouch:width<600})
  const errors=[]
  page.on('pageerror',e=>errors.push(e.message))
@@ -22,6 +22,8 @@ const origin='http://127.0.0.1:'+Number(process.env.V1_PORT||5212)+'/'
  await click('#legend button:nth-child(4)')
  assert.match(await page.innerText('#why'),/7月.*絆の深まり/)
  await click('#why summary')
+ assert.match(await page.innerText('#why'),/ソーラー／ネイタル/)
+ await page.screenshot({path:'dist/love-P-'+width+'.png',fullPage:true})
  await click('#edit summary')
  await page.fill('#date','1999-12-20')
  await page.fill('#time','22:00')

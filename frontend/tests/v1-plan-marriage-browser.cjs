@@ -56,7 +56,7 @@ async function verify(browser,width){
   await page.goto(origin+"/v1-plan.html")
   await tracks.waitFor()
   const expected=await periods()
-  assert.equal(expected.length,8)
+  assert.equal(expected.length,9)
   await choose(1,"暮らし","移住")
   await opt("年齢または年月 2","31")
   await tap(legend.first())
@@ -85,7 +85,7 @@ async function verify(browser,width){
   await capture("four")
   await tap(btn("次の月"))
   assert.match(await message(),/2012年1月.*信頼/)
-  await sync(2)
+  await sync(1)
   await tap(btn("前の月"))
   await plot.focus()
   await page.keyboard.press("ArrowLeft")
@@ -158,7 +158,7 @@ async function verify(browser,width){
   await tracks.waitFor()
   assert.deepEqual(await periods(),expected)
   assert.deepEqual(errors,[])
-  console.log(width,mobile?"touch":"mouse","eight bands, month, gap, resume, duplicate, limits, unknown, retry OK")
+  console.log(width,mobile?"touch":"mouse","nine bands, month, gap, resume, duplicate, limits, unknown, retry OK")
   await page.close()
 }
 

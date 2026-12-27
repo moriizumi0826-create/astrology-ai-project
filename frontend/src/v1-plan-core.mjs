@@ -1,3 +1,4 @@
+import {placidus,natalHouse,solarHouse} from "./v1-houses.mjs"
 export const hash = "D94B6F40289B29936DAE4E3DD2E2EFD00D1AE385FA99978FC52DF93FF8BFD801"
 export const axes = ["学び","挑戦","協力","定着"]
 // Keep the CSV keys and the first seven calculation IDs stable.
@@ -25,7 +26,6 @@ const delta = a => mod(a+180)-180
 const dist = (a,b)=>Math.abs(delta(a-b))
 const day = 86400000
 const start = Date.UTC(1952,0,1)
-const rad = Math.PI/180
 
 function check(ok,msg="データが不足しています。計算を中止しました。"){
   if(!ok) throw Error(msg)
@@ -79,6 +79,26 @@ export function curve(x,u,y,v){
   return {at,values:[0,1,...roots.filter(t=>t>0&&t<1)].map(at)}
 }
 
+// A half-day step rotates the sidereal angle by just over 180°. Adjacent
+// Float32 knots can have very different precision. Interpolate on the daily
+// grid of the more precise endpoint, unwrapping one turn per day.
+function birthCusps(sky,j,t,lat,lon){
+  const right=sky[j+22]<sky[j]
+  const center=right?j+22:j
+  const u=right?(t+1)/2:t/2
+  const first=right?center-44:center
+  if(first<44||first+88>=sky.length){
+    return placidus(sky[j]+mod(sky[j+22]-sky[j])*t+lon,sky[j+1]*(1-t)+sky[j+23]*t,lat)
+  }
+  function interpolate(k){
+    const x=sky[first+k]
+    const at=i=>delta(sky[first+k+i*44]-x)
+    const a=at(-1),c=at(1),d=at(2)
+    return x+u*((c-a)+u*(2*a+4*c-d+u*(d-a-3*c)))/2
+  }
+  return placidus(interpolate(0)+360*u+lon,interpolate(1),lat)
+}
+
 export function birth(sky,date,time,lat,lon){
   check(sky.length===((Date.UTC(2037,0,1)-start)/day*2+1)*22)
   const stamp=Date.parse(date+"T00:00:00Z")
@@ -99,15 +119,8 @@ export function birth(sky,date,time,lat,lon){
   check(ranges.flat().every(Number.isFinite))
   const [sun,width]=ranges[0]
   const solar=Math.floor((sun-width)/30)===Math.floor((sun+width)/30)?Math.floor(sun/30):null
-  let asc=null
-  if(known){
-    const theta=(sky[j]+mod(sky[j+22]-sky[j])*t+lon)*rad
-    const e=(sky[j+1]*(1-t)+sky[j+23]*t)*rad
-    const x=Math.sin(theta)*Math.cos(e)+Math.tan(lat*rad)*Math.sin(e)
-    asc=Math.floor(mod(Math.atan2(Math.cos(theta),-x)/rad)/30)
-    check(Number.isFinite(asc))
-  }
-  return {ranges,solar,asc}
+  const cusps=known?birthCusps(sky,j,t,lat,lon):null
+  return {ranges,solar,cusps}
 }
 
 export function multiplier(p,pos,i){
@@ -165,8 +178,8 @@ export function interval(sky,db,natal,from,to,ids,extra,observe,onAspect){
     let count=0
     for(let i=0;i<10;i++){
       const m=multiplier(P[i],pos,i)
-      const houses=[natal.solar,natal.asc].filter(s=>s!==null)
-        .map(s=>(Math.floor(mod(pos[i])/30)-s+12)%12)
+      const houses=[solarHouse(pos[i],natal.solar),natalHouse(pos[i],natal.cusps)]
+        .filter(h=>h!=null).map(h=>h-1)
       for(let j=0;j<10;j++){
         const [x,width]=natal.ranges[j]
         const d=dist(pos[i],x)
@@ -182,7 +195,7 @@ export function interval(sky,db,natal,from,to,ids,extra,observe,onAspect){
           totals[a][s]+=val
           values[a*2+s]=val
         }
-        onAspect?.(i,j,angle.a,values)
+        onAspect?.(i,j,angle.a,values,pos[i])
         for(const track of tracks){
           const {group,w,hit,ret}=track
           let power=0

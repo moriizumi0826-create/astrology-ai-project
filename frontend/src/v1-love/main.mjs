@@ -24,7 +24,7 @@ function calculate({date,time,place:name}){
  const example=date===sample.date&&time===sample.time&&name===sample.place
  const label=initialInput?'初期値':example?'架空例':'入力した条件'
  el('who').textContent=label+' ｜ '+date+' '+(time||'時刻不明')+' '+(initialInput?initialPrefecture:name)
- el('scope').textContent=time?'太陽・上昇星座の両方からハウスを判定。':'出生当日を通して確定する角のみ。出生時の上昇星座と不確かな角は除外。'+(b.sun===null?'太陽星座も切り替わるためハウス補正なし。':'太陽基準のハウスのみ使用。')
+ el('scope').textContent=time?'ネイタルはプラシーダス、ソーラーは太陽星座基準。':'出生当日を通して確定する角のみ。ネイタルハウスと不確かな角は除外。'+(b.sun===null?'太陽星座も切り替わるためハウス補正なし。':'太陽基準のハウスのみ使用。')
  el('edit').open=false
  el('result').hidden=false
  update()
@@ -64,7 +64,7 @@ function draw(){
  <strong>追い風 ＋${fmt(a.plus)}　 逆風 −${fmt(a.minus)}</strong>
  <p>この月に最も差が出たのは、${month+1}月${e.day}日の${e.row.name}と出生時の${e.natal.name}の${e.angle}°。${e.row.theme}傾向に注目します。</p>
  <details><summary>計算の内訳（${a.days}日採用・${a.excluded}日除外）</summary>
- <p>日別の寄与が大きい順。ハウスは太陽／上昇基準、— は対象外。</p>
+ <p>日別の寄与が大きい順。運行天体のハウスはソーラー／ネイタルの順、— は対象外。</p>
  ${a.events.map(t=>`<p>${t.day}日　${t.row.name} × 出生${t.natal.name} ${t.angle}°　＋${fmt(t.p)} ／ −${fmt(t.n)}<br>誤差 ${t.err.toFixed(2)}°　倍率 ${Math.round(t.mult*100)}%　ハウス ${t.homes.map(h=>h===null?'—':h+1).join('／')}</p>`).join('')}</details>`
 }
 for(const id of ['months','legend'])el(id).onclick=e=>{

@@ -96,6 +96,7 @@ svg text{font:12px system-ui;fill:#dbe6f7;text-anchor:middle}
 .factors{list-style:none;padding:0;margin:0 0 10px}
 .factors li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;border-top:1px solid var(--line);padding:6px 0;font-size:13px;line-height:1.5}
 .factors span{text-wrap:balance}
+.factors .rooms{display:block;font-size:12px;margin-top:2px}
 .factors strong{font-variant-numeric:tabular-nums;white-space:nowrap}
 .factors .gain{color:#86e7d0}
 .factors .loss{color:#ffacbd}

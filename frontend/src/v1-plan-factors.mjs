@@ -1,3 +1,4 @@
+import {natalHouse} from "./v1-houses.mjs"
 import {goals,interval,names} from "./v1-plan-core.mjs"
 import {chartAdjustments} from "./v1-plan-adjust.mjs"
 
@@ -14,13 +15,14 @@ export function scoreFactors({sky,extra,db},{goal,natal},r){
   const ledger=new Map()
   function entry(i,j,angle,house){
     const key=house?"H:"+i+":"+house:"A:"+i+":"+j+":"+angle
-    if(!ledger.has(key))ledger.set(key,{key,i,j,angle,house,sources:new Set(),base:0,pair:0,stay:0})
+    if(!ledger.has(key))ledger.set(key,{key,i,j,angle,house,sources:new Set(),rooms:new Set(),base:0,pair:0,stay:0})
     return ledger.get(key)
   }
   const adjustment=chartAdjustments(db,natal,goals)({
     goal,
-    add({i,j,angle,house,source},value){
+    add({i,j,angle,house,source},value,x){
       const part=entry(i,j,angle,house)
+      if(value&&natal.cusps)part.rooms.add(natalHouse(x,natal.cusps))
       if(house){
         part.sources.add(source)
         part.stay+=value
@@ -28,13 +30,15 @@ export function scoreFactors({sky,extra,db},{goal,natal},r){
     }
   })
   const weights=db.wishes[goal]
-  const [base]=interval(sky,db,natal,r.from,r.to,[goal],extra,adjustment.observe,(i,j,angle,values)=>{
+  const [base]=interval(sky,db,natal,r.from,r.to,[goal],extra,adjustment.observe,(i,j,angle,values,x)=>{
     let net=0
     for(const [k,axis] of db.groups[goal].entries()){
       const [plus,minus]=weights[k]
       net+=(values[2*axis]*plus-values[2*axis+1]*minus)/100
     }
-    entry(i,j,angle).base+=net/2
+    const part=entry(i,j,angle)
+    part.base+=net/2
+    if(net&&natal.cusps)part.rooms.add(natalHouse(x,natal.cusps))
   })
   const adjusted=adjustment.adjusted(base,goal)
   const baseScale=scale((base.plus-base.minus)/2)
@@ -43,11 +47,13 @@ export function scoreFactors({sky,extra,db},{goal,natal},r){
   return rankFactors([...ledger.values()].map(item=>{
     const {i,j,angle,house,sources}=item
     const label="運行中の"+names[i]+(house?
-      "　"+[...sources].join("・")+"基準の第"+house+"ハウス":
+      "　"+[...sources].join("・")+"第"+house+"ハウス":
       "と出生時の"+names[j]+"　"+angle+"°")
+    const transit=[...item.rooms]
+    const birthHouse=house?null:natalHouse(natal.ranges[j][0],natal.cusps)
     const basic=item.base*baseScale/base.days
     const pair=item.pair/base.days
     const stay=item.stay*.5/days
-    return {key:item.key,label,basic,pair,stay,value:(basic+pair+stay)*finalScale}
+    return {key:item.key,label,transit,birthHouse,basic,pair,stay,value:(basic+pair+stay)*finalScale}
   }))
 }

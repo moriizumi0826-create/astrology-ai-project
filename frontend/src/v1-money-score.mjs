@@ -1,4 +1,5 @@
-import { start, DAY, ageOn, anniversary, sign, chart } from './v1-money-birth.mjs';
+import {natalHouse,solarHouse} from './v1-houses.mjs';
+import { start, DAY, ageOn, anniversary, chart } from './v1-money-birth.mjs';
 
 const moving=[0,2,3,4,5,6,7,8,9]; // retain natal Moon only
 const slow=[5,6,7,8,9];
@@ -48,11 +49,25 @@ export function limitExtra(extra,cap) {
   return extra;
 }
 
-function houses({solar,asc},table) {
-  const origins=[solar,asc].filter(v=>v!=null);
-  return Array.from({length:12},(_,s)=>origins.length
-    ? table[0].map((_,f)=>origins.map(o=>table[(s-o+12)%12][f]).reduce((a,b)=>a+b))
-    : null);
+// One budget per distinct set of planets. Each system supplies only its own relevance.
+export function stays(systems) {
+  const groups=new Map();
+  for(const places of systems){
+    const buckets=new Map();
+    for(const i of slow){
+      const h=places[i];
+      if(h==null)continue;
+      if(!buckets.has(h))buckets.set(h,[]);
+      buckets.get(h).push(i);
+    }
+    for(const [house,group] of buckets){
+      if(group.length<2)continue;
+      const key=group.join(",");
+      if(!groups.has(key))groups.set(key,{group,houses:[]});
+      groups.get(key).houses.push(house);
+    }
+  }
+  return [...groups.values()];
 }
 
 // Absolute separation has a cusp at 0 and 180. A continuous interval
@@ -61,11 +76,14 @@ export function worstError(distance,width,angle) {
   return Math.abs(distance-angle)+width;
 }
 
-export function daily(x,natal,w,links=houses(natal,w.houses)) {
+export function daily(x,natal,w) {
   if (x.length!==10 || !x.every(Number.isFinite)) throw Error('天体暦に欠測があります。');
   const {planets}=w, rates=multipliers(x,planets);
-  const signs=Array.from(x,sign);
-  const rel=signs.map(s=>links[s]);
+  const systems=[];
+  if(natal.solar!=null)systems.push(Array.from(x,v=>solarHouse(v,natal.solar)));
+  if(natal.cusps)systems.push(Array.from(x,v=>natalHouse(v,natal.cusps)));
+  const rel=Array.from(x,(_,i)=>systems.length?w.houses[0].map((_,k)=>
+    systems.reduce((sum,places)=>sum+w.houses[places[i]-1][k],0)):null);
   const scale=(i,k)=>rel[i] ? 1+.125*rel[i][k>>1] : 1;
   const base=zeros(),stay=zeros(),pairs=zeros(),extra=zeros();
   let rejected=0, contacts=0, moon=0;
@@ -89,21 +107,14 @@ export function daily(x,natal,w,links=houses(natal,w.houses)) {
     }
   }
 
-  // A whole-sign group is one stay, even if both house systems apply.
   const single=(i,k)=>planets[i].points[k]*planets[i].rates[0];
-  const groups=new Map();
-  for (const i of slow) {
-    if (!groups.has(signs[i])) groups.set(signs[i],[]);
-    groups.get(signs[i]).push(i);
-  }
-  for (const [s,g] of groups) {
-    if (g.length<2 || !links[s]) continue;
+  for (const {group:g,houses} of stays(systems)) {
     const budget=g.length===2 ? 8 : g.length===3 ? 14 : 18;
     for (let k=0;k<8;k+=2) {
       const plus=g.reduce((v,i)=>v+single(i,k),0);
       const minus=g.reduce((v,i)=>v+single(i,k+1),0);
       if (!plus && !minus) continue;
-      const amount=budget*links[s][k/2]/4;
+      const amount=budget*houses.reduce((sum,h)=>sum+w.houses[h-1][k/2],0)/4;
       stay[k]+=amount*plus/(plus+minus);
       stay[k+1]+=amount*minus/(plus+minus);
     }
@@ -125,7 +136,7 @@ export function daily(x,natal,w,links=houses(natal,w.houses)) {
 }
 
 export function timeline({sky,weights},birth,from=Date.parse(birth.date),until=anniversary(Date.parse(birth.date),90)) {
-  const natal=chart(sky,birth), links=houses(natal,weights.houses);
+  const natal=chart(sky,birth);
   const born=Date.parse(birth.date);
   const periods=[];
   for (let first=from;first<until;) {
@@ -135,7 +146,7 @@ export function timeline({sky,weights},birth,from=Date.parse(birth.date),until=a
     let contacts=0,rejected=0,moon=0,days=0;
     for (let day=first;day<end;day+=DAY) {
       const index=(day-start)/DAY*12;
-      const part=daily(sky.subarray(index,index+10),natal,weights,links);
+      const part=daily(sky.subarray(index,index+10),natal,weights);
       rejected+=part.rejected;
       if (part.rejected && !part.contacts && !part.stay.some(Boolean) && !part.pairs.some(Boolean)) continue;
       contacts+=part.contacts;
@@ -154,5 +165,5 @@ export function timeline({sky,weights},birth,from=Date.parse(birth.date),until=a
     periods.push({first,end,age:ageOn(born,first),values,days,contacts,rejected,moon,sums});
     first=end;
   }
-  return {periods,solar:natal.solar,asc:natal.asc};
+  return {periods,solar:natal.solar,cusps:natal.cusps};
 }

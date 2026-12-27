@@ -15,16 +15,16 @@ const windowAt=item=>windowFor(Date.parse(profile.date),item)
 const example=calendar(windowAt({age:30,unit:"age",mode:"until"}))
 const spans=waves=>waves.map(w=>w.bands.map(b=>[iso(b.from).slice(0,7),iso(b.to-day).slice(0,7)]))
 
-test("見本の完全月、4軸の8帯と月境界",()=>{
+test("プラシーダスの完全月、4軸の9帯と月境界",()=>{
   const {months,waves}=example
   assert.equal(months.length,59)
   assert.deepEqual(waves.map(w=>w.name),["出会い","ときめき","関係の進展","絆の深まり"])
   assert.deepEqual(spans(waves),[
     [["2011-05","2011-12"]],[["2011-03","2011-12"]],
-    [["2010-11","2010-12"],["2011-05","2011-07"],["2011-11","2012-03"]],
-    [["2011-12","2012-03"],["2012-09","2012-11"],["2014-02","2014-03"]]
+    [["2010-11","2010-12"],["2011-04","2011-07"],["2011-10","2011-12"],["2012-11","2012-12"]],
+    [["2011-12","2012-03"],["2012-09","2012-12"],["2014-02","2014-03"]]
   ])
-  for(const [date,n] of [["2011-11-30",3],["2011-12-01",4],["2011-12-31",4],["2012-01-01",2],["2012-04-01",0]]){
+  for(const [date,n] of [["2011-11-30",3],["2011-12-01",4],["2011-12-31",4],["2012-01-01",1],["2012-04-01",0]]){
     const t=Date.parse(date)
     assert.equal(activeWaves(waves,t).filter(Boolean).length,n)
     assert.equal(!!marriageReading(waves,t),!!n)

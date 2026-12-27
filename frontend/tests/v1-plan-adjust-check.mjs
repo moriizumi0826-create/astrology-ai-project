@@ -2,7 +2,9 @@
 import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 import {initialBirth} from "../src/v1-profile.mjs"
-import {goals,weights} from "../src/v1-plan-core.mjs"
+import {swiss} from "./v1-swiss.mjs"
+import {chartAdjustments} from "../src/v1-plan-adjust.mjs"
+import {goals,weights,interval} from "../src/v1-plan-core.mjs"
 import {calculator,day,iso,bandAt} from "../src/v1-plan-range.mjs"
 import {formatScore,viewFor} from "../src/v1-plan-view.mjs"
 import {scoreFactors} from "../src/v1-plan-factors.mjs"
@@ -17,13 +19,34 @@ const reference=JSON.parse(readFileSync(process.argv[2],"utf8"))
 const inputs=goals.map((_,goal)=>({goal,unit:"age",age:90,mode:"until"}))
 const {series,plans}=calc([{goal:0,unit:"age",age:0,mode:"from"},...inputs])
 const quarters=new Map(series.map(g=>[iso(g[0].from),g]))
+// Compare against both the original whole-sign control and precomputed Swiss P cusps.
+const [cusps]=swiss([initialBirth])
+function replay(edges){
+  const natal={...plans[0].natal,cusps:edges}
+  const adjust=chartAdjustments(db,natal,goals)
+  const out=new Map()
+  for(const [q,[r]] of quarters){
+    const a=adjust()
+    out.set(q,interval(data.sky,db,natal,r.from,r.to,goals.map((_,i)=>i),data.extra,a.observe).map(a.adjusted))
+  }
+  return out
+}
+const direct=replay(cusps)
+const legacy=replay(cusps.map((_,i)=>(Math.floor(cusps[0]/30)+i)%12*30))
+let changed=0
 const errors={base:0,pair:0,house:0,total:0}
 const below={50:0,65:0}
 let oldDark=0,dark=0,maxError=0
 assert.equal(reference.length,3960)
 assert.equal(new Set(reference.map(x=>x.q+x.id)).size,3960)
-for(const row of reference){
-  const id=goals.indexOf(row.id),r=quarters.get(row.q)[id]
+for(const prior of reference){
+  const id=goals.indexOf(prior.id),r=quarters.get(prior.q)[id]
+  const control=legacy.get(prior.q)[id]
+  for(const key of Object.keys(errors))assert.ok(Math.abs((key==="total"?control.score:control[key])-prior[key])<1e-10)
+  const exact=direct.get(prior.q)[id]
+  const row={...exact,total:exact.score,id:prior.id,q:prior.q,dark:prior.dark}
+  if(Math.abs(prior.total-row.total)>1e-10)changed++
+  assert.ok(Math.abs(prior.pair-row.pair)<1e-10&&Math.abs(row.house)<=1.5&&r.score>=0&&r.score<=100)
   const actual={...r,total:r.score}
   for(const key of Object.keys(errors)){
     const diff=Math.abs(actual[key]-row[key])
@@ -48,14 +71,14 @@ for(const row of reference){
   for(const unit of ["","点"])
     assert.equal(formatScore(r.score,unit),limit?limit+unit+"未満":over?Number(old)+unit+"超":old+unit)
 }
-assert.deepEqual(below,{50:6,65:9})
+assert.deepEqual(below,{50:7,65:4})
 let frames=0
 for(let age=0;age<90;age+=5){
   const map=viewFor(calc(inputs.map(x=>({...x,age,mode:"from"}))))
   const counts=map.plans.map(p=>p.samples.filter(s=>bandAt(p,s.from)?.sign===-1).length)
   frames+=counts.filter(Boolean).length
-  if(age===40)assert.deepEqual(counts,[1,0,0,0,2,0,0,1,1,1,7])
+  if(age===40)assert.deepEqual(counts,[1,0,0,0,2,0,0,1,1,2,7])
 }
-console.log({count:reference.length,errors,oldDark,dark,frames,below,maxError})
-assert.equal(dark,79)
+console.log({count:reference.length,changed,errors,oldDark,dark,frames,below,maxError})
+assert.equal(dark,76)
 assert.equal(frames,53)

@@ -25,7 +25,7 @@ test("角度・減衰・日全体で確定しない配置と0度を除外",()=>{
 function period(power,{asc=null,solar=null,width=0,trace}={}){
   const planets=Array.from({length:10},(_,i)=>({v:[[i===5?power:0,0]],mult:[1]}))
   const db={groups:[[0]],wishes:[[[100,100]]],planets}
-  const natal={asc,solar,ranges:Array.from({length:10},()=>[0,width])}
+  const natal={cusps:asc==null?null:Array.from({length:12},(_,i)=>(asc+i)%12*30),solar,ranges:Array.from({length:10},()=>[0,width])}
   return chartAdjustments(db,natal,["独立"])(trace)
 }
 const positions=angle=>Array(10).fill(angle)
@@ -39,7 +39,7 @@ test("同じ日の各配置を日別上限に比例配分し、滞在は2基準�
   for(const [i,amount] of [-3,-7.5,-4,-5].entries())
     assert.ok(Math.abs(angles[i].value-amount*8/19.5)<1e-12)
   assert.deepEqual(parts.filter(f=>f.house).map(f=>[f.house,f.source,f.value]),
-    [[1,"ASC",1.5],[1,"太陽",1.5]])
+    [[1,"ネイタル",1.5],[1,"ソーラー",1.5]])
   const row=p.adjusted({days:1,score:50},0)
   assert.equal(row.score,43.5)
 })
