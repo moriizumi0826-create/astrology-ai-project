@@ -75,3 +75,11 @@ body:has(.sun-mode[open])>:is(main,#plan){visibility:hidden}
   .sun-story h2{gap:6px}
   .sun-story h2 span{font-size:13px}
 }
+
+.sun-evidence{margin:0 0 16px;color:#c2d2eb;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.sun-evidence summary{cursor:pointer;padding:10px 0;color:#b9e7ed;font-size:15px}
+.sun-evidence section{border-top:1px solid #384964;padding:12px 0}
+.sun-evidence h3,.sun-evidence p{font-size:16px;margin:0 0 5px}
+.sun-evidence section p{color:#eef4ff}
+.sun-evidence .sun-note{font-size:14px;margin:0 0 12px}
+.sun-evidence section div+div{margin-top:5px}

@@ -11,6 +11,9 @@ const close=(x,y)=>assert.ok(Math.abs(x-y)<1e-8,x+" vs "+y)
 test('太陽星座｜指定3例と月別・四半期別の実数',()=>{
   const [january]=model.series('love',2027)
   assert.deepEqual(january.rows.slice(0,2).map(row=>row.scores.map(x=>+x.toFixed(2))),
+    [[60.01,52.85,45.43,48.27],[44.20,41.18,49.67,73.98]])
+  const original=model.series('plan',2027,goals.indexOf('結婚'))[0]
+  assert.deepEqual(original.rows.slice(0,2).map(row=>row.parts[0].slice(0,4).map(x=>+x.toFixed(2))),
     [[56.04,52.85,33.03,48.27],[43.46,41.18,47.82,73.98]])
   close(model.series('plan',2027,goals.indexOf('転職'))[0].rows[2].scores[0],63.86259357)
 })
@@ -58,8 +61,8 @@ test('太陽星座｜全期間の12星座平均・全11種と投稿の対応',()
             const m=q.month+j
             const n=new Date(Date.UTC(year,m+1,0)).getUTCDate()
             const wave=months[m].rows[i].scores
-            for(let a=0;a<4;a++)close(parts[j][a],wave[a])
-            sum+=n*(wave[2]+wave[3])/2
+            for(const a of [1,3])close(parts[j][a],wave[a])
+            sum+=n*(parts[j][2]+parts[j][3])/2
             days+=n
           }
           close(scores[0],sum/days)

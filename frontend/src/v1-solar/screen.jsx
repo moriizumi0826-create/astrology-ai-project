@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from "react"
 import {createRoot} from "react-dom/client"
-import {goals,loadSolar,signs,years} from "./model.mjs"
+import {waveReadings} from "./love-story.mjs"
+import {names,goals,loadSolar,signs,years} from "./model.mjs"
 import {posts} from "./story.mjs"
 import "./style.css"
 import {WaveLegend} from "../v1-love/legend.jsx"
@@ -108,6 +109,7 @@ function Forecast({model,kind}){
   const values=series.map(p=>love?withTotal(p.rows[sign].scores):p.rows[sign].scores)
   const period=series[index],scores=values[index]
   const entries=useMemo(()=>posts(period,kind,goal),[period,kind,goal])
+  const readings=useMemo(()=>love?waveReadings(period.rows[sign].direct):[],[love,period,sign])
   const select=i=>setIndex(Math.max(0,Math.min(series.length-1,i)))
   function changeYear(y){
     const first=love?y:Math.min(y,2036)
@@ -148,6 +150,15 @@ function Forecast({model,kind}){
       <h2>{signs[sign]}<span>{period.label}の{love?"恋愛":goals[goal]}</span></h2>
       <p>{entries[sign].body}</p>
     </section>
+    {love&&<details className="sun-evidence">
+      <summary>4つの波と星の配置</summary>
+      <p className="sun-note">グラフは12星座の平均が50点です。下の＋と−は配置ごとの働きで、日平均はその配置が続いた日の平均です。</p>
+      {readings.map(({text,proof},i)=><section key={i}>
+        <h3 style={{color:colors[i]}}>{names[i]}</h3>
+        <p>{text}</p>
+        {proof.map(line=><div key={line}>{line}</div>)}
+      </section>)}
+    </details>}
     <Copy key={[sign,period.label,goal].join(":")} entries={entries} sign={sign}/>
   </>
 }

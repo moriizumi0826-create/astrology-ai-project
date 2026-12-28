@@ -1,3 +1,4 @@
+import {loveCandidates,withMovement} from "./love-story.mjs"
 import {goals,signs} from "./model.mjs"
 
 // Each pair describes the positive and negative sides of one contributing axis.
@@ -285,7 +286,8 @@ function readings({effects,swings},topic,when){
 export function posts(period,kind,goal){
   const love=kind==="love",topic=love?"恋愛":goals[goal]
   const when=i=>love?["上旬","中旬","下旬"][i]:period.month+i+1+"月"
-  const candidates=period.rows.map(row=>readings(row,topic,when))
+  const movements=love?period.rows.map(()=>[]):null
+  const candidates=period.rows.map((row,i)=>love?loveCandidates(row.direct,movements[i]):readings(row,topic,when))
   // Resolve ties in favour of the sign with fewer supported alternatives.
   const chosen=[],used=new Set(),openings=new Set(),themes=new Set()
   const theme=body=>body.replace(/\d+月|[上中下]旬/g,'')
@@ -298,5 +300,12 @@ export function posts(period,kind,goal){
     openings.add(opening(chosen[i]))
     used.add(chosen[i])
   }
+  if(love)chosen.forEach((body,i)=>{
+    const extended=withMovement(body,movements[i],period.rows[i].direct.length)
+    if(!themes.has(theme(extended))){
+      chosen[i]=extended
+      themes.add(theme(extended))
+    }
+  })
   return chosen.map((body,sign)=>({body,text:period.label+"｜"+topic+"｜"+signs[sign]+"\n"+body}))
 }

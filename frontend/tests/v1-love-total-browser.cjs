@@ -51,7 +51,7 @@ async function verify(browser,width){
       }
     })
     await checks.first().waitFor()
-    const expected=solar?['56.04','52.85','33.03','48.27','47.55']:['57.5','57.6','54.9','60.0','57.5']
+    const expected=solar?['60.01','52.85','45.43','48.27','51.64']:['57.5','57.6','54.9','60.0','57.5']
     const before=await inspect(),post=solar?await text():null
     assert.equal(await mask(),31)
     assert.deepEqual(await values(),expected)

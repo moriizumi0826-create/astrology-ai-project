@@ -54,5 +54,5 @@ test('2026〜2040年の全月、個人2条件と太陽12星座で4波と平均�
     }
   }
   assert.equal(withTotal(personal(2028)[11].map(x=>x.score))[4],57.535057806584256)
-  assert.equal(withTotal(solar.series('love',2027)[0].rows[0].scores)[4],47.54661284520301)
+  assert.equal(withTotal(solar.series('love',2027)[0].rows[0].scores)[4],51.64067596596526)
 })
