@@ -5,6 +5,8 @@ import {createRoot} from 'react-dom/client'
 import {WaveLegend} from './legend.jsx'
 import {waveColors as colors,withTotal,waveSegments,visibleWaves,showAll,emptyHint} from './waves.mjs'
 import {weights,names} from './weights.mjs'
+import {dateForecast} from './date-only.mjs'
+import {dateReading} from './date-reading.mjs'
 import {birth,forecast} from './model.mjs'
 const el=id=>document.getElementById(id)
 el('open-sun').onclick=()=>openSolar('love')
@@ -12,7 +14,7 @@ const legend=createRoot(el('legend'))
 const shown=showAll()
 const meaning=['新しい人と知り合いたい','誰かに心をひかれる','気になる人を誘ってみたい','信頼をじっくり育てたい']
 const now=new Date(),initial=Math.min(2040,Math.max(2027,now.getFullYear()))
-let data,w,b,months,month=0,axis=0
+let data,w,b,months,dateOnly,month=0,axis=0
 for(const p of birthPlaces)el('place').add(new Option(p.name,p.name))
 el('coords').textContent=initialCoords
 const sample={date:'1992-04-18',time:'08:00',place:'東京都'}
@@ -31,13 +33,18 @@ function calculate({date,time,place:name}){
  const example=date===sample.date&&time===sample.time&&name===sample.place
  const label=initialInput?'初期値':example?'架空例':'入力した条件'
  el('who').textContent=label+' ｜ '+date+' '+(time||'時刻不明')+' '+(initialInput?initialPrefecture:name)
- el('scope').textContent=time?'ネイタルはプラシーダス、ソーラーは太陽星座基準。':'出生当日を通して確定する角のみ。ネイタルハウスと不確かな角は除外。'+(b.sun===null?'太陽星座も切り替わるためハウス補正なし。':'太陽基準のハウスのみ使用。')
+ dateOnly=!time
+ el('timed-method').hidden=dateOnly
+ el('date-method').hidden=!dateOnly
+ el('scope').textContent=time?'ネイタルはプラシーダス、ソーラーは太陽星座基準。':
+   b.sun===null?'出生当日に太陽星座が切り替わる可能性があるため、計算できません。出生時刻が分かる場合は入力してください。':
+   '出生当日を通して確定する角度と、太陽星座を基準にした室を使います。出生図の月は除きます。'
  el('edit').open=false
  el('result').hidden=false
  update()
 }
 function update(){
- months=forecast(data,w,b,+el('year').value)
+ months=dateOnly?dateForecast(data,b,+el('year').value):forecast(data,w,b,+el('year').value)
  draw()
 }
 const fmt=n=>n.toFixed(1)
@@ -77,6 +84,7 @@ function draw(keepDetails=false){
  const why=el('why')
  why.hidden=axis<0
  if(axis<0){why.replaceChildren();return}
+ if(dateOnly&&b.sun===null){why.textContent='太陽星座が確定しないため、点数は表示できません。';return}
  if(axis===4){
    const total=values[month][4]
    why.innerHTML=`<p class="over">${month+1}月　 /　 総合運</p>
@@ -87,6 +95,7 @@ function draw(keepDetails=false){
  const a=current[axis]
  if(!a){el('why').textContent=(month+1)+'月は確定できる角がなく欠測です。';return}
  const peak=months.reduce((best,m,i)=>(m[axis]?.score??-1)>(months[best][axis]?.score??-1)?i:best,month)
+ if(dateOnly){why.innerHTML=dateReading(a,axis,month+1,peak+1);return}
  const e=a.events[0]
  el('why').innerHTML=`<p class="over">${month+1}月　 /　 ${names[axis]}　・　年間の山 ${peak+1}月</p>
  <h2>${meaning[axis]}</h2>
