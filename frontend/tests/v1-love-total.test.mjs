@@ -49,10 +49,12 @@ test('2026〜2040年の全月、個人2条件と太陽12星座で4波と平均�
       for(const month of personal(year,time))check(month.map(x=>x?.score??null))
     for(const month of solar.series("love",year)){
       for(const row of month.rows)check(row.scores)
-      const mean=month.rows.reduce((sum,row)=>sum+withTotal(row.scores)[4],0)/12
-      assert.ok(Math.abs(mean-50)<1e-10)
+      for(const row of month.rows){
+        const mean=row.direct.reduce((sum,d)=>sum+withTotal(d.scores)[4],0)/row.direct.length
+        assert.ok(Math.abs(withTotal(row.scores)[4]-mean)<1e-10)
+      }
     }
   }
   assert.equal(withTotal(personal(2028)[11].map(x=>x.score))[4],57.535057806584256)
-  assert.equal(withTotal(solar.series('love',2027)[0].rows[0].scores)[4],51.64067596596526)
+  assert.equal(withTotal(solar.series('love',2027)[0].rows[0].scores)[4],63.0421222728731)
 })

@@ -2,275 +2,147 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {createHash} from "node:crypto"
 import {readFileSync} from "node:fs"
-import {weights} from "../src/v1-love/weights.mjs"
 import {withTotal} from "../src/v1-love/waves.mjs"
 import {solarModel,years,goals} from "../src/v1-solar/model.mjs"
-import {correctDay,bondSignals,stays,thirds} from "../src/v1-solar/direct.mjs"
-import {waveReadings} from "../src/v1-solar/love-story.mjs"
+import {qualifies,penalties,placement} from "../src/v1-solar/direct.mjs"
+import {headwinds} from "../src/v1-solar/love-rules.mjs"
+import {waveReadings,contributors} from "../src/v1-solar/love-story.mjs"
 import {posts} from "../src/v1-solar/story.mjs"
 
 const raw=p=>Uint8Array.from(readFileSync("public/"+p)).buffer
-const csv=raw("v1-shared/weights.csv"),bytes=raw("v1-love.bin"),sky=new Float32Array(bytes)
-const db=await weights(csv),model=await solarModel(csv,bytes)
+const model=await solarModel(raw("v1-shared/weights.csv"),raw("v1-love.bin"))
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+" vs "+b)
+const at=(y,m,s)=>model.series("love",y)[m-1].rows[s]
 
-test("乙女座の実例、直接作用と同室の相殺",()=>{
-  const months=model.series("love",2027)
-  const at=m=>months[m-1].rows[5]
-  assert.deepEqual([7,8,9,10].map(m=>at(m).scores[0].toFixed(2)),["64.06","42.38","48.04","63.43"])
-  assert.equal(at(8).parts[2][0].toFixed(2),"43.90")
-  assert.equal(at(9).scores[1].toFixed(2),"56.71")
-  assert.equal(at(9).scores[2].toFixed(2),"52.57")
-  assert.equal(at(12).scores[2].toFixed(2),"60.40")
-  const read=m=>waveReadings(at(m).direct)
-  assert.match(read(8)[1].proof.join(""),/金星・第12室/)
-  assert.match(read(9)[1].proof.join(""),/金星・第1室.*\+4/)
-  assert.doesNotMatch(read(9)[1].proof.join(""),/土星/)
-  assert.match(read(9)[2].text,/自分から/)
-  assert.match(read(12)[2].text,/二人/)
-  assert.match(read(10)[3].text,/16日ごろから.*摩擦/)
-  assert.match(read(11)[3].proof[0],/中旬.*金星・第4室 \+6 .*火星・第4室 −6/)
-  assert.match(posts(months[9],"love")[5].body,/16日.*摩擦/)
-  assert.match(posts(months[10],"love")[5].text,/中旬.*摩擦/)
+test("直接採点｜射手座と乙女座の逆風、旬の推移、総合と投稿",()=>{
+  const jan=at(2030,1,8)
+  near(withTotal(jan.scores)[4],49.5188352586)
+  assert.deepEqual(jan.parts.map(p=>p[0].toFixed(2)),["36.48","51.10","50.16"])
+  const encounter=waveReadings(jan.direct)[0]
+  assert.match(encounter.proof.join(""),/1〜10日 逆風 火星3室×土星6室 90°（−4.72）/)
+  assert.match(encounter.text,/身近な集まり/)
+  const month=model.series("love",2027)[1],feb=month.rows[5]
+  near(feb.scores[2],49.8326062665)
+  near(withTotal(feb.scores)[4],56.7553954308)
+  const progress=waveReadings(feb.direct)[2]
+  assert.match(progress.proof.join(""),/4〜18日 逆風 水星7室×火星1室 180°（−11）/)
+  assert.match(progress.text,/希望をすり合わせ/)
+  assert.match(posts(month,"love")[5].body,/4〜18日.*希望をすり合わせ/)
 })
 
-test("日内の相殺後に共通分母で正負対称、対象外の室・波は不変",()=>{
-  for(const sign of [-1,1]){
-    const day=[1,1,3,5].map((house,i)=>({house,v:Array(4).fill(sign*[9,-3,-2,4][i])}))
-    correctDay(day)
-    assert.deepEqual(day.map(e=>e.v[0]),[4.5,-1.5,-2,4].map(x=>sign*x))
-    assert.deepEqual(day.map(e=>e.v[2]),[4.5,-1.5,-1,4].map(x=>sign*x))
-    for(const a of [1,3])assert.deepEqual(day.map(e=>e.v[a]),[9,-3,-2,4].map(x=>sign*x))
+test("E05・B12だけが連続3日の初日から半減点、室移動・途切れでリセット",()=>{
+  assert.equal(headwinds.length,17)
+  assert.deepEqual([...new Set(headwinds.map(r=>r.id))],
+    "E01 E02 E05 P01 P02 P03 P04 B01 B02 B03 B04 B06 B08 B12".split(" "))
+  for(const r of headwinds){
+    assert.ok(r.k!==1&&[90,180].includes(r.angle))
+    assert.equal(r.lasting,["E05","B12"].includes(r.id))
+    const day={minus:[r]}
+    assert.equal(qualifies([day],0,r),!r.lasting)
+    if(!r.lasting)continue
+    for(const n of [2,3,4,5])for(let d=0;d<n;d++)
+      assert.equal(qualifies(Array(n).fill(day),d,r),n>=3)
+    for(const middle of [[],[{...r,u:5}],[{...r,v:5}], [{...r,id:"B04"}]])
+      assert.equal(qualifies([day,{minus:middle},day],0,r),false)
   }
+  const run=(y,m,s,id)=>at(y,m,s).direct.filter(d=>d.audit.some(e=>e.id===id)).map(d=>d.date)
+  assert.deepEqual(run(2032,12,6,"B12"),[30,31])
+  assert.deepEqual(run(2033,1,6,"B12"),[1,2])
+  assert.deepEqual(run(2026,8,7,"E05"),[27,28,29,30,31])
+  assert.deepEqual(run(2026,9,7,"E05"),[1,2,3,4,5,6,7])
 })
 
-const event=(date,i,house,v,long=false,from=0)=>({date,i,house,v,stay:{long,from}})
-test("ゼロ、終了、逆風発生、同点の室移動、同日以外の交代",()=>{
-  const days=Array.from({length:30},(_,i)=>[event(i+1,0,1,[i<5?1:0,0,0,0])])
-  const [meeting,heart]=waveReadings(days)
-  assert.match(meeting.text,/自分らしさ.*6日以降は目立った追い風がありません/)
-  assert.doesNotMatch(meeting.text,/出会い|逆風/)
-  assert.deepEqual(heart.proof,[])
-  days[21].push(event(22,6,3,[-3,0,0,0],false,22))
-  const swapped=waveReadings(days)[0]
-  assert.match(swapped.text,/5日.*22日.*会話/)
-  assert.doesNotMatch(swapped.proof.join(""),/重なり|打ち消し/)
-  const together=days.map((_,i)=>[event(i+1,0,1,[2,0,0,0]),event(i+1,6,1,[-2,0,0,0])])
-  assert.match(waveReadings(together)[0].proof.join(""),/1〜30日は追い風と逆風が重なります/)
-  const moves=days.map((_,i)=>[event(i+1,3,i<10?7:8,[0,0,0,3],false,i<10?1:11)])
-  assert.match(waveReadings(moves)[3].text,/向き合って.*本音/)
-  moves[29]=[event(30,3,7,[0,0,0,3],false,30)]
-  assert.match(waveReadings(moves)[3].proof.join(""),/再入室 30日/)
-
+test("原因・共通天体による重複を除外、別の逆風は2つ目を半分まで",()=>{
+  const day=at(2033,9,0).direct[17]
+  assert.deepEqual(day.audit.map(e=>[e.id,e.rate]),[["P01",1],["P03",0]])
+  assert.deepEqual(day.events.filter(e=>e.id).map(e=>e.id),["P01"])
+  const sample=(i,points,cause)=>({k:3,i,j:i+1,points,cause})
+  const minus=[sample(1,-8,"a"),sample(2,-7,"b"),sample(3,-6,"a"),sample(4,-5,"b"),sample(6,-4,"c")]
+  const result=penalties([{minus}],0)
+  assert.deepEqual(result.audit.map(e=>e.rate),[1,0,0,.5,0])
+  assert.deepEqual(result.accepted.map(e=>e.points),[-8,-2.5])
 })
 
-test("牡羊座の出会い｜強さの違う重なりは、共通の日だけに限定",()=>{
-  const jan=model.series("love",2026)[0]
-  const proof=waveReadings(jan.rows[0].direct)[0].proof
-  assert.match(proof[0],/冥王星・第11室.*−1\.78/)
-  assert.match(proof[1],/金星・第11室.*\+6/)
-  assert.deepEqual(proof.filter(s=>s.includes("重なり")),["18〜31日は追い風と逆風が重なります。"])
-  assert.doesNotMatch(proof.join(""),/打ち消/)
-})
-
-test("水瓶座7〜9月｜主因の向きを保持し、月内に動く配置の読みを1文だけ加える",()=>{
-  const months=model.series("love",2026).slice(6,9)
-  const scenes=[/10日ごろから.*信頼/,/7日ごろから.*ときめき/,/22日ごろまで.*信頼/]
-  for(const [i,m] of months.entries()){
-    const {body}=posts(m,"love")[10]
-    assert.match(body,/初対面の会話に間.*次の約束が形/)
-    const line=body.split("。")[2]
-    assert.match(line,scenes[i])
-    assert.ok(waveReadings(m.rows[10].direct).some(w=>w.text.includes(line)))
-  }
-})
-
-test("90日境界、前年からの滞在、再入室と暦末打ち切り",()=>{
-  const data=new Float32Array(240*48)
-  for(let d=89;d<179;d++)data[48*d+36]=31
-  const lookup=stays(data,Date.UTC(2025,9,1))
-  assert.equal(lookup(88,0,0).long,false)
-  assert.equal(lookup(93,0,1).long,true)
-  assert.equal(lookup(93,0,1).start,"2025-12-29")
-  assert.equal(lookup(179,0,0).from,179)
-  assert.equal(lookup(179,0,0).long,false)
-  const last=model.series("love",2040)[11].rows[0].direct.at(-1)
-  for(const e of last)assert.equal(e.stay.end,"2040-12-31")
-})
-
-test("絆の同日数・強さ・比率の境界、背景同士を除外",()=>{
-  function check(p,n,count=3,bg=false,both=false){
-    return bondSignals(Array.from({length:9},(_,i)=>i<count?
-      [event(i+1,3,4,[0,0,0,p],bg),event(i+1,4,4,[0,0,0,-n],both)]:[]))
-  }
-  assert.ok(check(7,3).ordinary)
-  assert.ok(!check(7.01,3).ordinary)
-  assert.ok(!check(5,2.99).ordinary)
-  assert.ok(!check(9,9,2).ordinary)
-  assert.ok(!check(9,9,2).same.length)
-  assert.equal(check(4.5,3,3,true).same.length,1)
-  assert.ok(!check(4.51,3,3,true).same.length)
-  assert.ok(!check(4.5,3,3,true,true).same.length)
-  assert.ok(!check(4.5,3,3,true).ordinary)
-})
-
-// [number of days with both signs, daily magnitude, same room]
-function selectedThird(length,first,last){
-  const days=Array.from({length},(_,index)=>{
-    const date=index+1
-    const [active,value,same]=date<=10?first:last
-    if((date<=20?date:date-20)>active)return []
-    return [event(date,3,4,[0,0,0,value]),event(date,4,same?4:7,[0,0,0,-value])]
-  })
-  return waveReadings(days)[3].joint
-}
-
-test("絆の旬選択｜31日月は40/10が42/11より大きい（同日7日で割らない）",()=>{
-  for(const same of [false,true]){
-    const best=selectedThird(31,[10,4,same],[7,6,same])
-    assert.match(best.text,/^上旬/)
-    assert.match(best.proof,/^上旬/)
-  }
-})
-
-test("絆の旬選択｜2月は上旬の40/10より下旬の36/8・38/9を優先",()=>{
-  for(const same of [false,true]){
-    for(const [length,active,value] of [[28,6,6],[29,8,4.75]]){
-      const best=selectedThird(length,[10,4,same],[active,value,same])
-      assert.match(best.text,/^下旬/)
-      assert.match(best.proof,/^下旬/)
-    }
-  }
-})
-
-test("絆の旬選択｜同室優先、日平均が同じなら同日数、さらに同じなら先の旬",()=>{
-  assert.match(selectedThird(31,[10,6,false],[11,3,true]).text,/^下旬/)
-  assert.match(selectedThird(28,[5,8,false],[8,4,false]).text,/^下旬/)
-  assert.match(selectedThird(30,[10,4,true],[10,4,true]).text,/^上旬/)
-})
-
-test("全15年の絆の代表旬を暦日数の交差積で検算し、旧合計順位との差を確認",()=>{
-  let checked=0,changed=0
-  for(const year of years)for(const m of model.series("love",year)){
-    const texts=posts(m,"love")
-    for(const [sign,r] of m.rows.entries()){
-      const candidates=thirds(r.direct).flatMap((slice,index)=>{
-        const signal=bondSignals(slice)
-        const list=signal.ordinary?[...signal.same,signal]:signal.same
-        return list.map(c=>({index,days:slice.length,room:!!c.house,
-          amount:Math.min(c.p,c.n),overlap:c.dates.length}))
-      })
-      if(!candidates.length)continue
-      const pool=candidates.some(c=>c.room)?candidates.filter(c=>c.room):candidates
-      const best=average=>pool.reduce((a,b)=>{
-        const difference=average?a.amount*b.days-b.amount*a.days:a.amount-b.amount
-        return (difference||a.overlap-b.overlap)>=0?a:b
-      }).index
-      const selected=best(true)
-      const label=["上旬","中旬","下旬"][selected]
-      const bond=waveReadings(r.direct)[3]
-      assert.ok(bond.text.startsWith(label))
-      assert.ok(bond.proof[0].startsWith(label))
-      assert.ok(texts[sign].body.includes(bond.text))
-      checked++
-      if(selected!==best(false))changed++
-    }
-  }
-  assert.deepEqual({checked,changed},{checked:758,changed:12})
-})
-
-// Independent of the production multiplier, group distribution and normalization.
-function scalar(pos,i){
-  const b=db.bodies[i]
-  const distance=(a,c)=>Math.min(Math.abs(pos[a]-pos[c]),360-Math.abs(pos[a]-pos[c]))
-  function candidate(d,pct){
-    const fraction=d<=b.full?1:d>=b.end?0:(b.end-d)/(b.end-b.full)
-    return (b.single+(pct-b.single)*fraction)/100
-  }
-  let best=b.single/100
-  for(let j=0;j<10;j++)if(i!==j){
-    const d=distance(i,j)
-    best=Math.max(best,candidate(d,b.pair))
-    if(d<b.end)for(let k=0;k<j;k++)if(i!==k)
-      best=Math.max(best,candidate(Math.max(d,distance(i,k),distance(j,k)),b.triple))
-  }
-  return best
-}
-
-test("15年・日別の全寄与と月旬の4波、絆候補数、人生プラン全得点と投稿文の旧版照合",()=>{
-  const ph=createHash("sha256"),lh=createHash("sha256")
-  let normal=0,extra=0,count=0
-  const previous=[]
+test("15年の全日・全旬・全月、採用配置と根拠、逆風17通り、投稿文の反復",()=>{
+  let unscored=0,adverse=0,days=0,months=0,positive=0,charged=0,excluded=0,clipped=0,compared=0,repeated=0,similar=0
+  const previous=[],rules=new Set()
   const withoutDates=s=>s.replace(/(上旬|中旬|下旬)(の)?|今月|[\d〜]+日(ごろ)?(から|まで|は)?|[は]?、/g,"")
-  let repeated=0,similar=0,compared=0
-  for(const year of years){
-    for(const m of model.series("love",year)){
-      lh.update(JSON.stringify(m.rows.map(r=>[r.scores[1],r.scores[3],r.parts.map(v=>[v[1],v[3]])])))
-      const refs=m.rows.map(()=>[])
-      for(let d=1;d<=new Date(Date.UTC(year,m.month+1,0)).getUTCDate();d++){
-        const off=(Date.UTC(year,m.month,d)-Date.UTC(1952,0,1))/86400000*48+36
-        const pos=sky.slice(off,off+10),scale=Array.from(pos,(_,i)=>scalar(pos,i))
-        for(const [s,r] of m.rows.entries()){
-          const totals=[]
-          for(let a=0;a<4;a++){
-            let group=0,rest=0
-            const basis=db.bodies.map((b,i)=>{
-              const h=(Math.floor(pos[i]/30)+12-s)%12
-              const [p,n]=b.points[a],[u,v]=db.houses[h][a]
-              const point=(p*u-n*v)*scale[i]
-              const inGroup=(a===0&&h===0)||(a===2&&(h===0||h===2))
-              if(inGroup)group+=point
-              else rest+=point
-              return {h,inGroup,point}
-            })
-            const k=a===0?6:4
-            totals.push(rest+group*k/(k+Math.abs(group)))
-            for(const [i,{h,inGroup,point}] of basis.entries()){
-              const e=r.direct[d-1][i]
-              assert.equal(h+1,e.house)
-              assert.equal(e.date,d)
-              near(e.v[a],inGroup?point*k/(k+Math.abs(group)):point)
-            }
-          }
-          refs[s].push(totals)
-        }
+  for(const year of years)for(const period of model.series("love",year)){
+    const texts=posts(period,"love")
+    assert.equal(new Set(texts.map(t=>t.body)).size,12)
+    for(const [s,row] of period.rows.entries()){
+      months++
+      const {body}=texts[s]
+      if(previous[s]){
+        compared++
+        if(previous[s]===body)repeated++
+        if(withoutDates(previous[s])===withoutDates(body))similar++
       }
-      for(let j=-1;j<3;j++)for(let a=0;a<4;a++){
-        const means=refs.map(days=>{
-          const part=j<0?days:days.slice(j*10,j===2?undefined:j*10+10)
-          return part.reduce((n,v)=>n+v[a],0)/part.length
-        })
-        const average=means.reduce((n,x)=>n+x)/12
-        for(const [s,r] of m.rows.entries()){
-          near((j<0?r.scores:r.parts[j])[a],50+(means[s]-average)*2.5)
-          count++
+      previous[s]=body
+      const n=row.direct.length
+      assert.equal(n,new Date(Date.UTC(year,period.month+1,0)).getUTCDate())
+      const evidence=waveReadings(row.direct)
+      for(const [k,list] of contributors(row.direct).entries()){
+        near(list.reduce((v,g)=>v+g.total,0)/n+50,row.scores[k])
+        const {text,proof,risk}=evidence[k]
+        if(!list.length){
+          unscored++
+          assert.deepEqual(proof,[])
+          assert.match(text,/直接働く配置はありません/)
+          near(row.scores[k],50)
         }
+        if(risk){
+          adverse++
+          assert.ok(proof.some(p=>p.includes(placement(risk))))
+        }
+        for(const line of proof)assert.ok(list.some(g=>line.includes(placement(g))))
+        assert.doesNotMatch(text+proof.join(""),/undefined|NaN|（[＋−]0）/)
+        assert.equal(Boolean(risk),list.some(g=>g.total<0))
+        for(const g of list.filter(g=>g.total<0)){
+          const span=g.first===g.last?g.first:g.first+"〜"+g.last
+          assert.ok(proof.some(p=>p.startsWith(span+"日 逆風 "+placement(g)+"（−")))
+        }
+        const avg=days=>days.reduce((v,d)=>v+d.scores[k],0)/days.length
+        near(row.scores[k],avg(row.direct))
+        for(const [i,p] of row.parts.entries())near(p[k],avg(row.direct.slice(i*10,i===2?n:(i+1)*10)))
       }
-      for(const [s,{body}] of posts(m,"love").entries()){
-        assert.doesNotMatch(body,/12星座の平均|日平均|打ち消し/)
-        if(previous[s]){
-          compared++
-          if(body===previous[s])repeated++
-          if(withoutDates(body)===withoutDates(previous[s]))similar++
+      for(const d of row.direct){
+        days++
+        for(const e of d.audit){
+          if(!e.rate){excluded++;assert.ok(!d.events.includes(e));continue}
+          charged++
+          assert.ok(d.events.includes(e))
+          assert.ok(headwinds.some(r=>["id","k","pair","u","v","angle"].every(key=>r[key]===e[key])))
+          rules.add([e.id,e.u,e.v].join())
+          near(e.points,-e.magnitude*e.rate*(["B12","E05"].includes(e.id) ? .5 : 1))
         }
-        previous[s]=body
-      }
-      for(const r of m.rows){
-        near(withTotal(r.scores)[4],r.scores.reduce((a,b)=>a+b)/4)
-        for(const slice of thirds(r.direct)){
-          const b=bondSignals(slice)
-          if(b.ordinary)normal++
-          else if(b.same.length)extra++
+        const sum=[50,50,50,50]
+        for(const e of d.events){
+          assert.ok(e.points!==0&&Number.isFinite(e.points))
+          assert.equal(e.points<0,Boolean(e.id))
+          if(e.j!=null&&!e.id)positive++
+          sum[e.k]+=e.points
         }
+        for(const [k,value] of sum.entries()){
+          if(value>100||value<0)clipped++
+          near(d.scores[k],Math.max(0,Math.min(100,value)))
+          near(d.scores[k]-value,d.adjustment[k])
+        }
+        assert.ok(d.scores[1]>=50)
       }
     }
-    for(const g of goals.keys())for(const p of model.series("plan",Math.min(year,2036),g).filter(p=>p.year===year))
-      ph.update(JSON.stringify([p,posts(p,"plan",g)]))
   }
-  console.log({normal,extra,count,compared,adjacentRepeats:repeated,similar})
+  console.log({months,days,positive,charged,excluded,clipped,compared,repeated,similar})
+  assert.deepEqual([months,days,positive,charged,excluded,rules.size],[2160,65748,52362,1758,18,17])
+  assert.deepEqual([clipped,unscored,adverse],[946,619,404])
   assert.equal(compared,2148)
   assert.ok(repeated<=3&&similar<=178)
-  assert.deepEqual({normal,extra,count},{normal:1270,extra:124,count:34560})
+})
+
+test("人生プラン全11種の四半期点・内訳・投稿文は従来版と同一",()=>{
+  const ph=createHash("sha256")
+  for(const year of years)for(const g of goals.keys())
+    for(const p of model.series("plan",Math.min(year,2036),g).filter(p=>p.year===year))
+      ph.update(JSON.stringify([p,posts(p,"plan",g)]))
   assert.equal(ph.digest("hex"),"8b3844b5d1c873f2f4298f764d07ff42054d79a5cd863f002ac68b4a724f4709")
-  assert.equal(lh.digest("hex"),"71d21b8c874e285d93f7e96d8a12a2a7382d63e1ea0d3c2e4300e874e26213a9")
 })

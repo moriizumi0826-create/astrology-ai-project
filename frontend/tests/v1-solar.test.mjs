@@ -11,14 +11,14 @@ const close=(x,y)=>assert.ok(Math.abs(x-y)<1e-8,x+" vs "+y)
 test('太陽星座｜指定3例と月別・四半期別の実数',()=>{
   const [january]=model.series('love',2027)
   assert.deepEqual(january.rows.slice(0,2).map(row=>row.scores.map(x=>+x.toFixed(2))),
-    [[60.01,52.85,45.43,48.27],[44.20,41.18,49.67,73.98]])
+    [[62.52,82.19,52.47,54.99],[54.26,70.50,60.90,73.43]])
   const original=model.series('plan',2027,goals.indexOf('結婚'))[0]
   assert.deepEqual(original.rows.slice(0,2).map(row=>row.parts[0].slice(0,4).map(x=>+x.toFixed(2))),
     [[56.04,52.85,33.03,48.27],[43.46,41.18,47.82,73.98]])
   close(model.series('plan',2027,goals.indexOf('転職'))[0].rows[2].scores[0],63.86259357)
 })
 
-test('太陽星座｜全期間の12星座平均・全11種と投稿の対応',()=>{
+test('太陽星座｜全期間の恋愛の日平均・人生プラン12星座平均・全11種と投稿の対応',()=>{
   assert.equal(goals.length,11)
   assert.equal(signs.length,12)
   assert.equal(years.length,15)
@@ -40,6 +40,11 @@ test('太陽星座｜全期間の12星座平均・全11種と投稿の対応',()
     const expected=kind==='love'?4:1
     assert.equal(period.rows.length,12)
     assert.equal(period.rows[0].scores.length,expected)
+    if(kind==="love"){
+      for(const r of period.rows)for(const [a,value] of r.scores.entries())
+        close(value,r.direct.reduce((sum,d)=>sum+d.scores[a],0)/r.direct.length)
+      return
+    }
     for(let i=0;i<expected;i++)
       close(period.rows.reduce((sum,row)=>sum+row.scores[i],0)/12,50)
   }
@@ -60,8 +65,7 @@ test('太陽星座｜全期間の12星座平均・全11種と投稿の対応',()
           for(let j=0;j<3;j++){
             const m=q.month+j
             const n=new Date(Date.UTC(year,m+1,0)).getUTCDate()
-            const wave=months[m].rows[i].scores
-            for(const a of [1,3])close(parts[j][a],wave[a])
+            for(let a=0;a<4;a++)close(q.rows.reduce((v,r)=>v+r.parts[j][a],0)/12,50)
             sum+=n*(parts[j][2]+parts[j][3])/2
             days+=n
           }

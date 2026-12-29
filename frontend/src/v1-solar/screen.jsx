@@ -152,9 +152,10 @@ function Forecast({model,kind}){
     </section>
     {love&&<details className="sun-evidence">
       <summary>4つの波と星の配置</summary>
-      <p className="sun-note">グラフは12星座の平均が50点です。下の＋と−は配置ごとの働きで、日平均はその配置が続いた日の平均です。</p>
+      <p className="sun-note">毎日50点を基準に、星の配置に応じて加減します。グラフはその月の平均点、括弧内は主な配置が月の平均点に与えた影響です。</p>
       {readings.map(({text,proof},i)=><section key={i}>
         <h3 style={{color:colors[i]}}>{names[i]}</h3>
+        <div>{period.rows[sign].parts.map((part,j)=>["上旬","中旬","下旬"][j]+" "+part[i].toFixed(2)).join("　")}</div>
         <p>{text}</p>
         {proof.map(line=><div key={line}>{line}</div>)}
       </section>)}
