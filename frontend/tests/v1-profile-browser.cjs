@@ -15,14 +15,15 @@ async function expected(){
   assert.notEqual(birthPlace('埼玉県').latitude,requested.latitude)
   const {parseWeights}=await import('../src/v1-money-data.mjs')
   const {timeline}=await import('../src/v1-money-score.mjs')
-  const love=await import('../src/v1-love/model.mjs')
+  const {timeCharts,timedForecast}=await import('../src/v1-love/timed.mjs')
   const {weights}=await import('../src/v1-love/weights.mjs')
   const plan=await import('../src/v1-plan-core.mjs')
   const csv=bytes('v1-shared/weights.csv')
   const sky=new Float64Array(bytes('v1-money-sky.bin'))
   const today=Date.parse(new Date(Date.now()+9*3600000).toISOString().slice(0,10))
   const period=timeline({sky,weights:parseWeights(new TextDecoder().decode(csv))},requested).periods.find(p=>p.end>today)
-  const ls=new Float32Array(bytes('v1-love.bin')), lw=await weights(csv)
+  const ls=new Float32Array(bytes('v1-love.bin'))
+  await weights(csv)
   const ps=new Float32Array(bytes('v1-plan/sky.bin')), pw=await plan.weights(csv)
   const {date,time,latitude,longitude}=requested
   const natal=plan.birth(ps,date,time,latitude,longitude)
@@ -37,7 +38,7 @@ async function expected(){
     place:initialBirth.place,
     money:scores(period.values),
     love:year=>{
-      const first=love.forecast(ls,lw,love.birth(ls,date,time,requested),year)[0]
+      const first=timedForecast(ls,timeCharts(ls,requested,true),year)[0]
       return [...scores(first),(first.reduce((sum,x)=>sum+x.score,0)/4).toFixed(1)]
     },
     plan:displayed.map(s=>[s.label,s.score.toFixed(1),s.plus.toFixed(1),s.minus.toFixed(1)])

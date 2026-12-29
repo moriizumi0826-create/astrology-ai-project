@@ -24,7 +24,7 @@ export const pairs=definitions.map((waves,index)=>{
   })}
 })
 
-function matches(positions,b){
+export function matches(positions,b){
   const hs=positions.map(x=>solarHouse(x,b.sun))
   const hits=[]
   for(const pair of pairs){
@@ -58,7 +58,7 @@ export function candidate(day,hs,x,q,limit,tag,proof=[]){
 
 // Resolve independent anchors first. A supported candidate cannot in turn
 // provide evidence for a third one.
-function resolve(day,hs,hits){
+export function resolve(day,hs,hits){
   const pools=related.map(()=>[]),anchors=related.map(()=>[]),pending=[]
   for(const x of hits){
     if(x.hard)continue
