@@ -23,9 +23,12 @@ function evidence(e,day){
   const origin=e.kind==='axis'?'対人関係の軸':e.extra?(e.solar?'ソーラー':'ネイタル')+e.room+'室の働き':
     e.room?'ネイタル'+e.room+'室':e.j===1?'出生の月との角度':e.tag==='関連室で決定'?'ソーラー'+e.h+'室の働き':'出生天体との角度'
   const body=e.j===10?'':'、出生天体 '+house(e.u)+'／'+house(e.nh)
+  const a=e.aspect
   const note=[e.topic||e.group,origin,anchor?'裏付けは'+place(anchor):'',
     e.factor>1?'1.25倍':'',e.overlap===.5?'太陽星座と重なり半分':'',
-    e.rank===2?'2位で半分':''].filter(Boolean)
+    e.rank===2?'元点は2位で半分':'',
+    a?'元点 '+sign(a.original)+' × 基本 '+a.basic.toFixed(2)+' × 滞在 '+a.stay.toFixed(2)+
+      ' × 角度 '+a.exact.toFixed(2)+'（上限前 '+sign(e.add)+'）':''].filter(Boolean)
   return '<p><strong>'+e.day+'日　'+place(e)+'　'+together(sign(e.net))+'</strong><br>'+
     '運行天体 '+house(e.h)+'／'+house(e.ph)+body+'<br>'+note.join('・')+'</p>'
 }

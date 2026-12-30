@@ -1,13 +1,15 @@
 // Read-only local audit. Neither fixture directory nor its output is shipped.
 import assert from 'node:assert/strict'
 import {join} from 'node:path'
-import {dayResult} from '../src/v1-love/timed.mjs'
 import {stays} from '../src/v1-love/timed-align.mjs'
 import {timedReading} from '../src/v1-love/timed-reading.mjs'
 import {planets,names} from '../src/v1-love/weights.mjs'
 import {loveMonth} from '../src/v1-solar/direct.mjs'
 import {withTotal} from '../src/v1-love/waves.mjs'
+// This fixture predates the aspect weights. Current scores: v1-love-aspects-check.mjs.
+import {old as baseline} from './v1-love-before-aspects.mjs'
 import {timeCharts,timedForecast} from '../src/v1-love/timed.mjs'
+const {dayResult}=baseline
 import {readFileSync} from 'node:fs'
 import {initialBirth} from '../src/v1-profile.mjs'
 const data=new Float32Array(Uint8Array.from(readFileSync('public/v1-love.bin')).buffer)
@@ -75,43 +77,47 @@ function expected(d,k){
 function check(timed,initial){
   let d=0,m=0,boost=0,cut=0
   const changed=[0,0,0,0,0],means=changed.slice()
-  for(let y=2026;y<=2040;y++)for(const [month,row] of timedForecast(data,timed,y).entries()){
-    const {direct}=loveMonth(data,y,month)[timed[0].sun]
-    const sums=[0,0,0,0]
-    for(const [t,source] of direct.entries()){
-      const day=row[0].direct[t]
-      let target=fixture[d]
-      if(initial){
-        const stay=ks.map(k=>expected(d,k))
-        for(const k of ks)for(const i of bodies){
-          const value=day.events.find(e=>e.mode&&e.i===i&&e.k===k)?.points??0
-          near(value,stay[k][i],[d,k,i])
+  for(let y=2026;y<=2040;y++){
+    const live=timedForecast(data,timed,y)
+    for(const [month,row] of baseline.timedForecast(data,timed,y).entries()){
+    assert.deepEqual(live[month][0].direct,row[0].direct)
+      const {direct}=loveMonth(data,y,month)[timed[0].sun]
+      const sums=[0,0,0,0]
+      for(const [t,source] of direct.entries()){
+        const day=row[0].direct[t]
+        let target=fixture[d]
+        if(initial){
+          const stay=ks.map(k=>expected(d,k))
+          for(const k of ks)for(const i of bodies){
+            const value=day.events.find(e=>e.mode&&e.i===i&&e.k===k)?.points??0
+            near(value,stay[k][i],[d,k,i])
+          }
+          const groups=[stay.map(list=>list.reduce((a,b)=>a+b,0)),rows[d].good,rows[d].bad]
+          const scores=ks.map(k=>clip(50+groups[0][k]+groups[1][k]+groups[2][k]))
+          const p=(Date.UTC(y,month,t+1)-Date.UTC(1952,0,1))/86400000*48+36
+          const vals=dayResult({...source,groups,scores},Array.from(data.subarray(p,p+10)),timed).map(r=>r.score)
+          target={groups,base:scores,vals}
         }
-        const groups=[stay.map(list=>list.reduce((a,b)=>a+b,0)),rows[d].good,rows[d].bad]
-        const scores=ks.map(k=>clip(50+groups[0][k]+groups[1][k]+groups[2][k]))
-        const p=(Date.UTC(y,month,t+1)-Date.UTC(1952,0,1))/86400000*48+36
-        const vals=dayResult({...source,groups,scores},Array.from(data.subarray(p,p+10)),timed).map(r=>r.score)
-        target={groups,base:scores,vals}
+        for(const e of day.events)if(e.aligned)e.points>0?boost++:cut++
+        for(const k of ks){
+          const r=row[k].days[t]
+          day.groups.forEach((v,i)=>near(v[k],target.groups[i][k],[d,k,i]))
+          near(r.base,target.base[k],[d,k])
+          near(r.prior,target.vals[k],[d,k])
+          near(r.base+r.events.reduce((v,e)=>v+e.net,0),r.prior,'ledger')
+          sums[k]+=target.vals[k]
+        }
+        d++
       }
-      for(const e of day.events)if(e.aligned)e.points>0?boost++:cut++
-      for(const k of ks){
-        const r=row[k].days[t]
-        day.groups.forEach((v,i)=>near(v[k],target.groups[i][k],[d,k,i]))
-        near(r.base,target.base[k],[d,k])
-        near(r.prior,target.vals[k],[d,k])
-        near(r.base+r.events.reduce((v,e)=>v+e.net,0),r.prior,'ledger')
-        sums[k]+=target.vals[k]
-      }
-      d++
+      const scores=withTotal(row.map(r=>r.prior))
+      withTotal(sums.map(x=>x/direct.length)).forEach((v,k)=>{
+        near(scores[k],v,[m,k])
+        if(initial&&Math.abs(v-old[m][k])>1e-8)changed[k]++
+        means[k]+=v/180
+      })
+      row.forEach((r,k)=>assert.doesNotMatch(timedReading(r,k,month+1,1),/undefined|NaN/))
+      m++
     }
-    const scores=withTotal(row.map(r=>r.prior))
-    withTotal(sums.map(x=>x/direct.length)).forEach((v,k)=>{
-      near(scores[k],v,[m,k])
-      if(initial&&Math.abs(v-old[m][k])>1e-8)changed[k]++
-      means[k]+=v/180
-    })
-    row.forEach((r,k)=>assert.doesNotMatch(timedReading(r,k,month+1,1),/undefined|NaN/))
-    m++
   }
   assert.equal(d,5479)
   assert.equal(m,180)

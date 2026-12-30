@@ -6,7 +6,18 @@ import {dateForecast} from '../src/v1-love/date-only.mjs'
 import {withTotal} from '../src/v1-love/waves.mjs'
 import {timedReading} from '../src/v1-love/timed-reading.mjs'
 import {loveMonth} from '../src/v1-solar/direct.mjs'
-import {timeCharts,dayResult} from '../src/v1-love/timed.mjs'
+// This fixture predates the aspect weights. Current scores: v1-love-aspects-check.mjs.
+import {old as baseline} from './v1-love-before-aspects.mjs'
+import {timeCharts,dayResult as currentDay} from '../src/v1-love/timed.mjs'
+function dayResult(...args){
+  const rows=baseline.dayResult(...args),now=currentDay(...args)
+  rows.forEach((r,k)=>{
+    near(now[k].before,r.before,'before dual selection')
+    assert.equal(now[k].held,r.held)
+    for(const e of r.events)assert.ok(now[k].events.some(t=>t.num===e.num))
+  })
+  return rows
+}
 import {readFileSync} from 'node:fs'
 import {initialBirth} from '../src/v1-profile.mjs'
 const data=new Float32Array(Uint8Array.from(readFileSync('public/v1-love.bin')).buffer)

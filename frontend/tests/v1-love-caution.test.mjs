@@ -81,9 +81,9 @@ test('approved May comparisons, daily and monthly figures',()=>{
   const charts=timeCharts(sky,initialBirth,true)
   const may=y=>timedForecast(sky,charts,y)[4]
   const total=row=>withTotal(row.map(r=>r.score))[4].toFixed(5)
-  assert.equal(total(may(2033)),'80.18801')
+  assert.equal(total(may(2033)),'80.23580')
   const row=may(2036)
-  assert.equal(total(row),'49.98424')
+  assert.equal(total(row),'49.73521')
   near(row[0].days[3].score,74.78997640609742)
   assert.equal(row[1].days[3].score,47.75)
   assert.equal(row[1].days[3].penalties.length,3)

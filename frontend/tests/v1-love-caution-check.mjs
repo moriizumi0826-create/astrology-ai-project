@@ -6,6 +6,8 @@ import {withTotal} from '../src/v1-love/waves.mjs'
 import {timedReading} from '../src/v1-love/timed-reading.mjs'
 import {natalRules,transitRule} from '../src/v1-love/caution.mjs'
 import {stays} from '../src/v1-love/caution-rules.mjs'
+// This fixture predates the aspect weights. Current scores: v1-love-aspects-check.mjs.
+import {old as baseline} from './v1-love-before-aspects.mjs'
 import {timeCharts,timedForecast} from '../src/v1-love/timed.mjs'
 import {readFileSync} from 'node:fs'
 import {initialBirth} from '../src/v1-profile.mjs'
@@ -50,7 +52,8 @@ const near=(x,y,tag)=>{
 }
 const key=e=>[e.g??e.group,e.name,e.side,e.fac].join('/')
 for(let y=2026;y<=2040;y++){
-  for(const [month,row] of timedForecast(data,charts,y).entries()){
+  const live=timedForecast(data,charts,y)
+  for(const [month,row] of baseline.timedForecast(data,charts,y).entries()){
     const n=row[0].days.length,sums=[0,0,0,0]
     for(let i=0;i<n;i++,d++){
       const ref=raw[d]
@@ -58,6 +61,7 @@ for(let y=2026;y<=2040;y++){
       for(const [k,wave] of row.entries()){
         const day=wave.days[i],events=ref.es.filter(e=>e.k===k),a=ref.A[k]
         const tag=ref.date+' '+k
+        assert.deepEqual(live[month][k].days[i].penalties.map(key).sort(),events.map(key).sort(),tag)
         near(day.positive,a,tag+' positive')
         near(day.prior,ref.before[k],tag+' prior')
         assert.deepEqual(day.penalties.map(key).sort(),events.map(key).sort(),tag)

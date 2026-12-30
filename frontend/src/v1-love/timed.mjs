@@ -1,10 +1,11 @@
-import {natalHouse} from '../v1-houses.mjs'
-import {birth} from './model.mjs'
+import {natalHouse,solarHouse} from '../v1-houses.mjs'
+import {birth,error} from './model.mjs'
 import {cautions,deduct} from './caution.mjs'
+import {reweight} from './timed-aspects.mjs'
 import {alignedMonth} from './timed-align.mjs'
 import {baseFrame,clip,pair,sum} from './timed-base.mjs'
 import {extend,apply} from './timed-houses.mjs'
-import {solve,intersect} from './timed-dual.mjs'
+import {solve,intersect,relationshipSlots} from './timed-dual.mjs'
 
 export function timeCharts(data,profile,window=false){
   const {date,time}=profile
@@ -48,18 +49,37 @@ export function dayResult(day,positions,charts){
     return list
   }
   const stable=(house,get)=>charts.every(c=>natalHouse(get(c),c.cusps)===house)?house:null
+  const slots=f.slots.map((list,k)=>{
+    const positive=wins[k]?.rows??placed(list.filter(e=>e.rank>0))
+    return positive.concat(list.filter(e=>e.rank<0))
+  })
+  const prior=slots.map(sum)
+  // Never re-open a held route or add evidence to a saturated wave.
+  const open=f.raw.map((raw,k)=>clip(raw)+(wins[k]?.inc??0)<100&&(!selected[k]||!!wins[k]))
+  relationshipSlots(f,slots,x=>{
+    const {i,j}=x.rules[0]
+    if(!stable(x.r,()=>positions[i]))return
+    let err=x.err
+    for(const chart of charts){
+      if(solarHouse(chart.ranges[j][0],chart.sun)!==x.u)return
+      err=Math.max(err,error(positions[i],chart.ranges[j],x.a))
+      if(err>=x.ref)return
+    }
+    return {...x,err,ratio:1-err/x.ref}
+  },open)
   return f.raw.map((raw,k)=>{
     const before=clip(raw),win=wins[k]
-    const score=clip(before+(win?.inc??0))
-    const minus=f.slots[k].filter(e=>e.rank<0)
-    const items=win?win.rows.concat(minus):placed(f.slots[k].filter(e=>e.rank>0)).concat(minus)
-    const total=sum(items)
+    const items=slots[k],total=sum(items)
+    const change=win?.inc??0
+    const gain=total-prior[k]
+    const score=clip(before+change)
+    const result=gain>0?Math.max(score,clip(raw+change+gain)):score
     const events=items.map(e=>({
       ...e,day:day.date,ph:stable(f.ph[e.i],()=>positions[e.i]),
       nh:e.j===10?null:stable(f.nh[e.j],c=>c.ranges[e.j][0]),
-      net:total?e.add*(score-day.scores[k])/total:0
+      net:total?e.add*(result-day.scores[k])/total:0
     }))
-    return {score,before,events,change:win?.inc??0,held:!!selected[k]&&!win,base:day.scores[k]}
+    return {score:result,before,events,change:gain>0?result-before:change,held:!!selected[k]&&!win,base:day.scores[k]}
   })
 }
 
@@ -71,7 +91,7 @@ export function timedForecast(data,charts,year){
     const daily=calendar.map(frame=>{
       const original=dayResult(frame.scoring,frame.positions,charts)
       const items=cautions(frame,charts)
-      return original.map((day,k)=>deduct(day,frame.display.groups,k,items[k]))
+      return original.map((day,k)=>deduct(reweight(day,k,frame,charts),frame.display.groups,k,items[k]))
     })
     return daily[0].map((_,k)=>{
       const days=daily.map(row=>row[k])

@@ -1,3 +1,4 @@
+import {actions,fillRoles} from './relationship.mjs'
 import {candidate} from './date-only.mjs'
 import {gates} from './birth-rules.mjs'
 import {active,clip,pair,sum} from './timed-base.mjs'
@@ -41,13 +42,17 @@ function offer(f,x,r,k,topic,force){
   return {...e,proof:[],aux,topic,room:r,solar,extra:true,worth:kind==='jupiter'?e.val/2:e.val}
 }
 
+function existingRoute(x){
+  const p=pair(x.rules[0])
+  return routes.find(([ids,h,,,r])=>ids.includes(p)&&
+    ((h===x.h&&r===x.r)||(r===x.h&&h===x.r)))
+}
+
 export function distinct(f){
   const options=[]
   for(const x of f.hits){
     if(x.h===x.r)continue
-    const p=pair(x.rules[0])
-    const route=routes.find(([ids,h,,,r])=>ids.includes(p)&&
-      ((h===x.h&&r===x.r)||(r===x.h&&h===x.r)))
+    const route=existingRoute(x)
     if(!route)continue
     const [,h,k,t,r,l,u,force]=route
     const a=offer(f,x,h,k,t,force),b=offer(f,x,r,l,u,force)
@@ -118,4 +123,29 @@ export function intersect(wins,next){
     else if(w.inc>next[k].inc)wins[k]=next[k]
   })
   return wins
+}
+
+// Review unused house roles only after the original dual and auxiliary
+// decisions are final. Never re-open a route reserved for that solver.
+export function relationshipSlots(f,slots,stableHit,open){
+  const offers=slots.map(()=>[])
+  const used=slots.flat().filter(e=>e.rank>0)
+  for(const hit of f.hits){
+    if(existingRoute(hit))continue
+    const roles=actions(hit)
+    if(!roles.length)continue
+    const previous=used.filter(e=>pair(e)===pair(hit.rules[0]))
+    if(previous.length&&(roles.length===1||!roles.some(({q})=>previous.some(e=>e.num===q.num))))continue
+    const x=stableHit(hit)
+    if(!x)continue
+    for(const {q,room} of roles){
+      if(!open[q.k]||previous.some(e=>e.num===q.num))continue
+      const solar=room===x.h
+      // Do not promote a helper or a special reduced route to full strength.
+      if(!solar&&['help','jupiter'].includes(role(q,room)))continue
+      const e=candidate(f.day,f.hs,x,q,q.limit,'関連室で決定')
+      if(e.val>0)offers[q.k].push({...e,topic:q.brief,route:true,extra:true,solar,room})
+    }
+  }
+  slots.forEach((pool,k)=>fillRoles(pool,offers[k]))
 }

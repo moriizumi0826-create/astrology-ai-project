@@ -73,9 +73,9 @@ export function sensitivity(a){
 export function deduct(day,groups,k,items){
   const prior=day.score
   const negative=day.events.reduce((v,e)=>v+Math.min(0,e.add),groups[2][k])
-  const positive=prior===100
+  const positive=prior===100&&day.subtotal==null
     ?day.events.reduce((v,e)=>v+Math.max(0,e.add),groups[0][k]+groups[1][k])
-    :Math.max(0,prior-50-negative)
+    :Math.max(0,(day.subtotal??prior)-50-negative)
   const rate=sensitivity(positive)
   const penalties=items.map(e=>({...e,amount:.75*e.fac*rate}))
   const cost=penalties.reduce((v,e)=>v+e.amount,0)

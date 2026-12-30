@@ -83,7 +83,7 @@ async function check(browser,width){
     await choose(28)
     await verify(2027,4,28)
     const april=await scores()
-    if(kind==='timed')assert.equal(april[4],'74.08')
+    if(kind==='timed')assert.equal(april[4],'74.04')
     assert.notDeepEqual(april,annual)
     assert.equal(await text(),monthly)
     await tap(step.first());await verify(2027,4,27)
@@ -123,10 +123,20 @@ async function check(browser,width){
     await plot.press('Home');await verify(2028,3,1)
     await plot.press('ArrowRight');await verify(2028,3,2)
     await plot.press('ArrowLeft');await verify(2028,3,1)
+    if(kind==='timed'){
+      await month(9);await choose(15);await verify(2028,9,15)
+      assert.deepEqual(await scores(),['77.12','95.30','99.70','51.09','80.80'])
+      await shot('september15')
+    }
     await year.selectOption('2027')
+    if(kind==='timed'){
+      await month(9);await choose(28);await verify(2027,9,28)
+      assert.deepEqual(await scores(),['59.52','60.99','79.24','69.74','67.37'])
+      await shot('september28')
+    }
     await month(10);await choose(11);await verify(2027,10,11)
     const october=await scores()
-    if(kind==='timed')assert.equal(october[4],'71.38')
+    if(kind==='timed')assert.equal(october[4],'73.82')
     if(solar){
       const sign=page.locator('.sun-filters select').first()
       await sign.selectOption('0')
@@ -147,7 +157,7 @@ async function check(browser,width){
       await click('.sun-top button')
       await page.waitForSelector('.sun-mode',{state:'detached'})
       assert.equal(await page.innerText('#period strong'),'2027年10月11日')
-      assert.equal(await page.locator('#legend b').last().innerText(),'71.38')
+      assert.equal(await page.locator('#legend b').last().innerText(),'73.82')
       await click('#open-sun')
       await verify(2027,10,12)
       await click('.sun-top button')
@@ -157,7 +167,7 @@ async function check(browser,width){
   }
   await unknown()
   assert.equal(await page.innerText('#period strong'),'2027年10月11日')
-  assert.equal(await page.locator('#legend b').last().innerText(),'71.38')
+  assert.equal(await page.locator('#legend b').last().innerText(),'73.82')
   assert.deepEqual(errors,[])
   await page.close()
 }

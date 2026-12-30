@@ -4,7 +4,9 @@ import {readFileSync} from 'node:fs'
 import {initialBirth} from '../src/v1-profile.mjs'
 import {birth} from '../src/v1-love/model.mjs'
 import {dateForecast} from '../src/v1-love/date-only.mjs'
-import {timedForecast,timeCharts} from '../src/v1-love/timed.mjs'
+// This fixture predates the aspect weights. Current scores: v1-love-aspects-check.mjs.
+import {old as baseline} from './v1-love-before-aspects.mjs'
+import {timeCharts,timedForecast} from '../src/v1-love/timed.mjs'
 import {solarModel} from '../src/v1-solar/model.mjs'
 import {dailyView} from '../src/v1-love/daily.mjs'
 import {withTotal} from '../src/v1-love/waves.mjs'
@@ -17,6 +19,7 @@ const sample=JSON.parse(readFileSync(process.argv[2],'utf8'))
 let checked=0,months=0,max=0,delta=0
 for(let y=2026;y<=2040;y++){
   const s=solar.series('love',y),b=dateForecast(data,unknown,y),c=timedForecast(data,timed,y)
+  const historical=y===2027?baseline.timedForecast(data,timed,y):null
   for(let m=0;m<12;m++){
     const rows=[s[m].rows[5],b[m],c[m],...s[m].rows.filter((_,i)=>i!==5)]
     for(const [j,row] of rows.entries()){
@@ -33,7 +36,7 @@ for(let y=2026;y<=2040;y++){
       const expected=sample[m][j]
       assert.equal(day,expected.length)
       for(let d=0;d<day;d++){
-        const view=dailyView(y,m,d+1,row)
+        const view=dailyView(y,m,d+1,j===2?historical[m]:row)
         for(const [k,v] of view.scores.entries()){
           assert.ok(Number.isFinite(v))
           const diff=Math.abs(expected[d][k]-v)

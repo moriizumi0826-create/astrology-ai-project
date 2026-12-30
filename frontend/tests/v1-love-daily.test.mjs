@@ -24,9 +24,9 @@ test('use the daily score, with no rescaling, zero substitution or premature rou
   personal[0]=null
   assert.deepEqual(dailyView(2027,0,1,personal).scores,[null,76.25,0,100,null])
 })
-test('timed chart uses the actual daily totals for April and October',()=>{
+test('timed chart uses the actual daily totals for April, September and October',()=>{
   const data=new Float32Array(Uint8Array.from(readFileSync(new URL('../public/v1-love.bin',import.meta.url))).buffer)
   const months=timedForecast(data,timeCharts(data,initialBirth,true),2027)
-  for(const [m,d,expected] of [[3,28,'74.08'],[9,11,'71.38']])
+  for(const [m,d,expected] of [[3,28,'74.04'],[8,28,'67.37'],[9,11,'73.82']])
     assert.equal(dailyView(2027,m,d,months[m]).scores[4].toFixed(2),expected)
 })
