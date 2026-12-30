@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, StrictInt
 from backend.app import main as legacy
 from backend.app.schemas import ReadingRequest
 from backend.app.services import yearly_forecast_service as yearly
-from . import money_forecast as calc, profiles
+from . import love_outlook, money_forecast as calc, profiles
 from .access import PROFILE_MODE, AccessSnapshot, require_paid_access
 from .rate_limit import check_request_limit
 from .forecast_snapshots import reuse_forecast
@@ -30,7 +30,7 @@ class ForecastRequest(ProfileContract):
 
 
 class YearRequest(ReadingRequest, ProfileContract):
-    pass
+    love_version: str | None = None
 
 
 async def authorize(request: Request, access: AccessSnapshot = Depends(require_paid_access)):
@@ -60,7 +60,10 @@ def birth_key(b):
 
 
 def resolve(request, payload, requested=None):
-    saved = saved_profile(request)
+    return resolve_saved(saved_profile(request), payload, requested)
+
+
+def resolve_saved(saved, payload, requested):
     if not saved or not saved.get("profile"):
         return None, "profile_missing"
     raw = saved["profile"]
@@ -138,6 +141,24 @@ def _without_money(aspect):
     return clean
 
 
+def love_birth(saved, status, requested, payload):
+    if (not saved or not saved.get("profile") or status in ("profile_mismatch", "time_invalid")
+            or payload.love_version != love_outlook.VERSION):
+        raise HTTPException(409, RELOAD)
+    raw = saved["profile"]
+    if status in ("time_unknown", "time_missing", "time_temporary"):
+        raw = dict(raw, birth_time=None, birth_time_unknown=True, birth_time_fold=None)
+    profile = ReadingRequest.model_validate(raw)
+    birth = legacy._yearly_birth_input(profile)
+    if (birth.birth_time_unknown != requested.birth_time_unknown or
+            birth.birth_date != requested.birth_date or birth.birth_time != requested.birth_time or
+            (birth.latitude, birth.longitude, birth.timezone_offset) !=
+            (requested.latitude, requested.longitude, requested.timezone_offset) or
+            profile.timezone_name != payload.timezone_name):
+        raise HTTPException(409, RELOAD)
+    return birth, profile.timezone_name
+
+
 def annual_response(request, access, payload, year, scope=None, day_date=None, month=None, *, month_only=False, include_annual=False, day_only=False):
     if not calc.enabled():
         if scope:
@@ -145,11 +166,15 @@ def annual_response(request, access, payload, year, scope=None, day_date=None, m
         return legacy.create_yearly_forecast(payload, year)
     try:
         requested = legacy._yearly_birth_input(payload)
-        chart, status = resolve(request, payload, requested)
+        saved = saved_profile(request)
+        chart, status = resolve_saved(saved, payload, requested)
+        love = (love_birth(saved, status, requested, payload)
+                if payload.love_version and scope != "day" else None)
 
         def generate():
-            return _project(requested, chart, status, payload, year, scope, day_date, month,
-                            month_only, include_annual, day_only)
+            result = _project(requested, chart, status, payload, year, scope, day_date, month,
+                              month_only, include_annual, day_only)
+            return love_outlook.attach(result, *love, payload.profile_revision) if love else result
 
         # Always check the saved profile and the caller's current access first.
         if status != "ok" or not chart:
