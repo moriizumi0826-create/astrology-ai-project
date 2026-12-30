@@ -20,38 +20,31 @@ const meanings=[
   "手持ちの資源を活かし、育てる流れ",
   "出費を抑え、手元にお金を残す流れ"
 ]
-function Meaning({kind,periods,index,focus,profile,noHouses,select}){
-  const current=periods[index]
+function Meaning({kind,periods,values,index,focus,profile,select}){
   if(focus==null)return null
+  const current=periods[index]
+  const score=values[index][focus]
+  if(score==null)return <p>この月には集計できる日がありません。</p>
+  const peak=values.reduce((best,row,i)=>row[focus]!=null&&row[focus]>values[best][focus]?i:best,index)
+  const label=kind==="money"?forces[focus]:waveNames[focus]
+  const title=<h2>{index+1}月の{label}　{score.toFixed(1)}点</h2>
   if(kind==="money"){
     const v=current.values[focus]
-    if(!v)return <p>この月には集計できる日がありません。</p>
-    const peak=periods.reduce((best,p,i)=>(p.values[focus]?.score??-1)>periods[best].values[focus].score?i:best,index)
     const age=Math.floor(current.age)
     const reading=current.age!=null&&age>=0&&age<90?ageReading(age,forces[focus]):null
     return <section>
-      <h2>{index+1}月の{forces[focus]}　{v.score.toFixed(2)}点</h2>
+      {title}
       <p>{meanings[focus]}に、{v.plus>v.minus?"追い風が優勢です。":v.plus<v.minus?"逆風が優勢です。":"追い風と逆風が同じだけ働きます。"}</p>
       {reading&&<p><strong>{age}歳・{reading.stage}</strong>　{reading.text}</p>}
       {peak!==index&&<button className="peak" onClick={()=>select(peak)}>{forces[focus]}が最も高い{peak+1}月へ　→</button>}
-      <details><summary>追い風と逆風の内訳</summary>
-        <p>{current.days}日平均　追い風 ＋{v.plus.toFixed(2)} ／ 逆風 −{v.minus.toFixed(2)}</p>
-        <table><thead><tr><th>配置</th><th>追い風</th><th>逆風</th></tr></thead>
-          <tbody>{Object.entries({base:"出生天体との角度",stay:"同じ室への滞在",pairs:"長周期天体の角度",extra:"関連度の上乗せ"}).map(([key,label])=>
-            <tr key={key}><th>{label}</th>{[0,1].map(side=><td key={side}>
-              {noHouses&&["stay","extra"].includes(key)?"対象外":(current.sums[key][focus*2+side]/current.days).toFixed(2)}
-            </td>)}</tr>)}</tbody></table>
-        <p>運行中の月を除く9天体を日本時間の正午で計算し、追い風と逆風の日平均の差を半分にして50点に加えています。</p>
-        {noHouses&&<p>出生当日に太陽星座が変わるため、室による補正も含めていません。</p>}
-        <p>出生天体との角度は延べ{current.contacts}件。{profile.unknown?"時刻で変わる角度と出生図の室を除いています。":"出生図はプラシーダス、ソーラーは太陽星座基準です。"}</p>
-      </details>
     </section>
   }
-  if(focus===4)return <p>総合運は、非表示の項目を含む4項目の平均です。</p>
-  const peak=periods.reduce((best,m,i)=>m[focus].score>periods[best][focus].score?i:best,index)
-  const render=profile.unknown?dateReading:timedReading
-  // Original wave templates interpolate astronomical events and scores only.
-  return <section dangerouslySetInnerHTML={{__html:render(current[focus],focus,index+1,peak+1)}}/>
+  const read=profile.unknown?dateReading:timedReading
+  return <section>
+    {title}
+    {focus!==4&&<p>{read(current[focus],focus)}</p>}
+    <p className="peak-month">年間のピークは{peak+1}月です。</p>
+  </section>
 }
 
 function Results({kind,profile,year}){
@@ -71,7 +64,7 @@ function Results({kind,profile,year}){
   },[kind,data,profile,year])
   if(failure||result?.error)return <p role="alert">{failure||result.error}</p>
   if(!result)return <p role="status">星の動きを読み込んでいます…</p>
-  const {periods,values,noHouses}=result
+  const {periods,values}=result
   const series=values.map((_,i)=>({label:year+"年"+(i+1)+"月"}))
   const select=i=>setIndex(Math.max(0,Math.min(11,i)))
   function toggle(i){
@@ -94,8 +87,8 @@ function Results({kind,profile,year}){
       <div className="annual-periods months">{series.map((s,i)=>
         <button key={i} aria-pressed={i===index} onClick={()=>select(i)}>{i+1}月</button>)}</div>
     </div>
-    <DetailLink {...{kind,year}} month={index}/>
-    <div className="meaning" aria-live="polite"><Meaning key={[index,focus].join("-")} {...{periods,index,focus,kind,profile,noHouses,select}}/></div>
+    <div className="meaning" aria-live="polite"><Meaning {...{periods,values,index,focus,kind,profile,select}}/></div>
+    <DetailLink kind={kind} year={year} month={index} focus={focus}/>
   </>
 }
 

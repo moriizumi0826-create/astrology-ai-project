@@ -2,17 +2,15 @@ import React, {useState, useRef, useEffect, useLayoutEffect, useMemo} from "reac
 import {createRoot} from "react-dom/client"
 import {BirthForm} from "./birth-form.jsx"
 import {categories, goals, weights, extraSize} from "./v1-plan-core.mjs"
-import {scoreFactors} from "./v1-plan-factors.mjs"
 import {singleHeadwind} from "./v1-plan-adjust.mjs"
 import {calculator,ageAt,driver,clamp,day,timingLabels,bandAt} from "./v1-plan-range.mjs"
-import {viewFor,readingAt,selectionAt,dateSpan,contains,formatScore,formatPair,signedPoints} from "./v1-plan-view.mjs"
+import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
 import {Graph,colors} from "./v1-plan-graph.jsx"
 import {isMarriage,loveSource,marriageReading,monthLabel} from "./v1-plan-marriage.mjs"
 import {meaning} from "./v1-plan-meaning.mjs"
 import {hasJobReading,jobText,workBoundary,workOutlook,workSource} from "./v1-plan-job.mjs"
 import "./v1-plan.css"
 
-const fmt=x=>x.toFixed(1)
 async function read(path,name,signal){
   try{
     const res=await fetch(path,{cache:"no-store",credentials:"omit",redirect:"error",signal})
@@ -199,49 +197,8 @@ function Reading({map,time,focus,data,profile,waves}){
       {(!love||d?.sign<0)&&summary}
       {love&&<p className="loveReading">{monthLabel(time)}の恋愛　{love}</p>}
       {hasJobReading(goals[p.goal])&&<JobReading plan={p} data={data} profile={profile}/>}
-      {r.score!=null&&<details>
-        <summary>点数と星の配置</summary>
-        {love&&!(d?.sign<0)&&summary}
-        {band&&<p>{rows.map(q=>q.label+" "+formatScore(q.r.score,"点")).join(" ／ ")}</p>}
-        {(sample.partial||rows.some(q=>q.partial))&&<p>端の期間の点数は暦の四半期の値です。</p>}
-        <Evidence plan={p} r={r} data={data} partial={sample.partial}/>
-      </details>}
     </div>
   </section>
-}
-
-function Corrections({data,plan,r}){
-  const factors=useMemo(()=>scoreFactors(data,plan,r).slice(0,5),[data,plan,r])
-  return <div className="adjustments">
-    {isMarriage(plan)?<p>関係の進展 {r.means[0].toFixed(2)}　絆の深まり {r.means[1].toFixed(2)}（各50%）</p>:
-    <p>基本点 {r.base.toFixed(2)}　天体ペア {formatPair(r.pair)}　ハウス滞在 {signedPoints(r.house)}</p>}
-    {factors.length>0&&<>
-      <h3>{r.label}の主な寄与</h3>
-      <small>{plan.natal.cusps?"ネイタルはプラシーダス。":"時刻不明のためネイタル室は対象外。"}{plan.natal.solar==null?"ソーラーも対象外。":"ソーラーは太陽星座基準。"}</small>
-      <ul className="factors">
-        {factors.map(f=><li key={f.key}>
-          <span>{f.label}{f.transit.length>0&&<small className="rooms">
-            ネイタル　運行 第{f.transit.join("・")}室{f.birthHouse!=null&&" ／ 出生 第"+f.birthHouse+"室"}
-          </small>}</span>
-          <strong className={f.value>0?"gain":"loss"}>{signedPoints(f.value)}点</strong>
-        </li>)}
-      </ul>
-    </>}
-  </div>
-}
-
-function Evidence({plan,r,data,partial=false}){
-  return <>
-    <p className="numbers">目安 {formatScore(r.score)} / 100　{isMarriage(plan)?"追い風":"補正前の追い風"} {fmt(r.plus)}　逆風 {fmt(r.minus)}</p>
-    <Corrections data={data} plan={plan} r={r}/>
-    {!partial&&<p>{r.label}のうち判定できた{r.days}日。</p>}
-    <table>
-      <caption>配分は追い風／逆風の順。各点は{isMarriage(plan)&&"日別の上限・下限適用後、"}配分前の平均</caption>
-      <thead><tr><th>項目</th><th>配分％</th><th>追い風</th><th>逆風</th></tr></thead>
-      <tbody>{r.v.map((v,i)=><tr key={i}><th scope="row">{plan.labels[i]}</th>
-        <td>{plan.w[i].join(" / ")}</td><td>{fmt(v[0])}</td><td>{fmt(v[1])}</td></tr>)}</tbody>
-    </table>
-  </>
 }
 
 const item=(id,goal,age,mode)=>({id,goal,age,mode,unit:"age",month:"2036-12"})
@@ -335,7 +292,7 @@ function App(){
     {!profile?<BirthForm onApply={applyBirth} limit="2026-12-31"/>:<>
     <Wishes {...{items,change,remove,add}}/>
     {(failure||error)&&<p role="alert">{failure||error}</p>}
-    {(!data||love===null||pending)&&!failure&&<p role="status">天体位置と配点を確認しています…</p>}
+    {(!data||love===null||pending)&&!failure&&<p role="status">グラフを作成しています…</p>}
     {map&&<>
       <Graph map={map} time={time} focus={selection.focus} waves={waves} remembered={remembered}
         onSelect={(time,focus)=>select({time,focus})}/>

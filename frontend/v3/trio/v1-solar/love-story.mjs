@@ -1,4 +1,3 @@
-import {placement} from "./direct.mjs"
 import {grades} from "./love-rules.mjs"
 
 // A positive scene uses the directly relevant house, not an incidental
@@ -70,14 +69,6 @@ function line(g,n){
   const when=g.first===1&&g.last===n?"今月":dateRange(g)
   return when+"は、"+meaning(g)+"。"
 }
-function impact(n){
-  const value=Math.abs(n)
-  return (n<0?"−":"＋")+(value<.005?"0.01未満":Number(value.toFixed(2)))
-}
-function detail(g,n){
-  const type=g.id?"逆風":g.j==null?"滞在":"角度"
-  return dateRange(g)+" "+type+" "+placement(g)+"（"+impact(g.total/n)+"）"
-}
 
 // Split at gaps (including a day removed by deduplication). A cap scales
 // the positive contributions only. All negative contributions stay intact.
@@ -108,13 +99,8 @@ function reading(groups,n){
   const picks=[main,risk].filter(Boolean)
   const support=plus.find(g=>g!==main&&meaning(g)!==meaning(main)&&g.total>=main.total*.25)
   if(!risk&&support)picks.push(support)
-  const proof=picks.map(g=>detail(g,n))
-  // Include every other charged headwind, but never the rejected candidates.
-  for(const g of minus.slice(1))proof.push(detail(g,n)+" "+meaning(g)+"。")
-  const other=plus.find(g=>!picks.includes(g)&&(g.j==null)!==(main.j==null))
-  if(other)proof.push(detail(other,n))
-  const text=picks.length?sentences(picks,n):"今月はこの波に直接働く配置はありません。"
-  return {text,proof,main,risk}
+  const text=picks.length?sentences(picks,n):"この月は目立った動きがありません。"
+  return {text,main,risk}
 }
 
 function sentences(groups,n){

@@ -6,22 +6,35 @@
 .annual .annual-navigation button{padding:0 10px}
 .annual .meaning{font-size:15px}
 .annual .meaning strong{font-size:14px;color:#ffdf9c}
-.annual .meaning .over{color:var(--muted)}
+.annual .meaning h2{font-size:19px;margin:18px 0 8px}
+.annual .meaning p{margin:6px 0}
+.annual .meaning .peak-month{color:var(--muted);font-size:14px}
 .annual .money .wave-legend{grid-template-columns:repeat(4,minmax(0,1fr))}
 .annual .money .wave-item:last-child{grid-column:auto}
 .annual .money .wave-item:last-child button{flex-direction:column;gap:1px}
 .annual .money .wave-item{background:#0d182e}
 .annual .money .wave-item:has([aria-pressed=true]){background:#22304b}
 @media(max-width:720px){.annual .money .wave-legend{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.look-ahead{display:flex;align-items:center;justify-content:space-between;margin:14px 0;padding:12px;color:#ffe5b0;background:#302d30;border:1px solid #91784e;border-radius:12px;text-decoration:none;font-size:14px}
-.look-ahead:hover{background:#413b35}
+.next-monthly{margin-top:20px}
+.look-ahead{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:15px 18px;border:1px solid #a48b5f;border-radius:14px;
+  background:linear-gradient(110deg,#28364a,#18263c);
+  color:#f5f7fb;text-decoration:none;line-height:1.55
+}
+.look-ahead strong{display:block;font-size:17px;font-weight:600;text-wrap:balance}
+.look-ahead span span{display:block;margin-top:4px;color:#ffdf9c;font-size:14px}
+.look-ahead svg{flex:none;color:#ffdf9c}
+.look-ahead:hover,.look-ahead:focus-visible{background:#31425a;border-color:#ffdf9c}
+.next-monthly p{margin:7px 2px 0;color:var(--muted);font-size:12px;line-height:1.65;text-wrap:balance}
+@media(max-width:379px){
+  .look-ahead{padding:12px;gap:6px}
+  .look-ahead strong{font-size:15px}
+  .look-ahead span span{font-size:13px}
+}
 
 .annual .birth-edit small{display:inline-block;color:#c7d4e8;font-size:13px}
-.annual .meaning table{font-size:14px;font-variant-numeric:tabular-nums;width:100%;text-align:right;border-collapse:collapse}
-.annual .meaning th,.annual .meaning td{font-weight:400;padding:5px 0;border-bottom:1px solid #344964}
-.annual .meaning th:first-child{text-align:left}
 .annual .meaning .peak{font-size:14px;color:var(--gold)}
-.annual .meaning span{max-width:100%;white-space:normal!important}
 
 .annual-panel{border:1px solid #3e5271;background:#111f36;border-radius:18px;padding:14px;box-shadow:0 10px 28px #02091636}
 .annual-navigation{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:center;margin-bottom:10px}

@@ -50,6 +50,8 @@ async function run(browser,width){
     assert.equal(await l(".sun-open,.sun-mode,.sun-copy,textarea").count(),0)
     assert.doesNotMatch(await l("body").textContent(),/架空例|太陽星座のみで診断|星座をコピー|投稿用|LIFE PLAN|望みと時期|4つの波|4波の平均|4つの力/)
     assert.equal(await l(".birth-form button:not([type=submit])").count(),0)
+    assert.equal(await l(".insight details,.meaning details,.factors,.insight table,.meaning table").count(),0)
+    assert.doesNotMatch(await l("body").textContent(),/計算の内訳|追い風と逆風の内訳|点数と星の配置|出生天体の影響|出生天体・DSCの影響|滞在と運行天体の角度|主な寄与|undefined|NaN/)
     assert.ok(!await page.evaluate(()=>window.clipboardCalled))
   }
   async function grid(){
@@ -117,9 +119,9 @@ async function run(browser,width){
       await act(btn("結果を見る"))
       if(plan){
         await l(".loveBands").waitFor()
-        await act(".insight summary")
+        await checkPage(title)
+        assert.equal(await l(".look-ahead").count(),0)
         await shot("plan")
-        await act(".insight summary")
         await act(btn("前の月"))
         await act(btn("＋ 望みを追加"))
         await act(l(".goal").nth(2))
@@ -139,13 +141,16 @@ async function run(browser,width){
         await act(l(".wave-item button").nth(1))
         await act(l(".wave-item label").first())
         await shot(kind)
-        await act(".meaning summary")
-        await shot(kind+"-proof")
-        await act(".meaning summary")
+        await checkPage(title)
+        const link=l(".look-ahead")
+        assert.match(await link.innerText(),love?/9月、心がときめく/:/9月、周りの助け/)
+        assert.ok((await link.innerText()).includes(love?"日ごとの恋愛運":"日ごとの金運"))
+        assert.match(await l("#forecast-access").innerText(),/未ログイン.*見本/)
         const count=love?5:4
         for(let j=1;j<count;j++)await act(l(".wave-item label").nth(j))
         assert.equal(await l("[data-wave]").count(),0)
         await l(".wave-empty").waitFor()
+        assert.match(await link.innerText(),love?/恋愛運のピーク/:/金運のピーク/)
         for(let j=1;j<count;j++)await act(l(".wave-item label").nth(j))
         assert.equal(await l("[data-wave]").count(),count-1)
         if(!love)await checkMoney()
@@ -172,12 +177,14 @@ async function run(browser,width){
       if(kind==="money"){
         await checkMoney()
         assert.match(await l(".birth-edit summary").innerText(),/時刻不明/)
-        await act(".meaning summary")
-        assert.match(await l(".meaning details").innerText(),/出生天体との角度は延べ[1-9]/)
+        assert.match(await l(".meaning h2").innerText(),/1月の.*点/)
       }
       await checkPage(title)
       await shot(kind+"-unknown")
-      if(!plan)assert.doesNotMatch(await l("body").innerText(),/日別|生涯|試作|初期値/)
+      if(!plan){
+        assert.doesNotMatch(await l("body").innerText(),/日別|生涯|試作|初期値/)
+        assert.match(await l(".look-ahead").innerText(),/^1月、/)
+      }
       assert.equal(await l("p[role=alert]").count(),0)
       assert.ok(!requests.some(u=>u.includes("?")||u.includes("1992")))
       assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0])

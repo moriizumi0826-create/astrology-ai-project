@@ -5,7 +5,7 @@ main{width:min(100% - 28px,800px);margin:auto;padding:6px 0 40px}
 header,.row,.check{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 header,.row{justify-content:space-between}
 header{border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);letter-spacing:.08em}
-a,summary,.numbers{color:var(--gold)}
+a,summary{color:var(--gold)}
 a,summary{padding:10px 0}
 h1,h2{font-family:"Yu Mincho","Hiragino Mincho ProN",serif;font-weight:500;line-height:1.5}
 h1{font-size:var(--title-size);margin:0;line-height:1.2}
@@ -36,10 +36,7 @@ button.primary{display:block;width:100%;background:var(--gold);color:#142239;fon
 button.primary:hover:not(:disabled){background:#f8db9e;color:#142239}
 button:disabled,input:disabled{opacity:.56;cursor:default}
 :focus-visible{outline:3px solid #9fe7ef;outline-offset:3px}
-.sub,caption{color:var(--muted);font-size:14px}
-table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
-td,th{text-align:right;border-bottom:1px solid var(--line);padding:6px 2px}
-th:first-child{text-align:left}
+.sub{color:var(--muted);font-size:14px}
 details{margin-top:20px;border-top:1px solid var(--line)}
 [role=alert]{color:#ffbfae}
 section{scroll-margin-top:12px}
@@ -87,19 +84,8 @@ svg text{font:12px system-ui;fill:#dbe6f7;text-anchor:middle}
 .insight .period{font-variant-numeric:tabular-nums;margin-top:3px}
 .job-outlook .period{display:flex;flex-wrap:wrap;column-gap:.8em;border-top:1px solid var(--line);padding-top:8px}
 .insight p{margin:5px 0}
-.insight details{margin-top:8px;font-size:14px}
-.insight summary{padding-bottom:0}
-.adjustments h3{font-size:14px;margin:12px 0 4px}
-.factors{list-style:none;padding:0;margin:0 0 10px}
-.factors li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;border-top:1px solid var(--line);padding:6px 0;font-size:13px;line-height:1.5}
-.factors span{text-wrap:balance}
-.factors .rooms{display:block;font-size:12px;margin-top:2px}
-.factors strong{font-variant-numeric:tabular-nums;white-space:nowrap}
-.factors .gain{color:#86e7d0}
-.factors .loss{color:#ffacbd}
 @media(max-width:560px){
   .grid{grid-template-columns:minmax(0,1fr);gap:0}
-  table{font-size:13px}
   .wish select,.wish .goal,.wish input[type=month]{font-size:14px;padding:3px}
   .wish{grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) 32px}
   .legend button{font-size:14px}
@@ -115,5 +101,4 @@ svg text{font:12px system-ui;fill:#dbe6f7;text-anchor:middle}
   .legend small{font-size:11px}
   .insight .row{font-size:13px}
   .nav small{font-size:11px}
-  table{font-size:12px}
 }
