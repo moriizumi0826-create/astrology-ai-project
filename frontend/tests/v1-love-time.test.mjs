@@ -33,12 +33,12 @@ test('same day, different roles, independent full amounts and no second copy of 
   }
   near(a.events.find(match).net,3.1788853356192703)
   near(b.change,7.947213339048176)
-  assert.equal(b.before,50)
-  assert.equal(month[1].score.toFixed(2),'52.54')
+  assert.equal(b.before,59.9)
+  assert.equal(month[1].score.toFixed(2),'58.79')
   assert.match(timedReading(month[1],1,8,4),/好みや引力が動く・ネイタル5室/)
   const reverse=year(2029)[11]
-  near(reverse[0].score,58.48056160879286)
-  near(reverse[1].score,86.86491441030368)
+  near(reverse[0].score,67.1918519313735)
+  near(reverse[1].score,87.04233376514239)
   assert.ok(reverse[0].days[3].events.some(e=>e.extra&&e.ph===11&&e.h===5))
   near(withTotal(reverse.map(r=>r.score))[4],reverse.reduce((s,r)=>s+r.score,0)/4)
 })

@@ -9,7 +9,7 @@ const order=(a,b)=>Math.abs(b.points)-Math.abs(a.points)||a.pair-b.pair
 export const placement=e=>planets[e.i]+e.u+"室"+(e.j==null?"":"×"+planets[e.j]+e.v+"室 "+e.angle+"°")
 const negative=pairs.map((_,i)=>headwinds.filter(rule=>rule.pair===i))
 
-function noon(sky,t){
+export function noon(sky,t){
   const offset=(t-origin)/day*48+36
   const pos=sky.subarray(offset,offset+10)
   if(pos.length!==10||!pos.every(x=>x>=0&&x<=360))throw Error("正午の位置が不足しています。")
@@ -27,7 +27,7 @@ function noon(sky,t){
   return {zodiac,aspects}
 }
 
-function candidates({zodiac,aspects},sign){
+export function candidates({zodiac,aspects},sign){
   const houses=zodiac.map(z=>(z+12-sign)%12+1)
   const plus=[],minus=[]
   for(const a of aspects){
@@ -43,7 +43,7 @@ function candidates({zodiac,aspects},sign){
   return {houses,plus,minus}
 }
 
-function residence(houses,prior){
+export function residence(houses,prior){
   const out=[]
   bases.forEach((table,i)=>{
     const u=houses[i],entry=u!==prior[i]
@@ -61,7 +61,7 @@ function residence(houses,prior){
   })
 }
 
-function boosts(events){
+export function boosts(events){
   const accepted=[]
   for(const e of events.sort(order)){
     if(!accepted.some(r=>r.k===e.k&&r.hard===e.hard&&shares(r,e)))accepted.push(e)

@@ -30,9 +30,43 @@ function evidence(e,day){
     '運行天体 '+house(e.h)+'／'+house(e.ph)+body+'<br>'+note.join('・')+'</p>'
 }
 
+// The score uses one record per body and wave. For the prose, only
+// independent full effects are split back into their respective houses.
+function readingDay(day){
+  const events=day.events.flatMap(e=>e.mode==='both'?[e.left,e.right]:[e])
+  return {...day,events}
+}
+const amount=v=>together((v<0?'−':'＋')+(Math.abs(v)<.000005?'0.00001未満':
+  Math.abs(v).toFixed(5).replace(/(\.\d{2}\d*?)0+$/,'$1')))
+function stayLabel(e){
+  const label=(h,item)=>h?together(h+'室'+(item?item.entry?'入室':'継続':'（対象外）')):'保留'
+  const mode={solar:'ソーラーのみ',natal:'ネイタルのみ',same:'同室で1.5倍',once:'高い方を1回',both:'両方を合算'}
+  return planets[e.i]+'　'+label(e.s,e.left)+'／'+label(e.n,e.right)+'　'+together(mode[e.mode]+' '+amount(e.points))
+}
+function aspectLabel(e){
+  return planets[e.i]+house(e.u)+' × '+planets[e.j]+house(e.v)+' '+e.angle+'°'+
+    (e.aligned?'　'+together('両室一致で1.5倍 '+amount(e.points)):' '+amount(e.points))
+}
+function placements(direct,k){
+  const runs=[],last=new Map()
+  for(const day of direct)for(const e of day.events){
+    if(e.k!==k)continue
+    const text=e.mode?stayLabel(e):aspectLabel(e)
+    const prev=last.get(text)
+    if(prev?.end===day.date-1)prev.end=day.date
+    else{
+      const run={text,start:day.date,end:day.date}
+      last.set(text,run)
+      runs.push(run)
+    }
+  }
+  return runs.map(({text,start,end})=>'<p>'+start+(start===end?'':'〜'+end)+'日　'+text+'</p>').join('')
+}
+
 export function timedReading(row,axis,month,peak){
   const {days,score,base,direct}=row
-  const solar=waveReadings(direct)[axis]
+  const flow=waveReadings(direct.map(readingDay))[axis]
+  const details=placements(direct,axis)
   const events=days.flatMap(d=>d.events).filter(e=>Math.abs(e.net)>1e-10)
     .sort((a,b)=>Math.abs(b.net)-Math.abs(a.net)||a.day-b.day||a.num-b.num)
   const highlights=[events.find(e=>e.net>0),events.find(e=>e.net<0)].filter(Boolean)
@@ -40,14 +74,14 @@ export function timedReading(row,axis,month,peak){
       (e.h===4?'家庭':'仕事')+'の用事と、二人で会う予定が重なりやすい日です。'))
   const held=days.flatMap((d,i)=>d.held?[i+1+'日']:[])
   return '<p class="over">'+month+'月　 /　 '+names[axis]+'　・　年間の山 '+peak+'月</p>'+
-    '<h2>'+score.toFixed(2)+'点</h2><strong>'+together('太陽星座 '+base.toFixed(2)+'点')+
-    '　'+together('出生条件による変化 '+sign(score-base))+'</strong>'+
-    '<p>'+(highlights.join('')||solar.text)+'</p>'+
+    '<h2>'+score.toFixed(2)+'点</h2><strong>'+together('滞在と運行天体の角度 '+base.toFixed(2)+'点')+
+    '　'+together('出生天体・DSCの影響 '+sign(score-base))+'</strong>'+
+    '<p>'+(highlights.join('')||flow.text)+'</p>'+
     '<details><summary>計算の内訳（'+days.length+'日平均）</summary>'+
-    '<strong>出生条件による変化</strong>'+
+    '<strong>出生天体・DSCの影響</strong>'+
     (events.length?'<p>日ごとの影響が大きい順です。室はソーラー／ネイタルの順です。</p>'+
       events.map(e=>evidence(e,days[e.day-1])).join(''):'<p>点数に影響した個人の配置はありません。</p>')+
     (held.length?'<p>'+held.join('・')+'は、時刻によって判定が変わる働きの追加を見送りました。</p>':'')+
-    '<strong>太陽星座の流れ</strong>'+(events.length?'<p>'+solar.text+'</p>':'')+
-    (solar.proof.length?'<p>主な配置と月平均への影響<br>'+solar.proof.join('<br>')+'</p>':'')+'</details>'
+    '<strong>滞在と運行天体の角度</strong>'+(events.length?'<p>'+flow.text+'</p>':'')+
+    (details?'<p>滞在はソーラー／ネイタルの順。角度はソーラーの室を示します。各日の上限・下限を適用する前の点です。</p>'+details:'')+'</details>'
 }

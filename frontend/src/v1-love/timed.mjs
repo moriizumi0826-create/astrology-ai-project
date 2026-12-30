@@ -1,6 +1,6 @@
 import {natalHouse} from '../v1-houses.mjs'
 import {birth} from './model.mjs'
-import {loveMonth} from '../v1-solar/direct.mjs'
+import {alignedMonth} from './timed-align.mjs'
 import {baseFrame,clip,pair,sum} from './timed-base.mjs'
 import {extend,apply} from './timed-houses.mjs'
 import {solve,intersect} from './timed-dual.mjs'
@@ -16,7 +16,7 @@ export function timeCharts(data,profile,window=false){
   return charts
 }
 
-function dayResult(day,positions,charts){
+export function dayResult(day,positions,charts){
   const make=i=>baseFrame(day,positions,charts[i])
   const frames=charts.length>1?[make(0),make(60),make(120)]:[make(0)]
   const f=frames[0]
@@ -65,13 +65,13 @@ function dayResult(day,positions,charts){
 export function timedForecast(data,charts,year){
   if(!Number.isInteger(year)||year<2026||year>2040)throw RangeError('対象年が範囲外です')
   return Array.from({length:12},(_,m)=>{
-    const {direct,scores}=loveMonth(data,year,m)[charts[0].sun]
-    const start=(Date.UTC(year,m,1)-Date.UTC(1952,0,1))/86400000*48+36
-    const daily=direct.map((day,d)=>dayResult(day,Array.from(data.subarray(start+d*48,start+d*48+10)),charts))
-    return scores.map((base,k)=>{
+    const calendar=alignedMonth(data,charts,year,m)
+    const direct=calendar.map(d=>d.display)
+    const daily=calendar.map(({scoring,positions})=>dayResult(scoring,positions,charts))
+    return daily[0].map((_,k)=>{
       const days=daily.map(row=>row[k])
       const mean=field=>days.reduce((v,d)=>v+d[field],0)/days.length
-      return {days,base,direct,before:mean('before'),score:mean('score')}
+      return {days,base:mean('base'),direct,before:mean('before'),score:mean('score')}
     })
   })
 }

@@ -5,10 +5,26 @@ import {birth} from '../src/v1-love/model.mjs'
 import {dateForecast} from '../src/v1-love/date-only.mjs'
 import {withTotal} from '../src/v1-love/waves.mjs'
 import {timedReading} from '../src/v1-love/timed-reading.mjs'
-import {timeCharts,timedForecast} from '../src/v1-love/timed.mjs'
+import {loveMonth} from '../src/v1-solar/direct.mjs'
+import {timeCharts,dayResult} from '../src/v1-love/timed.mjs'
 import {readFileSync} from 'node:fs'
 import {initialBirth} from '../src/v1-profile.mjs'
 const data=new Float32Array(Uint8Array.from(readFileSync('public/v1-love.bin')).buffer)
+// Replay the previous solar-only input to verify the unchanged personal layers.
+function timedForecast(data,charts,y){
+  return Array.from({length:12},(_,m)=>{
+    const {direct,scores}=loveMonth(data,y,m)[charts[0].sun]
+    const start=(Date.UTC(y,m,1)-Date.UTC(1952,0,1))/86400000*48+36
+    const daily=direct.map((day,d)=>dayResult(day,Array.from(data.subarray(start+d*48,start+d*48+10)),charts))
+    return scores.map((base,k)=>{
+      const days=daily.map(row=>row[k])
+      const mean=field=>days.reduce((v,d)=>v+d[field],0)/days.length
+      const oldDisplay=direct.map(day=>({...day,events:day.events.map(e=>e.angle!=null?e:
+        {...e,mode:'solar',s:e.u,n:null,left:e})}))
+      return {days,base,direct:oldDisplay,before:mean('before'),score:mean('score')}
+    })
+  })
+}
 const charts=timeCharts(data,initialBirth,true)
 
 const read=f=>JSON.parse(readFileSync(join(process.argv[2],f+'.json'),'utf8'))
