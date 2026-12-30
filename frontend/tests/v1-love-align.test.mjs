@@ -79,9 +79,9 @@ test('only matching accepted angles get the signed multiplier, no new negatives'
 test('approved exact and uncertain charts, explanations and crossing month limits',()=>{
   const exact=timeCharts(data,{date:'1990-09-12',time:'04:08',latitude:35.68,longitude:139.76})
   const feb=timedForecast(data,exact,2027)[1][2]
-  near(feb.days[6].score,21.16230350494385)
+  near(feb.days[6].prior,21.16230350494385)
   assert.match(timedReading(feb,2,2,12),/両室一致で1\.5倍 .*?−43\.00707/)
-  near(timedForecast(data,exact,2033)[6][2].days[27].score,87.125)
+  near(timedForecast(data,exact,2033)[6][2].days[27].prior,87.125)
   const preset=timeCharts(data,initialBirth,true)
   const nov=timedForecast(data,preset,2026)[10][0].direct
   near(points(nov[7].events,2,0),7.79625)

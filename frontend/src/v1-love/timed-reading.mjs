@@ -63,8 +63,27 @@ function placements(direct,k){
   return runs.map(({text,start,end})=>'<p>'+start+(start===end?'':'〜'+end)+'日　'+text+'</p>').join('')
 }
 
+const source={S:'ソーラー',N:'ネイタル',両方:'両室一致 1.5倍',共通:''}
+function cautionDetails(days){
+  const entries=days.map((d,i)=>{
+    if(!d.penalties?.length)return ''
+    const items=d.penalties.map(e=>
+      '<li>'+e.name+' '+together(source[e.side])+' '+amount(-e.amount)+'</li>').join('')
+    const change=amount(-d.cost)+(d.cost>d.prior?'（下限0点）':'')
+    return '<section class="caution-day"><strong>'+(i+1)+'日　'+
+      together(d.prior.toFixed(2)+' → '+d.score.toFixed(2)+'点')+'</strong><br>'+
+      together('加点 '+Number(d.positive.toFixed(3)))+'　'+together('適用率 '+Number((d.rate*100).toFixed(2))+'%')+
+      '　'+together(d.penalties.length+'件 '+change)+'<ul style="padding-left:1.3em">'+items+'</ul></section>'
+  }).join('')
+  if(!entries)return ''
+  return '<strong>注意配置による減点</strong><p>日ごとの減点前と減点後です。並んだ配置はすべて合計します。</p>'+entries
+}
+
 export function timedReading(row,axis,month,peak){
   const {days,score,base,direct}=row
+  const prior=row.prior??score
+  const notes=cautionDetails(days)
+  const caution=notes?'　'+together('注意配置 '+sign(score-prior)):''
   const flow=waveReadings(direct.map(readingDay))[axis]
   const details=placements(direct,axis)
   const events=days.flatMap(d=>d.events).filter(e=>Math.abs(e.net)>1e-10)
@@ -72,16 +91,19 @@ export function timedReading(row,axis,month,peak){
   const highlights=[events.find(e=>e.net>0),events.find(e=>e.net<0)].filter(Boolean)
     .sort((a,b)=>a.day-b.day).map(e=>e.day+'日は、'+(e.net>0?effect[e.group]:
       (e.h===4?'家庭':'仕事')+'の用事と、二人で会う予定が重なりやすい日です。'))
+  const overview=highlights.join('')||flow.text
+  const summary=notes&&!highlights.length&&!flow.main&&!flow.risk
+    ?'この月は注意配置の影響が中心です。':overview
   const held=days.flatMap((d,i)=>d.held?[i+1+'日']:[])
   return '<p class="over">'+month+'月　 /　 '+names[axis]+'　・　年間の山 '+peak+'月</p>'+
     '<h2>'+score.toFixed(2)+'点</h2><strong>'+together('滞在と運行天体の角度 '+base.toFixed(2)+'点')+
-    '　'+together('出生天体・DSCの影響 '+sign(score-base))+'</strong>'+
-    '<p>'+(highlights.join('')||flow.text)+'</p>'+
+    '　'+together('出生天体・DSCの影響 '+sign(prior-base))+caution+'</strong>'+
+    '<p>'+summary+'</p>'+
     '<details><summary>計算の内訳（'+days.length+'日平均）</summary>'+
-    '<strong>出生天体・DSCの影響</strong>'+
+    notes+'<strong>出生天体・DSCの影響</strong>'+
     (events.length?'<p>日ごとの影響が大きい順です。室はソーラー／ネイタルの順です。</p>'+
-      events.map(e=>evidence(e,days[e.day-1])).join(''):'<p>点数に影響した個人の配置はありません。</p>')+
+      events.map(e=>evidence(e,days[e.day-1])).join(''):'<p>注意配置を除く出生天体・DSCの影響はありません。</p>')+
     (held.length?'<p>'+held.join('・')+'は、時刻によって判定が変わる働きの追加を見送りました。</p>':'')+
-    '<strong>滞在と運行天体の角度</strong>'+(events.length?'<p>'+flow.text+'</p>':'')+
+    '<strong>滞在と運行天体の角度</strong>'+(events.length&&details?'<p>'+flow.text+'</p>':'')+
     (details?'<p>滞在はソーラー／ネイタルの順。角度はソーラーの室を示します。各日の上限・下限を適用する前の点です。</p>'+details:'')+'</details>'
 }

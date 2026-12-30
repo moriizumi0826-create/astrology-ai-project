@@ -65,7 +65,7 @@ function frame(data,time,charts){
   const zodiac=new Array(rooms.n.length)
   rooms.n.forEach((h,i)=>{if(h)zodiac[i]=h-1})
   const aspects=sky.aspects.filter(a=>rooms.n[a.i]&&rooms.n[a.j])
-  return {...candidates({zodiac,aspects},0),rooms,positions}
+  return {...candidates({zodiac,aspects},0),rooms,positions,skyAngles:sky.aspects}
 }
 
 export function alignedMonth(data,charts,year,m){
@@ -90,6 +90,6 @@ export function alignedMonth(data,charts,year,m){
     const scoring={...day,groups,scores}
     const display={date:day.date,groups,scores,events:stay.concat(aspects),
       adjustment:raw.map((v,k)=>scores[k]-v)}
-    return {scoring,display,positions}
+    return {scoring,display,positions,rooms,skyAngles:calendar[j].skyAngles}
   })
 }

@@ -1,5 +1,6 @@
 import {natalHouse} from '../v1-houses.mjs'
 import {birth} from './model.mjs'
+import {cautions,deduct} from './caution.mjs'
 import {alignedMonth} from './timed-align.mjs'
 import {baseFrame,clip,pair,sum} from './timed-base.mjs'
 import {extend,apply} from './timed-houses.mjs'
@@ -67,11 +68,15 @@ export function timedForecast(data,charts,year){
   return Array.from({length:12},(_,m)=>{
     const calendar=alignedMonth(data,charts,year,m)
     const direct=calendar.map(d=>d.display)
-    const daily=calendar.map(({scoring,positions})=>dayResult(scoring,positions,charts))
+    const daily=calendar.map(frame=>{
+      const original=dayResult(frame.scoring,frame.positions,charts)
+      const items=cautions(frame,charts)
+      return original.map((day,k)=>deduct(day,frame.display.groups,k,items[k]))
+    })
     return daily[0].map((_,k)=>{
       const days=daily.map(row=>row[k])
       const mean=field=>days.reduce((v,d)=>v+d[field],0)/days.length
-      return {days,base:mean('base'),direct,before:mean('before'),score:mean('score')}
+      return {days,base:mean('base'),direct,prior:mean('prior'),before:mean('before'),score:mean('score')}
     })
   })
 }

@@ -98,13 +98,13 @@ function check(timed,initial){
         const r=row[k].days[t]
         day.groups.forEach((v,i)=>near(v[k],target.groups[i][k],[d,k,i]))
         near(r.base,target.base[k],[d,k])
-        near(r.score,target.vals[k],[d,k])
-        near(r.base+r.events.reduce((v,e)=>v+e.net,0),r.score,'ledger')
+        near(r.prior,target.vals[k],[d,k])
+        near(r.base+r.events.reduce((v,e)=>v+e.net,0),r.prior,'ledger')
         sums[k]+=target.vals[k]
       }
       d++
     }
-    const scores=withTotal(row.map(r=>r.score))
+    const scores=withTotal(row.map(r=>r.prior))
     withTotal(sums.map(x=>x/direct.length)).forEach((v,k)=>{
       near(scores[k],v,[m,k])
       if(initial&&Math.abs(v-old[m][k])>1e-8)changed[k]++
