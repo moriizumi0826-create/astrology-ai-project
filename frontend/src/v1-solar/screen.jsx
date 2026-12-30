@@ -4,6 +4,8 @@ import {waveReadings} from "./love-story.mjs"
 import {names,goals,loadSolar,signs,years} from "./model.mjs"
 import {posts} from "./story.mjs"
 import "./style.css"
+import {dailyView} from "../v1-love/daily.mjs"
+import {PeriodSwitch,DayPlot} from "../v1-love/daily.jsx"
 import {WaveLegend} from "../v1-love/legend.jsx"
 import {withTotal,waveSegments,visibleWaves,showAll,emptyHint} from "../v1-love/waves.mjs"
 
@@ -97,17 +99,20 @@ function Forecast({model,kind}){
   const saved=love?loveView:null
   const [sign,setSign]=useState(saved?.sign??0),[goal,setGoal]=useState(goals.indexOf("転職"))
   const [start,setStart]=useState(saved?.start??2027),[index,setIndex]=useState(saved?.index??0)
+  const [daily,setDaily]=useState(saved?.daily??false),[preferred,setPreferred]=useState(saved?.preferred??1)
   const [focus,setFocus]=useState(saved?.focus??null),[shown,setShown]=useState(saved?.shown??showAll)
   useEffect(()=>{
-    if(love)loveView={sign,start,index,focus,shown}
-  },[love,sign,start,index,focus,shown])
+    if(love)loveView={sign,start,index,focus,shown,daily,preferred}
+  },[love,sign,start,index,focus,shown,daily,preferred])
   function toggle(i){
     setShown(prev=>prev.map((on,k)=>i===k?!on:on))
     if(focus===i)setFocus(null)
   }
   const series=useMemo(()=>model.series(kind,start,goal),[model,kind,start,goal])
   const values=series.map(p=>love?withTotal(p.rows[sign].scores):p.rows[sign].scores)
-  const period=series[index],scores=values[index]
+  const period=series[index]
+  const view=love&&daily?dailyView(start,index,preferred,period.rows[sign]):null
+  const scores=view?.scores??values[index]
   const entries=useMemo(()=>posts(period,kind,goal),[period,kind,goal])
   const readings=useMemo(()=>love?waveReadings(period.rows[sign].direct):[],[love,period,sign])
   const select=i=>setIndex(Math.max(0,Math.min(series.length-1,i)))
@@ -131,14 +136,16 @@ function Forecast({model,kind}){
     <div className="sun-panel">
       <div className="sun-navigation">
         <button aria-label={love?"前の月":"前の四半期"} disabled={index===0} onClick={()=>select(index-1)}>‹</button>
-        <div><strong>{period.label}</strong>{!love&&<span>{start}〜{start+4}年</span>}</div>
+        <div><strong>{view?period.month+1+"月":period.label}</strong>{!love&&<span>{start}〜{start+4}年</span>}</div>
         <button aria-label={love?"次の月":"次の四半期"} disabled={index===series.length-1} onClick={()=>select(index+1)}>›</button>
       </div>
-      {love?<><div className="sun-legend wave-legend">
+      {love?<><PeriodSwitch view={view} year={start} month={index} change={setDaily}/>
+      <div className="sun-legend wave-legend">
         <WaveLegend {...{scores,shown,focus,toggle}} solar choose={i=>setFocus(focus===i?null:i)}/>
       </div><div className="wave-hint">チェックで線の表示、項目名で強調を切り替えます。</div></>:
         <div className="sun-score">{goals[goal]} <b>{scores[0].toFixed(2)}</b></div>}
-      <Plot {...{series,values,index,select,love,focus,shown}}/>
+      {view?<DayPlot view={view} select={setPreferred} focus={focus} shown={shown}/>:
+        <Plot {...{series,values,index,select,love,focus,shown}}/>}
       <div className={"sun-periods "+(love?"months":"quarters")}>
         {Array.from({length:love?12:4},(_,i)=>{
           const n=love?i:index-index%4+i
@@ -147,12 +154,12 @@ function Forecast({model,kind}){
       </div>
     </div>
     <section className="sun-story" aria-live="polite">
-      <h2>{signs[sign]}<span>{period.label}の{love?"恋愛":goals[goal]}</span></h2>
+      <h2>{signs[sign]}<span>{period.label}の{love?"恋愛":goals[goal]}{view&&"（月間）"}</span></h2>
       <p>{entries[sign].body}</p>
     </section>
     {love&&<details className="sun-evidence">
       <summary>4つの波と星の配置</summary>
-      <p className="sun-note">毎日50点を基準に、星の配置に応じて加減します。グラフはその月の平均点、括弧内は主な配置が月の平均点に与えた影響です。</p>
+      <p className="sun-note">毎日50点を基準に、星の配置に応じて加減します。{view?"日別グラフはその日の点、":"グラフはその月の平均点、"}括弧内は主な配置が月の平均点に与えた影響です。</p>
       {readings.map(({text,proof},i)=><section key={i}>
         <h3 style={{color:colors[i]}}>{names[i]}</h3>
         <div>{period.rows[sign].parts.map((part,j)=>["上旬","中旬","下旬"][j]+" "+part[i].toFixed(2)).join("　")}</div>
@@ -160,6 +167,7 @@ function Forecast({model,kind}){
         {proof.map(line=><div key={line}>{line}</div>)}
       </section>)}
     </details>}
+    {view&&<p className="wave-hint">{period.label}の月間投稿文</p>}
     <Copy key={[sign,period.label,goal].join(":")} entries={entries} sign={sign}/>
   </>
 }

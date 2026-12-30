@@ -1,0 +1,21 @@
+.love-period,.day-step{display:flex;align-items:center;justify-content:space-between;gap:4px;font:500 14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.love-period{margin-bottom:10px}
+.love-period [role=group]{display:flex;padding:3px;border:1px solid #465675;border-radius:12px;background:#0b152a}
+.love-period button,.sun-mode .love-period button{font:600 14px system-ui,sans-serif;min-height:38px;padding:4px 13px;background:transparent;border:0;color:#cad6ed;border-radius:9px}
+.love-period button[aria-pressed=true],.sun-mode .love-period button[aria-pressed=true]{background:#f2d9b0;color:#112037}
+.day-plot{position:relative;cursor:pointer;touch-action:pan-y}
+.day-plot svg{display:block;width:100%;margin:10px 0 0}
+.day-plot svg text{font:11px system-ui,sans-serif;fill:#becbe1;text-anchor:middle}
+.day-step{justify-content:center;margin:6px 0 10px}
+.day-step strong{width:56px;text-align:center;color:#ffdda6;font-size:16px}
+.day-step button,.sun-mode .day-step button{min-height:40px;padding:4px 14px;font-size:14px}
+.day-step button:disabled{opacity:.36}
+#result:has(.love-days) #months button:after{content:'月'}
+@media(max-width:660px){
+  #result:has(.love-days) #months{grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:0}
+  #result:has(.love-days) #months button{min-height:38px;font-size:13px}
+}
+@media(max-width:359px){
+  .love-period button,.sun-mode .love-period button{padding:4px 10px}
+  .love-period{font-size:13px}
+}

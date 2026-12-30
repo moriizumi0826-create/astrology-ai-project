@@ -1,6 +1,9 @@
 import {openSolar} from '../v1-solar/screen.jsx'
 import {birthPlace,birthPlaces,initialBirth,initialCoords,initialPrefecture,isInitial} from '../v1-profile.mjs'
 import React from 'react'
+import {dailyView} from './daily.mjs'
+import {PeriodSwitch,DayPlot} from './daily.jsx'
+import {createPortal} from 'react-dom'
 import {createRoot} from 'react-dom/client'
 import {WaveLegend} from './legend.jsx'
 import {waveColors as colors,withTotal,waveSegments,visibleWaves,showAll,emptyHint} from './waves.mjs'
@@ -14,6 +17,7 @@ const el=id=>document.getElementById(id)
 el('open-sun').onclick=()=>openSolar('love')
 const legend=createRoot(el('legend'))
 const shown=showAll()
+let daily=false,preferred=1
 const now=new Date(),initial=Math.min(2040,Math.max(2027,now.getFullYear()))
 let data,charts,b,months,dateOnly,month=0,axis=0
 for(const p of birthPlaces)el('place').add(new Option(p.name,p.name))
@@ -57,12 +61,7 @@ function toggle(i){
  if(!shown[axis])axis=shown.indexOf(true)
  draw(previous===axis)
 }
-function draw(keepDetails=false){
- const current=months[month]
- const values=months.map(row=>withTotal(row.map(o=>o?.score)))
- legend.render(React.createElement(WaveLegend,{
-   scores:values[month],shown,focus:axis,toggle,choose:i=>{axis=i;draw()}
- }))
+function annualPlot(values){
  const scores=values.flat().filter(Number.isFinite)
  const min=Math.floor(Math.min(40,...scores)/10)*10,max=Math.ceil(Math.max(60,...scores)/10)*10
  const x=i=>36+48*i,y=s=>18+222*(max-s)/(max-min)
@@ -82,6 +81,31 @@ function draw(keepDetails=false){
  }
  el('plot').innerHTML=`<svg viewBox="0 0 600 255" role="img" aria-label="1月から12月の恋愛運">${chart}</svg>`+
    (lines.length?'':`<div class="wave-empty" role="status"><span>${emptyHint}</span></div>`)
+}
+function setDaily(on){
+ daily=on
+ draw(true)
+}
+function selectDay(day){
+ preferred=day
+ draw(true)
+}
+function draw(keepDetails=false){
+ const current=months[month]
+ const values=months.map(row=>withTotal(row.map(o=>o?.score)))
+ const year=+el('year').value
+ const view=daily?dailyView(year,month,preferred,current):null
+ legend.render(React.createElement(React.Fragment,null,
+   createPortal(React.createElement(PeriodSwitch,{view,year,month,change:setDaily}),el('period')),
+   React.createElement(WaveLegend,{
+     scores:view?.scores??values[month],daily,shown,focus:axis,toggle,choose:i=>{axis=i;draw()}
+   }),
+   view&&createPortal(React.createElement(DayPlot,{view,select:selectDay,focus:axis,shown}),el('daily'))
+ ))
+ el('hint').textContent=daily?'チェックで線の表示、項目名で月間の解説を切り替えます。':'チェックで線の表示、項目名で解説を切り替えます。'
+ el('plot').hidden=daily
+ if(view)el('plot').replaceChildren()
+ else annualPlot(values)
  el('months').innerHTML=months.map((_,i)=>`<button aria-pressed="${month===i}" aria-label="${i+1}月">${i+1}</button>`).join('')
  if(keepDetails)return
  const why=el('why')
