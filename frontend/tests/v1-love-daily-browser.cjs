@@ -117,6 +117,13 @@ async function check(browser,width){
     await year.selectOption('2040')
     await verify(2040,12,31)
     await month(2);await verify(2040,2,29)
+    assert.equal(await year.locator('option').count(),170)
+    for(const y of [1952,2011,2041,2100,2121]){
+      await year.selectOption(String(y));await verify(y,2,y===1952?29:28)
+      if(y===2100)await shot('february')
+    }
+    await month(12);await choose(31);await verify(2121,12,31)
+    await month(2)
     await year.selectOption('2026');await verify(2026,2,28)
     await year.selectOption('2028');await verify(2028,2,29)
     await month(3);await verify(2028,3,31)

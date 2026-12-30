@@ -1,7 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from "react"
 import {createRoot} from "react-dom/client"
 import {waveReadings} from "./love-story.mjs"
-import {names,goals,loadSolar,signs,years} from "./model.mjs"
+import {names,goals,loadSolar,signs,rangeFor} from "./model.mjs"
 import {posts} from "./story.mjs"
 import "./style.css"
 import {dailyView} from "../v1-love/daily.mjs"
@@ -116,8 +116,11 @@ function Forecast({model,kind}){
   const entries=useMemo(()=>posts(period,kind,goal),[period,kind,goal])
   const readings=useMemo(()=>love?waveReadings(period.rows[sign].direct):[],[love,period,sign])
   const select=i=>setIndex(Math.max(0,Math.min(series.length-1,i)))
-  function changeYear(y){
-    const first=love?y:Math.min(y,2036)
+  const years=rangeFor(kind,goal)
+  function changeYear(y,next=goal){
+    const range=rangeFor(kind,next)
+    y=Math.min(range.at(-1),Math.max(range[0],y))
+    const first=love?y:Math.min(y,range.at(-1)-4)
     setStart(first)
     if(!love)setIndex((y-first)*4+index%4)
   }
@@ -126,7 +129,11 @@ function Forecast({model,kind}){
       <label>太陽星座<select value={sign} onChange={e=>setSign(+e.target.value)}>
         {signs.map((s,i)=><option key={s} value={i}>{s}</option>)}
       </select></label>
-      {!love&&<label>望み<select value={goal} onChange={e=>setGoal(+e.target.value)}>
+      {!love&&<label>望み<select value={goal} onChange={e=>{
+        const next=+e.target.value
+        if(!rangeFor(kind,next).includes(start)||start+4>rangeFor(kind,next).at(-1))changeYear(period.year,next)
+        setGoal(next)
+      }}>
         {goals.map((g,i)=><option key={g} value={i}>{g}</option>)}
       </select></label>}
       <label>表示年<select value={period.year} onChange={e=>changeYear(+e.target.value)}>

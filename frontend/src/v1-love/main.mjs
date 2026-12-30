@@ -1,3 +1,4 @@
+import {loveSky,loveYears,lastYear} from './calendar.mjs'
 import {openSolar} from '../v1-solar/screen.jsx'
 import {birthPlace,birthPlaces,initialBirth,initialCoords,initialPrefecture,isInitial} from '../v1-profile.mjs'
 import React from 'react'
@@ -18,7 +19,7 @@ el('open-sun').onclick=()=>openSolar('love')
 const legend=createRoot(el('legend'))
 const shown=showAll()
 let daily=false,preferred=1
-const now=new Date(),initial=Math.min(2040,Math.max(2027,now.getFullYear()))
+const now=new Date(),initial=Math.min(lastYear,Math.max(2027,now.getFullYear()))
 let data,charts,b,months,dateOnly,month=0,axis=0
 for(const p of birthPlaces)el('place').add(new Option(p.name,p.name))
 el('coords').textContent=initialCoords
@@ -28,7 +29,7 @@ function fill(profile){
  el('unknown').checked=el('time').disabled=false
 }
 fill(initialBirth)
-for(let y=2026;y<=2040;y++)el('year').add(new Option(y+'年',y,false,y===initial))
+for(const y of loveYears)el('year').add(new Option(y+'年',y,false,y===initial))
 el('date').max=now.toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'})
 el('unknown').onchange=()=>el('time').disabled=el('unknown').checked
 function calculate({date,time,place:name}){
@@ -151,8 +152,7 @@ async function asset(path){
 async function init(){
  try{
  await weights(await asset('./v1-shared/weights.csv'))
- data=new Float32Array(await asset('./v1-love.bin'))
- if(data.length!==1560432||!data.every(Number.isFinite))throw Error('天体位置')
+ data=await loveSky(...await Promise.all([asset('./v1-love.bin'),asset('./v1-plan/noon.bin')]))
  calculate(initialBirth)
  el('go').disabled=false
  el('status').hidden=true

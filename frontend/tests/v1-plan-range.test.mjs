@@ -1,3 +1,4 @@
+import {loveSource} from "../src/v1-plan-marriage.mjs"
 import test from "node:test"
 import assert from "node:assert/strict"
 import {readFile} from "node:fs/promises"
@@ -17,7 +18,8 @@ const profile={...initialBirth,lat:initialBirth.latitude,lon:initialBirth.longit
 const born=Date.parse(profile.date)
 const age=(goal,n,mode="until")=>({unit:"age",age:n,goal,mode})
 const month=(goal,m,mode="until")=>({unit:"month",month:m,goal,mode})
-const compute=calculator({sky,extra,db},profile)
+const love=await loveSource(Uint8Array.from(await raw("v1-love.bin")).buffer,await raw("v1-shared/weights.csv"),extra)
+const compute=calculator({love,sky,extra,db},profile)
 const natal=birth(sky,profile.date,profile.time,profile.lat,profile.lon)
 
 test("境界の超・未満と微小値、同値の順・欠測・ゼロ",()=>{
@@ -37,7 +39,7 @@ test("境界の超・未満と微小値、同値の順・欠測・ゼロ",()=>{
 })
 
 test("選択期の配置を配分・角度別に統合、同じ帯の別期・表示端・時刻不明でも総和が一致",()=>{
-  const data={sky,extra,db}
+  const data={love,sky,extra,db}
   for(const unknown of [true,false]){
     const run=calculator(data,{...profile,unknown})
     const {plans}=viewFor(run(goals.map((_,i)=>age(i,40,"from"))))
@@ -47,6 +49,7 @@ test("選択期の配置を配分・角度別に統合、同じ帯の別期・�
         const entries=scoreFactors(data,p,r)
         assert.equal(new Set(entries.map(x=>x.label)).size,entries.length)
         assert.ok(Math.abs(entries.reduce((s,f)=>s+f.value,50)-r.score)<1e-10)
+        if(p.goal===3){assert.ok(entries.length&&entries.every(f=>Number.isFinite(f.value)&&(!unknown||!f.label.includes("ネイタル"))));continue}
         if(unknown)assert.ok(entries.every(f=>!f.label.includes("ネイタル")&&f.transit.length===0&&f.birthHouse===null))
         else assert.ok(entries.every(f=>f.transit.length>0&&f.transit.every(h=>h>=1&&h<=12)))
         assert.ok(entries.every(f=>f.label.includes("出生時")||f.label.includes("ハウス")))
@@ -113,7 +116,7 @@ test("共同事業の逆風と学業の持続型は未丸め点のまま帯を�
 test("描画と読みは入力行の半開区間のみ。期限・開始の前後と空白に値を出さない",()=>{
   const source=compute([age(3,30),age(4,35,"from")])
   const {plans}=viewFor(source)
-  assert.deepEqual(plans.map(p=>p.bands.length),[4,3])
+  assert.deepEqual(plans.map(p=>p.bands.length),[5,3])
   assert.deepEqual(source.plans.map(p=>p.bands.length),[6,7])
   for(const p of plans){
     assert.equal(p.samples[0].from,p.from)
@@ -132,25 +135,25 @@ test("描画と読みは入力行の半開区間のみ。期限・開始の前�
 })
 
 test("誕生日で切れた帯のピーク、年月指定、旧節目範囲、一日だけの期間",()=>{
-  const {plans:[p,legacy,one]}=viewFor(compute([age(3,27),month(0,"2036-12"),age(3,0)]))
+  const {plans:[p,legacy,one]}=viewFor(compute([age(3,26),month(0,"2036-12"),age(3,0)]))
   const {rows,peak,band}=readingAt(p,p.mark)
-  assert.equal(iso(band.to-day),"2011-08-26")
-  assert.equal(rows.length,2)
-  assert.equal(peak.label,"2011年4〜6月")
-  assert.equal(rows[1].label,"2011/07/01〜2011/08/26")
+  assert.equal(iso(band.to-day),"2010-08-26")
+  assert.equal(rows.length,3)
+  assert.equal(peak.label,"2010年1〜3月")
+  assert.equal(rows[2].label,"2010/07/01〜2010/08/26")
   assert.equal(iso(legacy.candidateStart),"2027-01-01")
   assert.equal(iso(legacy.samples[0].from),"2032-01-01")
   assert.equal(legacy.samples.length,20)
   assert.equal(one.samples.length,1)
   assert.equal(one.samples[0].label,"1984/08/26")
-  const [start,end]=viewFor(compute([month(3,"2011-08","from"),month(3,"2011-08")])).plans
-  assert.equal(iso(start.bands[0].from),"2011-08-01")
-  assert.equal(iso(end.bands.at(-1).to-day),"2011-08-31")
+  const [start,end]=viewFor(compute([month(3,"2010-08","from"),month(3,"2010-08")])).plans
+  assert.equal(iso(start.bands[0].from),"2010-08-01")
+  assert.equal(iso(end.bands.at(-1).to-day),"2010-08-31")
 })
 
 test("同じ期間にある三つの帯を行ID順に巡回し、範囲外の行を選ばない",()=>{
   const {plans}=viewFor(compute([3,0,3].map((goal,i)=>({...age(goal,30),id:i+1}))))
-  const time=Date.parse("2011-08-01")
+  const time=Date.parse("2011-11-01")
   for(const id of [1,2,3]){
     assert.equal(selectionAt(plans,time,id,true).id,id%3+1)
     assert.equal(selectionAt(plans,time,id).id,id)
@@ -244,10 +247,9 @@ test("目標の移動・重複で特徴期と同日の点を変えない。節�
   const map=compute([age(3,30),age(4,35,"from")])
   const [p,q]=map.plans
   assert.deepEqual(p.bands.map(b=>[iso(b.from),iso(b.to-day),b.axis]),[
-    ["2009-10-01","2009-12-31","天体ペア"],
-    ["2011-04-01","2012-03-31","絆の深まり"],["2012-07-01","2013-03-31","絆の深まり"],
-    ["2013-10-01","2014-03-31","絆の深まり"],["2017-01-01","2017-06-30","絆の深まり"],
-    ["2017-10-01","2018-06-30","絆の深まり"]])
+    ["2009-10-01","2009-12-31","絆の深まり"],["2010-01-01","2011-03-31","関係の進展"],
+    ["2011-10-01","2012-03-31","絆の深まり"],["2012-10-01","2012-12-31","絆の深まり"],
+    ["2013-07-01","2013-12-31","絆の深まり"],["2014-10-01","2014-12-31","絆の深まり"]])
   assert.equal(bandAt(q,Date.parse("2019-10-01")).axis,"挑戦")
   assert.equal(bandAt(p,p.mark),undefined)
   assert.ok(p.bands.at(-1).from>p.to)
@@ -255,8 +257,9 @@ test("目標の移動・重複で特徴期と同日の点を変えない。節�
   assert.deepEqual(changed.plans[0].bands,changed.plans[1].bands)
   for(const group of map.series){
     const t=group[0].from
-    assert.deepEqual(group,changed.series.find(g=>g[0].from===t))
-    assert.equal(bandAt(p,t)?.axis,bandAt(changed.plans[0],t)?.axis)
+    const other=changed.series.find(g=>g[0].from===t)
+    group.forEach((r,i)=>{if(i!==3||r.means)assert.deepEqual(r,other[i])})
+    if(t>=p.from&&t<p.to)assert.equal(bandAt(p,t)?.axis,bandAt(changed.plans[0],t)?.axis)
   }
 })
 
@@ -285,7 +288,7 @@ test("等分時の構成を復元して他9種の節目と波を照合。留学�
   const before=structuredClone(db)
   before.wishes[8]=before.wishes[5]
   before.wishes[10]=before.wishes[4]
-  const equal=calculator({sky,extra,db:before},profile)
+  const equal=calculator({love,sky,extra,db:before},profile)
   const common=[0,1,2,3,4,5,6,7,9]
   for(const ids of [[0,1,2],[3,4,5],[6,7,9]]){
     const items=ids.map(goal=>month(goal,"2036-12"))
@@ -310,7 +313,7 @@ test("等分時の構成を復元して他9種の節目と波を照合。留学�
 
 test("出生条件・時刻不明を含め11種の帯と説明が既存の純寄与と配置に一致",()=>{
   for(const conditions of [profile,{...profile,date:"1992-04-18",time:"08:00",lat:35.68,lon:139.76},{...profile,unknown:true}]){
-    const run=calculator({sky,extra,db},conditions)
+    const run=calculator({love,sky,extra,db},conditions)
     for(const goal of goals.keys()){
       const {plans:[p],series}=run([age(goal,30),age(goal,35,"from")])
       for(const g of series){
@@ -318,7 +321,7 @@ test("出生条件・時刻不明を含め11種の帯と説明が既存の純寄
         assert.doesNotMatch(meaning(p,r),/出会い|undefined|？|ください|しましょう/)
         if(!b)continue
         const net=r.v.map(([x,y],i)=>b.sign*(x*p.w[i][0]-y*p.w[i][1])/100)
-        if((r.base-50)*b.sign>0)assert.equal(b.axis,p.labels[net.indexOf(Math.max(...net))])
+        if(r.means||(r.base-50)*b.sign>0)assert.equal(b.axis,p.labels[net.indexOf(Math.max(...net))])
         else assert.equal(b.axis,b.sign*r.pair>=b.sign*r.house?"天体ペア":"ハウス滞在")
         assert.equal(b.sign,Math.sign(r.score-50))
         if(b.sign>0)assert.ok(r.score>=58)
@@ -443,8 +446,8 @@ test("既存の年月指定の数値・根拠・節目、新旧暦の境界、�
   assert.equal(single.rows.length,1)
   assert.equal(single.to-single.from,day)
   assert.equal(single.base.length,0)
-  const cross=compute([month(0,"2036-12","from")])
-  assert.ok(cross.series.every(g=>g.every(r=>Number.isFinite(r.score))))
+  const cross=compute([month(0,"2036-12","from"),month(3,"2036-12","from")])
+  assert.ok(cross.series.every(g=>g.every((r,i)=>i===3&&r.from<Date.UTC(2036,6,1)||Number.isFinite(r.score))))
   assert.equal(compute([month(0,"2121-12","from")]).to,lastDay)
   assert.throws(()=>interval(sky,db,natal,lastDay-day,lastDay,[0]))
 })
@@ -458,7 +461,7 @@ test("11種を同時に計算。目標時期・強調や重複を変えても同
   assert.deepEqual(changed.series,repeated.series)
   const shared=changed.series.filter(g=>g[0].from>=first.from&&g[0].to<=first.to)
   assert.ok(shared.length>=60)
-  assert.deepEqual(first.series,shared)
+  first.series.forEach((g,k)=>g.forEach((r,i)=>{if(i!==3)assert.deepEqual(r,shared[k][i])}))
   for(const g of first.series){
     for(const [i,pair] of [[4,[1,3]],[5,[0,1]],[6,[1,2]],[7,[0,3]],[8,[0,1]],[9,[2,3]],[10,[1,3]]]){
       assert.deepEqual(g[i].v,pair.map(k=>g[0].v[k]))
@@ -466,15 +469,17 @@ test("11種を同時に計算。目標時期・強調や重複を変えても同
       for(const [s,key] of [[0,"plus"],[1,"minus"]])
         assert.ok(Math.abs(g[i][key]-(g[i].v[0][s]*portion+g[i].v[1][s]*(1-portion)))<1e-10)
     }
-    assert.equal(g[3].base,combine(g[3].v,db.wishes[3]).score)
-    assert.equal(g[3].score,g[3].base+g[3].pair+g[3].house)
+    if(g[3].means){
+      assert.ok(Math.abs(g[3].score-(g[3].means[0]+g[3].means[1])/2)<1e-10)
+      assert.ok(Math.abs(g[3].score-(50+g[3].plus-g[3].minus))<1e-10)
+    }
     assert.notDeepEqual(g[3].v,g[4].v)
   }
 })
 
 test("別の出生条件・時刻不明、最終年、複数の望みで根拠日と節目順を維持",()=>{
   for(const [date,unknown] of [["1992-04-18",false],["1985-09-03",true],["2026-12-31",false]]){
-    const calc=calculator({sky,extra,db},{...profile,date,unknown})
+    const calc=calculator({love,sky,extra,db},{...profile,date,unknown})
     const map=calc([age(3,30),age(4,35,"from"),age(6,90,"from")])
     for(const p of map.plans){
       if(unknown)assert.equal(p.natal.cusps,null)

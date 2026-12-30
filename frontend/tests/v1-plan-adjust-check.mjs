@@ -6,7 +6,9 @@ import {initialBirth} from "../src/v1-profile.mjs"
 import {swiss} from "./v1-swiss.mjs"
 import {chartAdjustments} from "../src/v1-plan-adjust.mjs"
 import {goals,weights,interval} from "../src/v1-plan-core.mjs"
-import {calculator,day,iso,bandAt} from "../src/v1-plan-range.mjs"
+// Historical Swiss comparison includes the superseded marriage model.
+import {priorPlan} from "./v1-love-before-plan.mjs"
+import {day,iso,bandAt} from "../src/v1-plan-range.mjs"
 import {formatScore,viewFor} from "../src/v1-plan-view.mjs"
 import {scoreFactors} from "../src/v1-plan-factors.mjs"
 
@@ -14,7 +16,7 @@ const read=path=>readFileSync(new URL("../public/"+path,import.meta.url))
 const floats=path=>new Float32Array(Uint8Array.from(read("v1-plan/"+path)).buffer)
 const db=await weights(read("v1-shared/weights.csv"))
 const data={sky:floats("sky.bin"),extra:floats("noon.bin"),db}
-const calc=calculator(data,
+const calc=priorPlan.calculator(data,
   {...initialBirth,lat:initialBirth.latitude,lon:initialBirth.longitude})
 const reference=JSON.parse(readFileSync(process.argv[2],"utf8"))
 const inputs=goals.map((_,goal)=>({goal,unit:"age",age:90,mode:"until"}))

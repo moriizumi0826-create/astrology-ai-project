@@ -42,7 +42,10 @@ async function run(){
       const choices=dialog.locator(".choices button")
       const option=name=>dialog.getByRole("button",{name,exact:true})
       const select=async(label,n,value)=>{
-        if(label!=="望み")return page.getByLabel(label+" "+n,{exact:true}).selectOption(String(value))
+        if(label!=="望み"){
+          await page.getByLabel(label+" "+n,{exact:true}).selectOption(String(value))
+          return page.locator("main>p[role=status]").waitFor({state:"hidden"})
+        }
         const category=Object.keys(groups).find(g=>groups[g].includes(value))
         await click(trigger(n))
         assert.deepEqual(await choices.allInnerTexts().then(xs=>xs.map(x=>x.replace(/\s*›$/,""))),Object.keys(groups))
@@ -51,6 +54,7 @@ async function run(){
         assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth))
         await click(option(goalNames[value]))
         await dialog.waitFor({state:"hidden"})
+        await page.locator("main>p[role=status]").waitFor({state:"hidden"})
         assert.equal(await trigger(n).innerText(),goalNames[value])
         assert.ok(await trigger(n).evaluate(el=>el.scrollWidth<=el.clientWidth))
       }
@@ -109,8 +113,8 @@ async function run(){
       assert.equal(await plot.locator("line.target[stroke-dasharray]").count(),2)
       assert.deepEqual(await plot.locator(".targetAge").allTextContents(),["30歳","35歳"])
       const selected=reading.locator(".insight[data-selected=true]")
-      assert.equal(await plot.locator(".era").count(),7)
-      assert.equal(await plot.locator('.era[data-wind="逆風"]').count(),2)
+      assert.equal(await plot.locator(".era").count(),8)
+      assert.equal(await plot.locator('.era[data-wind="逆風"]').count(),1)
       const bandTap=async(slot,start,expected=slot,fraction=.5)=>{
         const band=plot.locator('.era[data-slot="'+slot+'"][data-start="'+start+'"]')
         await plot.scrollIntoViewIfNeeded()
@@ -195,13 +199,13 @@ async function run(){
         if(width<600)await plot.tap({position})
         else await plot.click({position})
       }
-      await bandTap(0,"2011-04-01",0,.29)
-      assert.match(await selected.innerText(),/絆の深まり[\s\S]*2011年04月〜2012年03月/)
-      assert.match(await selected.locator(".loveReading").innerText(),/2011年7月.*出会い.*約束/)
+      await bandTap(0,"2011-10-01",0,.23)
+      assert.match(await selected.innerText(),/絆の深まり[\s\S]*2011年10月〜2012年03月/)
+      assert.match(await selected.locator(".loveReading").innerText(),/2011年11月.*信頼/)
       await click(selected.locator("summary"))
-      assert.match(await selected.innerText(),/安心感.*2012年1〜3月/)
-      assert.match(await selected.innerText(),/63\.2点.*59\.7点.*60\.9点.*67\.8点/)
-      assert.match(await selected.innerText(),/出生時の/)
+      assert.match(await selected.innerText(),/安心感.*2011年10〜12月/)
+      assert.match(await selected.innerText(),/64\.3点.*61\.4点/)
+      assert.match(await selected.innerText(),/金星の滞在/)
       await click(selected.locator("summary"))
       assert.equal(await plot.locator('.era[data-slot="0"][data-start="2019-10-01"]').count(),0)
       await bandTap(1,"2019-10-01")
@@ -257,14 +261,14 @@ async function run(){
       await select("望み",2,0)
       await select("目標時期の指定",2,"until")
       await select("年齢または年月",2,30)
-      assert.equal(await plot.locator(".era").count(),6)
-      assert.equal(await plot.locator('.era[data-wind="追い風"]').count(),5)
+      assert.equal(await plot.locator(".era").count(),7)
+      assert.equal(await plot.locator('.era[data-wind="追い風"]').count(),7)
       const dateText=()=>page.innerText(".nav strong")
-      await bandTap(0,"2011-04-01",0)
+      await bandTap(0,"2011-10-01",0)
       const sameTime=await dateText()
       assert.match(await selected.innerText(),/結婚/)
       await snap("marriage")
-      await bandTap(0,"2011-04-01",1)
+      await bandTap(0,"2011-10-01",1)
       assert.match(await selected.innerText(),/独立/)
       assert.equal(await dateText(),sameTime)
       await snap("independent")
@@ -276,9 +280,9 @@ async function run(){
         assert.equal(await reading.locator(".insight").count(),1)
         assert.ok((await selected.innerText()).startsWith(String(i+1)))
       }
-      await select("年齢または年月",1,27)
-      assert.equal(await plot.locator('.era[data-slot="0"][data-start="2011-04-01"]').getAttribute("data-end"),"2011-08-26")
-      assert.match(await selected.innerText(),/2011\/04\/01〜2011\/08\/26/)
+      await select("年齢または年月",1,26)
+      assert.equal(await plot.locator('.era[data-slot="0"][data-start="2010-01-01"]').getAttribute("data-end"),"2010-08-26")
+      assert.match(await selected.innerText(),/2010\/01\/01〜2010\/08\/26/)
       assert.doesNotMatch(await selected.textContent(),/2012年|2011年10/)
       await snap("cut")
       await select("年齢または年月",1,30)
@@ -526,7 +530,14 @@ async function run(){
       await second.fill("2036-12")
       assert.equal(await alert.count(),0)
       assert.equal(await legend.count(),2)
-      assert.deepEqual(await plot.locator('.wave[data-slot="0"]').getAttribute("d"),changed[0])
+      // The common y scale expands for the new marriage highs. The
+      // unchanged independent series must have the same shape after scaling.
+      const shape=d=>{
+        const xy=d.match(/[0-9.]+/g).map(Number),ys=xy.filter((_,i)=>i%2)
+        const min=Math.min(...ys),span=Math.max(...ys)-min
+        return xy.map((x,i)=>i%2?((x-min)/span).toFixed(8):x)
+      }
+      assert.deepEqual(shape(await plot.locator('.wave[data-slot="0"]').getAttribute("d")),shape(changed[0]))
       await remove(2)
       assert.deepEqual(await lines(),changed)
       await action(1)

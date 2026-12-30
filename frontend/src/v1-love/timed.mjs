@@ -1,9 +1,11 @@
+import {checkMonth} from './calendar.mjs'
 import {natalHouse,solarHouse} from '../v1-houses.mjs'
 import {birth,error} from './model.mjs'
 import {cautions,deduct} from './caution.mjs'
 import {reweight} from './timed-aspects.mjs'
 import {alignedMonth} from './timed-align.mjs'
-import {baseFrame,clip,pair,sum} from './timed-base.mjs'
+import {pairs} from './date-only.mjs'
+import {baseFrame,clip,pair,sum,arc} from './timed-base.mjs'
 import {extend,apply} from './timed-houses.mjs'
 import {solve,intersect,relationshipSlots} from './timed-dual.mjs'
 
@@ -18,8 +20,24 @@ export function timeCharts(data,profile,window=false){
   return charts
 }
 
+// The largest allowed separation error is 3°. Exclude only pairs
+// outside that orb even after all 121 sampled birth positions are considered.
+const motion=new WeakMap()
+function nearby(positions,charts){
+  if(!motion.has(charts)){
+    motion.set(charts,charts[0].ranges.map(([v],j)=>
+      Math.max(...charts.map(c=>arc(v,c.ranges[j][0])))+3.00000001))
+  }
+  const margin=motion.get(charts)
+  return pairs.filter(({i,j,angles})=>{
+    const distance=arc(positions[i],charts[0].ranges[j][0])
+    return angles.some(e=>Math.abs(distance-e.a)<=margin[j])
+  })
+}
+
 export function dayResult(day,positions,charts){
-  const make=i=>baseFrame(day,positions,charts[i])
+  const possible=charts.length>1?nearby(positions,charts):undefined
+  const make=i=>baseFrame(day,positions,charts[i],possible)
   const frames=charts.length>1?[make(0),make(60),make(120)]:[make(0)]
   const f=frames[0]
   const additions=extend(frames,make)
@@ -84,19 +102,22 @@ export function dayResult(day,positions,charts){
 }
 
 export function timedForecast(data,charts,year){
-  if(!Number.isInteger(year)||year<2026||year>2040)throw RangeError('対象年が範囲外です')
-  return Array.from({length:12},(_,m)=>{
-    const calendar=alignedMonth(data,charts,year,m)
-    const direct=calendar.map(d=>d.display)
-    const daily=calendar.map(frame=>{
-      const original=dayResult(frame.scoring,frame.positions,charts)
-      const items=cautions(frame,charts)
-      return original.map((day,k)=>deduct(reweight(day,k,frame,charts),frame.display.groups,k,items[k]))
-    })
-    return daily[0].map((_,k)=>{
-      const days=daily.map(row=>row[k])
-      const mean=field=>days.reduce((v,d)=>v+d[field],0)/days.length
-      return {days,base:mean('base'),direct,prior:mean('prior'),before:mean('before'),score:mean('score')}
-    })
+  checkMonth(year,0)
+  return Array.from({length:12},(_,m)=>timedMonth(data,charts,year,m))
+}
+
+export function timedMonth(data,charts,year,m){
+  checkMonth(year,m)
+  const calendar=alignedMonth(data,charts,year,m)
+  const direct=calendar.map(d=>d.display)
+  const daily=calendar.map(frame=>{
+    const original=dayResult(frame.scoring,frame.positions,charts)
+    const items=cautions(frame,charts)
+    return original.map((day,k)=>deduct(reweight(day,k,frame,charts),frame.display.groups,k,items[k]))
+  })
+  return daily[0].map((_,k)=>{
+    const days=daily.map(row=>row[k])
+    const mean=field=>days.reduce((v,d)=>v+d[field],0)/days.length
+    return {days,base:mean('base'),direct,prior:mean('prior'),before:mean('before'),score:mean('score')}
   })
 }

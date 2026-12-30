@@ -217,6 +217,12 @@ const lovePairs={
 
 // A sustained tendency, a change of direction and a simultaneous second
 // influence are different readings. No sign-specific overrides or random text.
+const light=[
+  "将来の予定は、普段の会話の中で少しずつ輪郭を帯びそうです。",
+  "将来の予定を具体的にするには、少し間が空きやすい頃です。",
+  "いつもの暮らしの中に、ふたりでいる心強さを感じやすい頃です。",
+  "何げないやり取りに、小さな気持ちのずれが表れやすい頃です。"
+]
 function readings({effects,swings},topic,when){
   const axes=effects.map((_,a)=>a).sort((a,b)=>Math.abs(effects[b])-Math.abs(effects[a]))
   const main=axes[0],net=effects[main]
@@ -245,6 +251,13 @@ function readings({effects,swings},topic,when){
     .filter(x=>Math.abs(x.value)>=1)
     .sort((a,b)=>Math.abs(b.value)-Math.abs(a.value))
   // When the period is close to neutral, describe the strongest slice only.
+  if(topic==="結婚"&&Math.abs(net)<.5){
+    const quiet="結婚をめぐる気持ちは、いつものペースで落ち着きやすい時期です。"
+    const slight=swings.flatMap((row,i)=>[2,3].map(a=>({i,a,v:row[a]})))
+      .filter(x=>Math.abs(x.v)>.05).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v))
+    const options=slight.map(({i,a,v})=>when(i)+"は、"+light[(a-2)*2+Number(v<0)])
+    return [...new Set([...options,quiet])]
+  }
   if(Math.abs(net)<.5){
     return turns.length?turns.map(x=>when(x.index)+"は、"+phrase(scenes,x.axis,x.value)+"。")
       :[topic+"をめぐる気持ちは、いつものペースで落ち着きやすい時期です。"]
@@ -278,6 +291,21 @@ function readings({effects,swings},topic,when){
     if(pair.length===2){
       const choice=(pair[0]<0?2:0)+(pair[1]<0?1:0)
       lines.unshift(when(first)+"は、"+together[topic][choice]+"。")
+    }
+  }
+  // Direct love scores often put both marriage themes above 50. Keep
+  // alternatives tied to the actual two peaks, including their order.
+  if(topic==="結婚"){
+    const at=first??wave.indexOf(peak)
+    const alt=light[(main-2)*2+Number(net<0)]
+    lines.push(when(at)+"は、"+alt)
+    const secondary=main===2?3:2
+    const second=swings.map((row,i)=>({i,v:row[secondary]})).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v))[0]
+    if(Math.abs(second.v)>=.1){
+      const other=second.i===at?"同じ月に":when(second.i)+"には"
+      const right=other+"、"+light[(secondary-2)*2+Number(second.v<0)]
+      for(const left of [when(at)+"は、"+lead+"。",when(at)+"は、"+alt])
+        lines.push(second.i<at?right+left:left+right)
     }
   }
   return [...new Set(lines)]

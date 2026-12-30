@@ -44,8 +44,8 @@ async function check(browser,width,kind){
   await tap(open)
   await plot.waitFor()
   assert.equal(await page.locator("main").isVisible(),false)
-  assert.doesNotMatch(await page.innerText("body"),/出生|歳|緯度|経度|時刻|初期値|埼玉|1984|年齢/)
-  assert.ok(requests.slice(before).every(x=>["/v1-love.bin","/v1-shared/weights.csv"].includes(x)))
+  assert.doesNotMatch(await page.innerText("body"),/出生|歳|緯度|経度|時刻|初期値|埼玉|1984[-/]08|年齢/)
+  assert.ok(requests.slice(before).every(x=>["/v1-plan/noon.bin","/v1-love.bin","/v1-shared/weights.csv"].includes(x)))
   assert.equal(await year.inputValue(),"2027")
   const initial=await read(),points=await scores()
   assert.equal(await plot.locator("polyline").count(),love?5:1)
@@ -118,6 +118,15 @@ async function check(browser,width,kind){
     const name=await sign.locator("option:checked").textContent()
     assert.ok((await read()).includes("｜"+name+"\n"))
     assert.ok((await read()).endsWith(await d.locator(".sun-story p").innerText()))
+  }
+  if(!love){
+    await filters.nth(1).selectOption("3")
+    for(const y of [1952,2011,2028,2100,2121]){
+      await year.selectOption(String(y))
+      assert.match(await read(),new RegExp("^"+y+"年.*結婚"))
+      await fit()
+    }
+    await year.selectOption("2027")
   }
   if(!love)for(let g=0;g<11;g++){
     const goal=filters.nth(1)

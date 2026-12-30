@@ -6,10 +6,12 @@ import {initialBirth} from "../src/v1-profile.mjs"
 import {swiss} from "./v1-swiss.mjs"
 import {birth,forecast} from "../src/v1-love/model.mjs"
 import {goals,weights,interval} from "../src/v1-plan-core.mjs"
-import {calculator,day,iso,windowFor} from "../src/v1-plan-range.mjs"
+// This CLI compares a historical whole-sign archive, not live love scores.
+import {priorPlan,priorBands} from "./v1-love-before-plan.mjs"
+import {day,iso,windowFor} from "../src/v1-plan-range.mjs"
 import {viewFor} from "../src/v1-plan-view.mjs"
 import {names} from "../src/v1-love/weights.mjs"
-import {loveSource,marriageCalendar,monthStart,monthNumber} from "../src/v1-plan-marriage.mjs"
+import {monthStart,monthNumber} from "../src/v1-plan-marriage.mjs"
 
 const ref=JSON.parse(readFileSync(process.argv[2],"utf8"))
 const bytes=file=>Uint8Array.from(readFileSync(new URL("../public/"+file,import.meta.url))).buffer
@@ -17,13 +19,13 @@ const csv=bytes("v1-shared/weights.csv")
 const extra=new Float32Array(bytes("v1-plan/noon.bin"))
 const profile={...initialBirth,lat:initialBirth.latitude,lon:initialBirth.longitude}
 const db=await weights(csv),sky=new Float32Array(bytes("v1-plan/sky.bin"))
-const calc=calculator({db,sky,extra},profile)
+const calc=priorPlan.calculator({db,sky,extra},profile)
 const [mar,move]=viewFor(calc([
   {id:1,goal:goals.indexOf("結婚"),age:30,mode:"until",unit:"age"},
   {id:2,goal:goals.indexOf("移住"),age:31,mode:"from",unit:"age"}
 ])).plans
-const source=await loveSource(bytes("v1-love.bin"),csv,extra)
-const select=marriageCalendar(source,profile)
+const source=await priorBands.loveSource(bytes("v1-love.bin"),csv,extra)
+const select=priorBands.marriageCalendar(source,profile)
 const {months,waves}=select(mar)
 const [cusps]=swiss([initialBirth])
 const old=cusps.map((_,i)=>(Math.floor(cusps[0]/30)+i)%12*30)

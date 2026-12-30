@@ -85,12 +85,13 @@ test("同一望みの別期間・重複・別行を独立に判定。年月と�
   }
 })
 
-test("全198枠を旧版と照合。全点不変、旧帯は維持、追加は92枠123期",()=>{
+test("結婚以外180枠を旧版と照合。全点不変、旧帯は維持",()=>{
   const before=[],added=goals.map(()=>0)
   let windows=0
   for(let n=0;n<=85;n+=5){
     const source=calc(goals.map((_,i)=>age(i,n)))
     for(const p of viewFor(source).plans){
+      if(p.goal===3)continue
       const old=source.plans[p.slot]
       const scores=p.samples.map(s=>s.r.score)
       // Independent control for this fixture: all 21 scores differ.
@@ -116,10 +117,10 @@ test("全198枠を旧版と照合。全点不変、旧帯は維持、追加は92
   }
   // SHA-256 of [goal,age,visible start,unrounded score,original wind] at 4f95632.
   assert.equal(createHash("sha256").update(JSON.stringify(before)).digest("hex"),
-    "a2f5c5af29c95e9535c655b3cd7247533a8aa70481edcb886a24d5c54b2cca93")
-  assert.equal(before.filter(x=>x[4]===1).length,1155)
-  assert.equal(before.filter(x=>x[4]===-1).length,88)
-  assert.equal(windows,92)
-  assert.deepEqual(added,[8,3,7,10,27,4,8,8,2,19,27])
-  assert.equal(added.reduce((a,b)=>a+b),123)
+    "4521f8aaa8d671df80b7db49a4e7a36b948fa788b8b1248d4bf3bd44fbe63476")
+  assert.equal(before.filter(x=>x[4]===1).length,1066)
+  assert.equal(before.filter(x=>x[4]===-1).length,85)
+  assert.equal(windows,85)
+  assert.deepEqual(added,[8,3,7,0,27,4,8,8,2,19,27])
+  assert.equal(added.reduce((a,b)=>a+b),113)
 })

@@ -81,11 +81,13 @@ function includeMoon(frame,pools){
   })
 }
 
-export function baseFrame(day,positions,chart){
-  const {hs,hits}=matches(positions,chart)
+const birthRooms=new WeakMap()
+export function baseFrame(day,positions,chart,possible){
+  const {hs,hits}=matches(positions,chart,possible)
   const pools=resolve(day,hs,hits)
   const ph=positions.map(v=>natalHouse(v,chart.cusps))
-  const nh=chart.ranges.map(([v])=>natalHouse(v,chart.cusps))
+  if(!birthRooms.has(chart))birthRooms.set(chart,chart.ranges.map(([v])=>natalHouse(v,chart.cusps)))
+  const nh=birthRooms.get(chart)
   const longitude=chart.ranges[1][0],u=solarHouse(longitude,chart.sun)
   for(let i=0;i<10;i++){
     const sep=arc(positions[i],longitude)

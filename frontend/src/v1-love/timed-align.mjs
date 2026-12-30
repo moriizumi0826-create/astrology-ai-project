@@ -1,5 +1,6 @@
+import {positionsAt,contextEnd} from './calendar.mjs'
 import {natalHouse,solarHouse} from '../v1-houses.mjs'
-import {noon,candidates,residence,boosts,penalties,loveMonth} from '../v1-solar/direct.mjs'
+import {noon,candidates,residence,boosts,penalties,directMonth} from '../v1-solar/direct.mjs'
 import {bases} from '../v1-solar/love-rules.mjs'
 import {clip} from './timed-base.mjs'
 
@@ -55,10 +56,8 @@ export function angles(solar,selected,{s,n}){
   })
 }
 
-function frame(data,time,charts){
-  const sky=noon(data,time)
-  const start=(time-Date.UTC(1952,0,1))/dayMs*48+36
-  const positions=Array.from(data.subarray(start,start+10))
+function frame(data,time,charts,sky){
+  const positions=Array.from(positionsAt(data,time))
   const rooms=occupancy(positions,charts)
   // Leave gaps rather than inventing a house. Candidate and bonus scans
   // skip sparse entries, including when looking for a third supporting body.
@@ -70,10 +69,14 @@ function frame(data,time,charts){
 
 export function alignedMonth(data,charts,year,m){
   const first=Date.UTC(year,m,1),end=Date.UTC(year,m+1,1)
-  const calendar=[]
-  for(let t=first-2*dayMs;t<end+2*dayMs&&t<Date.UTC(2041,0,1);t+=dayMs)
-    calendar.push(frame(data,t,charts))
-  const {direct}=loveMonth(data,year,m)[charts[0].sun]
+  if(end>contextEnd(data))throw RangeError('正午の暦が不足しています。')
+  const calendar=[],solar=[]
+  for(let t=first-2*dayMs;t<end+2*dayMs&&t<contextEnd(data);t+=dayMs){
+    const sky=noon(data,t)
+    solar.push(sky)
+    calendar.push(frame(data,t,charts,sky))
+  }
+  const {direct}=directMonth(solar,first,end,charts[0].sun)
   return direct.map((day,d)=>{
     const j=d+2,{rooms,plus,positions}=calendar[j]
     const stay=stays(rooms,calendar[j-1].rooms)

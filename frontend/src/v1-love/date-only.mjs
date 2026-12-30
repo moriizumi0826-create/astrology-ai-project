@@ -1,3 +1,4 @@
+import {checkMonth,positionsAt} from './calendar.mjs'
 import {error} from './model.mjs'
 import {solarHouse} from '../v1-houses.mjs'
 import {loveMonth} from '../v1-solar/direct.mjs'
@@ -24,10 +25,10 @@ export const pairs=definitions.map((waves,index)=>{
   })}
 })
 
-export function matches(positions,b){
+export function matches(positions,b,possible=pairs){
   const hs=positions.map(x=>solarHouse(x,b.sun))
   const hits=[]
-  for(const pair of pairs){
+  for(const pair of possible){
     const {i,j}=pair,[lo,hi]=b.ranges[j]
     const sep=Math.abs((positions[i]-(lo+hi)/2+540)%360-180)
     const hit=pair.angles.find(t=>Math.abs(sep-t.a)<t.ref)
@@ -160,15 +161,18 @@ export function scoreDay(day,positions,b){
 }
 
 export function dateForecast(data,b,year){
-  if(!Number.isInteger(year)||year<2026||year>2040)throw RangeError('対象年が範囲外です')
-  if(b.sun==null)return Array.from({length:12},()=>related.map(()=>null))
-  return Array.from({length:12},(_,m)=>{
-    const {direct}=loveMonth(data,year,m)[b.sun]
-    const start=(Date.UTC(year,m,1)-Date.UTC(1952,0,1))/86400000*48+36
-    const daily=direct.map((day,d)=>scoreDay(day,Array.from(data.subarray(start+d*48,start+d*48+10)),b))
-    return related.map((_,k)=>{
-      const days=daily.map(row=>row[k])
-      return {score:sum(days,d=>d.score)/days.length,base:sum(days,d=>d.base)/days.length,days,direct}
-    })
+  checkMonth(year,0)
+  return Array.from({length:12},(_,m)=>dateMonth(data,b,year,m))
+}
+
+export function dateMonth(data,b,year,m){
+  checkMonth(year,m)
+  if(b.sun==null)return related.map(()=>null)
+  const {direct}=loveMonth(data,year,m,b.sun)
+  const start=Date.UTC(year,m,1)
+  const daily=direct.map((day,d)=>scoreDay(day,Array.from(positionsAt(data,start+d*86400000)),b))
+  return related.map((_,k)=>{
+    const days=daily.map(row=>row[k])
+    return {score:sum(days,d=>d.score)/days.length,base:sum(days,d=>d.base)/days.length,days,direct}
   })
 }

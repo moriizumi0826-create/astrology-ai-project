@@ -1,3 +1,4 @@
+import {marriageCalendar,isMarriage} from "./v1-plan-marriage.mjs"
 import {birth, goals, interval, lastDay, legacyKeys, pick} from "./v1-plan-core.mjs"
 import {chartAdjustments,singleHeadwind} from "./v1-plan-adjust.mjs"
 
@@ -111,11 +112,13 @@ export function featurePeriods(plan,rows,from,to){
 }
 
 export const bandAt=(plan,t)=>plan.bands.find(b=>b.from<=t&&t<b.to)
-const ids=goals.map((_,i)=>i)
-export function calculator({sky,db,extra},profile){
+const wedding=goals.indexOf("結婚")
+const ids=goals.map((_,i)=>i).filter(i=>i!==wedding)
+export function calculator({sky,db,extra,love},profile){
   const {date,time,unknown,lat,lon}=profile
   const natal=birth(sky,date,unknown?"":time,+lat,+lon)
   const born=Date.parse(date)
+  const calendar=love&&marriageCalendar(love,profile)
   const period=chartAdjustments(db,natal,goals)
   // Cache only complete calendar quarters for this in-memory birth chart.
   const cache=new Map()
@@ -128,6 +131,8 @@ export function calculator({sky,db,extra},profile){
       if(!result){
         const adj=full?period():null
         const base=interval(sky,db,natal,left,right,ids,extra,adj?.observe)
+        const blank={from:left,to:right,label:base[0].label,score:null,days:0}
+        base.splice(wedding,0,blank)
         result={base,series:adj?base.map(adj.adjusted):base}
         if(full)cache.set(q,result)
       }
@@ -135,7 +140,10 @@ export function calculator({sky,db,extra},profile){
     }
     return list
   }
-  return items=>{
+  const rangesFor=windows=>windows.filter(isMarriage).map(w=>[
+    Math.max(born,nextQuarter(quarter(w.from),-1)),Math.min(lastDay,nextQuarter(quarter(w.to-day),2))
+  ])
+  function calculate(items){
     // 入力途中の行だけを除外し、他の行の番号と色を保つ。
     const windows=[],issues=[]
     items.forEach((item,slot)=>{
@@ -145,21 +153,49 @@ export function calculator({sky,db,extra},profile){
     if(!windows.length)return {plans:[],issues}
     const from=Math.max(born,quarter(Math.min(...windows.map(x=>x.from),anniversary(Math.min(...windows.map(x=>x.mark)),-1))))
     const to=Math.min(lastDay,nextQuarter(quarter(Math.max(...windows.map(x=>x.to-day),anniversary(Math.max(...windows.map(x=>x.mark)),1)))))
-    const series=rows(from,to,true)
     const context=rows(Math.max(born,nextQuarter(quarter(from),-1)),Math.min(lastDay,nextQuarter(to)),true)
+    // A distant second wish must not trigger a century of personal love forecasts.
+    const ranges=rangesFor(windows)
+    for(const [i,group] of context.entries()){
+      const r=group[wedding]
+      if(calendar&&ranges.some(([a,b])=>r.to>a&&r.from<b)){
+        if(!r.computed)group[wedding]={...calendar.interval(r),computed:true}
+      }else if(r.computed){
+        context[i]=group.slice()
+        context[i][wedding]=cache.get(quarter(r.from)).base[wedding]
+      }
+    }
+    const series=context.filter(g=>g[0].from>=from&&g[0].to<=to)
     const plans=windows.map(w=>{
       const list=rows(w.candidateStart,w.to).map((group,q)=>{
-        const r=group[w.goal]
+        let r=group[w.goal]
+        if(calendar&&isMarriage(w)){
+          const original=cache.get(quarter(r.from))?.series[wedding]
+          r=original?.from===r.from&&original.to===r.to?original:calendar.interval(r)
+        }
         // 出生直後の同じ位置を天体の一巡と誤認しない。従来の年表はそのまま。
         const nearBirth=!w.legacy&&r.from<anniversary(born,1)
         return {...r,q,ret:nearBirth?"":r.ret}
       })
       const plan={...w,rows:list,base:pick(list),natal,w:db.wishes[w.goal],labels:db.labels[w.goal]}
+      if(isMarriage(w)){
+        plan.waves=calendar?calendar(w).waves:false
+        plan.window=calendar?.window
+      }
       plan.bands=featurePeriods(plan,context.map(g=>g[w.goal]),from,to)
       return plan
     })
     return {from,to,born,series,plans,issues}
   }
+  calculate.pending=items=>{
+    if(!calendar)return []
+    const valid=items.flatMap(item=>{
+      try{return [windowFor(born,item)]}
+      catch{return []} // calculate reports invalid rows
+    })
+    return calendar.pending(rangesFor(valid))
+  }
+  return calculate
 }
 
 export const activeAt=(plans,t)=>plans.filter(p=>t>=p.from&&t<p.to)

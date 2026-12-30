@@ -11,6 +11,7 @@ export function rankFactors(rows){
 
 // Replay just the selected source quarter, even when the graph clips its edges.
 export function scoreFactors({sky,extra,db},{goal,natal},r){
+  if(r?.factors)return rankFactors(r.factors)
   if(!Number.isFinite(r?.score)||!r.days||!r.hit)return []
   const ledger=new Map()
   function entry(i,j,angle,house){

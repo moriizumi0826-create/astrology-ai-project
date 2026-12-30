@@ -139,10 +139,10 @@ test("15年の全日・全旬・全月、採用配置と根拠、逆風17通り�
   assert.ok(repeated<=3&&similar<=178)
 })
 
-test("人生プラン全11種の四半期点・内訳・投稿文は従来版と同一",()=>{
+test("人生プラン結婚以外10種の四半期点・内訳・投稿文は従来版と同一",()=>{
   const ph=createHash("sha256")
   for(const year of years)for(const g of goals.keys())
-    for(const p of model.series("plan",Math.min(year,2036),g).filter(p=>p.year===year))
+    if(g!==3)for(const p of model.series("plan",Math.min(year,2036),g).filter(p=>p.year===year))
       ph.update(JSON.stringify([p,posts(p,"plan",g)]))
-  assert.equal(ph.digest("hex"),"8b3844b5d1c873f2f4298f764d07ff42054d79a5cd863f002ac68b4a724f4709")
+  assert.equal(ph.digest("hex"),"1cd0c13ff5fe5a3b57849ea65d53305a03aa4408a9da8b5be4208ce03321e590")
 })

@@ -1,7 +1,7 @@
 import {bases,coefficients,carry,angles,normal,lunar,pairs,scale,bonus,headwinds} from "./love-rules.mjs"
 import {planets} from "../v1-love/weights.mjs"
 
-const day=86400000,origin=Date.UTC(1952,0,1),last=Date.UTC(2040,11,31)
+import {checkMonth,contextEnd,day,positionsAt} from '../v1-love/calendar.mjs'
 const zero=()=>[0,0,0,0]
 const major=(i,h,k)=>(bases[i]?.[h]?.[k]??0)>1
 const shares=(a,b)=>a.i===b.i||a.i===b.j||a.j===b.i||a.j===b.j
@@ -10,9 +10,7 @@ export const placement=e=>planets[e.i]+e.u+"室"+(e.j==null?"":"×"+planets[e.j]
 const negative=pairs.map((_,i)=>headwinds.filter(rule=>rule.pair===i))
 
 export function noon(sky,t){
-  const offset=(t-origin)/day*48+36
-  const pos=sky.subarray(offset,offset+10)
-  if(pos.length!==10||!pos.every(x=>x>=0&&x<=360))throw Error("正午の位置が不足しています。")
+  const pos=positionsAt(sky,t)
   const zodiac=Array.from(pos,x=>Math.floor(x/30)%12)
   const aspects=[]
   pairs.forEach(([i,j],pair)=>{
@@ -110,11 +108,17 @@ function score(days,d,date){
   return {date,groups,adjustment,scores,audit,events:[...stays,...positive,...accepted]}
 }
 
-export function loveMonth(sky,year,month){
+export function loveMonth(sky,year,month,sign){
+  checkMonth(year,month)
   const first=Date.UTC(year,month,1),end=Date.UTC(year,month+1,1)
+  if(end>contextEnd(sky))throw RangeError('正午の暦が不足しています。')
   const calendar=[]
-  for(let t=first-2*day;t<end+2*day&&t<=last;t+=day)calendar.push(noon(sky,t))
-  return Array.from({length:12},(_,s)=>{
+  for(let t=first-2*day;t<end+2*day&&t<contextEnd(sky);t+=day)calendar.push(noon(sky,t))
+  return directMonth(calendar,first,end,sign)
+}
+
+export function directMonth(calendar,first,end,sign){
+  const compute=s=>{
     const days=calendar.map(c=>candidates(c,s))
     const direct=Array.from({length:(end-first)/day},(_,i)=>score(days,i+2,i+1))
     const mean=rows=>zero().map((_,k)=>rows.reduce((v,r)=>v+r.scores[k],0)/rows.length)
@@ -122,5 +126,6 @@ export function loveMonth(sky,year,month){
     const scores=mean(direct)
     const delta=row=>row.map(x=>x-50)
     return {direct,scores,parts,swings:parts.map(delta),effects:delta(scores)}
-  })
+  }
+  return sign==null?Array.from({length:12},(_,s)=>compute(s)):compute(sign)
 }

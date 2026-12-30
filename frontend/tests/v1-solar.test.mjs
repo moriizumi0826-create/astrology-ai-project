@@ -14,7 +14,7 @@ test('太陽星座｜指定3例と月別・四半期別の実数',()=>{
     [[62.52,82.19,52.47,54.99],[54.26,70.50,60.90,73.43]])
   const original=model.series('plan',2027,goals.indexOf('結婚'))[0]
   assert.deepEqual(original.rows.slice(0,2).map(row=>row.parts[0].slice(0,4).map(x=>+x.toFixed(2))),
-    [[56.04,52.85,33.03,48.27],[43.46,41.18,47.82,73.98]])
+    [[62.52,82.19,52.47,54.99],[54.26,70.50,60.90,73.43]])
   close(model.series('plan',2027,goals.indexOf('転職'))[0].rows[2].scores[0],63.86259357)
 })
 
@@ -45,6 +45,7 @@ test('太陽星座｜全期間の恋愛の日平均・人生プラン12星座平
         close(value,r.direct.reduce((sum,d)=>sum+d.scores[a],0)/r.direct.length)
       return
     }
+    if(goals[goal]==="結婚")return
     for(let i=0;i<expected;i++)
       close(period.rows.reduce((sum,row)=>sum+row.scores[i],0)/12,50)
   }
@@ -65,7 +66,7 @@ test('太陽星座｜全期間の恋愛の日平均・人生プラン12星座平
           for(let j=0;j<3;j++){
             const m=q.month+j
             const n=new Date(Date.UTC(year,m+1,0)).getUTCDate()
-            for(let a=0;a<4;a++)close(q.rows.reduce((v,r)=>v+r.parts[j][a],0)/12,50)
+            assert.deepEqual(parts[j],months[m].rows[i].scores)
             sum+=n*(parts[j][2]+parts[j][3])/2
             days+=n
           }
@@ -81,7 +82,7 @@ test('太陽星座｜全期間の恋愛の日平均・人生プラン12星座平
 
 test('太陽星座｜期間外と破損データは採用しない',async()=>{
   assert.throws(()=>model.series('plan',2037,0),RangeError)
-  assert.throws(()=>model.series('love',2025),RangeError)
+  assert.throws(()=>model.series('love',1951),RangeError)
   await assert.rejects(solarModel(csv.slice(1),sky))
   await assert.rejects(solarModel(csv,sky.slice(4)))
 })

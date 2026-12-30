@@ -1,0 +1,55 @@
+// Measure elapsed and longest main-thread task separately. V1_PORT serves local dist.
+const {chromium}=require("playwright")
+const assert=require("node:assert/strict")
+const origin="http://127.0.0.1:"+Number(process.env.V1_PORT||5213)
+;(async()=>{
+  const browser=await chromium.launch({channel:'chrome',headless:true})
+  try{
+    for(const width of [390,320,1280]){
+      const page=await browser.newPage({viewport:{width,height:850},hasTouch:width<600})
+      await page.addInitScript(()=>{
+        window.tasks=[]
+        new PerformanceObserver(entries=>window.tasks.push(...entries.getEntries().map(e=>e.duration))).observe({type:"longtask",buffered:true})
+      })
+      await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort())
+      const tap=el=>width<600?el.tap():el.click()
+      const measure=async (label,action)=>{
+        const t=Date.now()
+        await action()
+        await page.locator('.loveBands').waitFor()
+        await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+        console.log(width,label,{elapsed:Date.now()-t,longest:await page.evaluate(()=>Math.max(0,...window.tasks.splice(0)))})
+      }
+      await measure("initial",()=>page.goto(origin+"/v1-plan.html"))
+      const age=page.getByLabel("年齢または年月 1")
+      const old=await page.locator('.wave[data-slot="0"]').getAttribute("d")
+      await measure("60",()=>age.selectOption("60"))
+      await measure("30",()=>age.selectOption("30"))
+      assert.equal(await page.locator('.wave[data-slot="0"]').getAttribute("d"),old)
+      await age.selectOption("70")
+      await age.selectOption("30")
+      assert.equal(await page.locator('.wave[data-slot="0"]').getAttribute("d"),old)
+      await age.selectOption("month")
+      await page.getByLabel("目標年月 1").fill("2028-09")
+      await page.locator(".loveBands").waitFor()
+      await tap(page.locator(".reading summary"))
+      assert.match(await page.locator(".numbers").innerText(),/目安 61\.2 /)
+      assert.match(await page.locator(".adjustments").innerText(),/2028年7〜9月/)
+      assert.equal(await page.locator(".factors li").count(),5)
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+      const shot=tag=>page.screenshot({path:"dist/quarter-"+width+"-"+tag+".png",fullPage:tag!=="solar",style:".editor small{visibility:hidden}"})
+      await shot("timed")
+      await tap(page.locator(".sun-open"))
+      const controls=page.locator(".sun-filters select")
+      await controls.nth(1).selectOption("3")
+      await controls.first().selectOption("5")
+      await controls.last().selectOption("2121")
+      await tap(page.locator(".sun-periods button").last())
+      assert.match(await page.locator(".sun-copy textarea").inputValue(),/^2121年10〜12月｜結婚｜乙女座/)
+      await shot("solar")
+      await controls.nth(1).selectOption("5")
+      assert.equal(await controls.last().inputValue(),"2040")
+      await page.close()
+    }
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
