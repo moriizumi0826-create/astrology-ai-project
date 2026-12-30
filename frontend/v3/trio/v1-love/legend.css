@@ -12,7 +12,6 @@
 .wave-legend .wave-item button:focus-visible{outline:2px solid var(--tone);outline-offset:-3px}
 .wave-legend .wave-item button:disabled{opacity:1;color:#aeb9ce;cursor:default}
 .wave-legend .wave-item b{font-size:18px;font-variant-numeric:tabular-nums}
-.wave-item small{font-size:11px;margin-left:4px;letter-spacing:0;color:inherit}
 .wave-legend .wave-item:last-child{background:#273752}
 .wave-legend .wave-item:last-child:has([aria-pressed=true]){background:#394961}
 .wave-hint{font:12px/1.6 system-ui,sans-serif;color:#bdcbe1;margin:8px 0 0;text-align:center}

@@ -4,7 +4,7 @@ const assert=require("node:assert/strict")
 const fs=require("node:fs")
 const path=require("node:path")
 const root=path.resolve("dist/v3")
-const out="dist/check/screens-58de378e"
+const out="dist/check/trio/screens"
 fs.mkdirSync(out,{recursive:true})
 const server=require("node:http").createServer((req,res)=>{
   const file=path.resolve(root,"."+new URL(req.url,"http://localhost").pathname)
@@ -25,7 +25,7 @@ async function run(browser,width){
     requests.push(u.pathname+u.search)
     return r.continue()
   })
-  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async t=>window.mock=t}}))
+  await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async()=>{window.clipboardCalled=true}}}))
   const date=async iso=>page.clock.setFixedTime(new Date(iso))
   await date("2026-12-31T14:59:50Z")
   const l=sel=>page.locator(sel)
@@ -33,7 +33,7 @@ async function run(browser,width){
   const btn=name=>page.getByRole("button",{name,exact:true})
   async function shot(label){
     const overflow=await page.evaluate(()=>({w:document.documentElement.scrollWidth,inner:innerWidth,
-      clipped:[...document.querySelectorAll(".wave-item,.wave-item button, .entry-outlooks a,.wish,.sun-panel,.chart,.plot,.birth-form")].filter(x=>x.clientWidth&&x.scrollWidth>x.clientWidth+1).map(x=>x.className)}))
+      clipped:[...document.querySelectorAll(".wave-item,.wave-item button, .entry-hero-actions .entry-hero-button,.wish,.annual-panel,.chart,.plot,.birth-form")].filter(x=>x.clientWidth&&x.scrollWidth>x.clientWidth+1).map(x=>x.className)}))
     checks.push([label,overflow])
     assert.ok(overflow.w<=width,JSON.stringify(overflow))
     assert.deepEqual(overflow.clipped,[])
@@ -44,12 +44,50 @@ async function run(browser,width){
     assert.doesNotMatch(await l("body").innerText(),/太陽星座のみで診断|太陽星座を起点/)
     assert.ok(!requests.some(u=>/love\.bin|plan\//.test(u)))
   }
-  async function copy(){
-    for(const name of ["この星座をコピー","12星座をコピー"]){
-      await act(btn(name))
-      await page.waitForFunction(()=>window.mock&&window.mock===document.querySelector(".sun-copy textarea").value)
-      assert.ok(!(await page.evaluate(()=>window.mock)).includes("1992"))
+  async function checkPage(title){
+    assert.equal(await page.title(),title)
+    assert.equal(await l("h1").innerText(),title)
+    assert.equal(await l(".sun-open,.sun-mode,.sun-copy,textarea").count(),0)
+    assert.doesNotMatch(await l("body").textContent(),/架空例|太陽星座のみで診断|星座をコピー|投稿用|LIFE PLAN|望みと時期|4つの波|4波の平均|4つの力/)
+    assert.equal(await l(".birth-form button:not([type=submit])").count(),0)
+    assert.ok(!await page.evaluate(()=>window.clipboardCalled))
+  }
+  async function grid(){
+    const columns=width>=1024?3:width>=768?2:1
+    const links=l(".entry-hero-actions > a.entry-hero-button")
+    const boxes=await links.evaluateAll(items=>items.map(el=>{
+      const {x,y,width:w,height:h}=el.getBoundingClientRect()
+      const {color,backgroundColor,font}=getComputedStyle(el)
+      const range=document.createRange()
+      range.selectNodeContents(el.firstChild)
+      return {x,y,w,h,color,backgroundColor,font,lines:range.getClientRects().length,text:el.textContent}
+    }))
+    assert.equal(boxes.length,6)
+    assert.deepEqual(boxes.slice(3).map(b=>b.text),["今年の恋愛","今年の金運","人生プラン"])
+    assert.equal(boxes[0].backgroundColor,"rgb(95, 102, 84)")
+    assert.equal(boxes[0].color,"rgb(255, 255, 255)")
+    for(const [i,b] of boxes.entries()){
+      for(const key of ["h","font","color","backgroundColor"])assert.equal(b[key],boxes[0][key])
+      assert.equal(b.lines,1,JSON.stringify(b))
+      const above=boxes[i-columns]
+      if(above){
+        assert.equal(b.x,above.x)
+        assert.equal(b.w,above.w)
+        assert.equal(b.y,above.y+above.h+12)
+      }
+      if(i%columns){
+        const prev=boxes[i-1]
+        assert.equal(b.y,prev.y)
+        assert.equal(b.x,prev.x+prev.w+12)
+      }
     }
+    await links.first().focus()
+    for(let i=1;i<6;i++){
+      await page.keyboard.press("Tab")
+      assert.ok(await links.nth(i).evaluate(el=>el===document.activeElement&&getComputedStyle(el).outlineStyle==="solid"))
+    }
+    await page.evaluate(()=>{document.activeElement.blur();scrollTo(0,0)})
+    checks.push(["layout",boxes])
   }
   try{
     for(const kind of ["love","money","plan"]){
@@ -57,21 +95,25 @@ async function run(browser,width){
       await page.goto(base+"/entry.html")
       if(love){
         for(const href of ["#entry","/career.html","/money.html","/login.html"])assert.ok(await l("a[href='"+href+"']").count())
+        await grid()
         await shot("entry")
       }
       requests.length=0
-      await act(".entry-outlooks a[href='/"+(plan?"life-plan":kind+"-year")+".html']")
+      await act(".entry-hero-actions .entry-hero-button[href='/"+(plan?"life-plan":kind+"-year")+".html']")
       await l("input[type=date]").waitFor()
       assert.equal(await l("input[type=date]").inputValue(),"")
       assert.ok(!requests.some(u=>u.endsWith(".bin")))
+      const title=plan?"人生プラン":love?"今年の恋愛":"今年の金運"
+      await checkPage(title)
       if(love)await shot("birth")
+      if(plan)await shot("plan-birth")
       if(kind==="money"){
         await checkMoney()
         await shot("money-birth")
-        await l("input[type=date]").fill("1992-04-18")
-        await l("input[type=time]").fill("08:00")
-        await l(".birth-form select").selectOption("東京都")
-      }else await act(btn("東京"))
+      }
+      await l("input[type=date]").fill("1992-04-18")
+      await l("input[type=time]").fill("08:00")
+      await l(".birth-form select").selectOption("東京都")
       await act(btn("結果を見る"))
       if(plan){
         await l(".loveBands").waitFor()
@@ -89,19 +131,11 @@ async function run(browser,width){
         await act(l(".legend button").last())
         await page.waitForFunction(()=>{const s=document.querySelector(".job-outlook")?.textContent;return s?.includes("転職")&&!/確認中|確認できません|判定できません/.test(s)})
         await shot("job")
-        await act(".sun-open")
-        await l(".sun-filters select").nth(1).selectOption({label:"結婚"})
-        await l(".sun-filters select").first().selectOption({label:"乙女座"})
-        await act(l(".sun-periods button").last())
-        await copy()
-        await shot("plan-sun")
-        await act(".sun-top button")
-        await l(".sun-mode").waitFor({state:"detached"})
         assert.equal(await l(".goal").count(),3)
         await act(".editor summary")
       }else{
-        await l(".sun-panel").waitFor()
-        await act(l(".sun-periods button").nth(8))
+        await l(".annual-panel").waitFor()
+        await act(l(".annual-periods button").nth(8))
         await act(l(".wave-item button").nth(1))
         await act(l(".wave-item label").first())
         await shot(kind)
@@ -114,35 +148,26 @@ async function run(browser,width){
         await l(".wave-empty").waitFor()
         for(let j=1;j<count;j++)await act(l(".wave-item label").nth(j))
         assert.equal(await l("[data-wave]").count(),count-1)
-        if(love){
-          await act(".sun-open")
-          await l("dialog select").selectOption({label:"乙女座"})
-          await act(l("dialog .sun-periods button").last())
-          await copy()
-          assert.equal(await l("dialog select").count(),1)
-          await shot("love-sun")
-          await act("dialog .sun-top button")
-          await l(".sun-mode").waitFor({state:"detached"})
-        }else{
-          await checkMoney()
-          assert.equal(await l(".sun-periods button").count(),12)
-          assert.equal(await l(".wave-item").count(),4)
-          await act(l(".sun-periods button").last())
-          await act(l(".sun-periods button").nth(8))
-        }
+        if(!love)await checkMoney()
+        assert.equal(await l(".annual-periods button").count(),12)
+        assert.equal(await l(".wave-item").count(),count)
+        await act(l(".annual-periods button").last())
+        await act(l(".annual-periods button").nth(8))
         assert.equal(await l(".wave-item input").first().isChecked(),false)
         assert.equal(await l(".look-ahead").getAttribute("href"),"/index.html#monthly-forecast?date=2026-09-01&tab="+kind)
         await act(".birth-edit summary")
       }
-      await act("input[type=checkbox]:visible >> nth=0")
+      await checkPage(title)
+      assert.equal(await l(".birth-form input[type=date]").inputValue(),"1992-04-18")
+      await act(".birth-form input[type=checkbox]")
       await act(btn("この条件で再計算"))
       if(plan){
         await l(".job-outlook").waitFor()
         await l(".editor small").filter({hasText:"時刻不明"}).waitFor()
       }else{
         await date("2026-12-31T15:00:01Z")
-        await page.waitForFunction(()=>document.querySelector(".sun-navigation strong")?.textContent==="2027年9月")
-        await act(l(".sun-periods button").first())
+        await page.waitForFunction(()=>document.querySelector(".annual-navigation strong")?.textContent==="2027年9月")
+        await act(l(".annual-periods button").first())
       }
       if(kind==="money"){
         await checkMoney()
@@ -150,6 +175,7 @@ async function run(browser,width){
         await act(".meaning summary")
         assert.match(await l(".meaning details").innerText(),/出生天体との角度は延べ[1-9]/)
       }
+      await checkPage(title)
       await shot(kind+"-unknown")
       if(!plan)assert.doesNotMatch(await l("body").innerText(),/日別|生涯|試作|初期値/)
       assert.equal(await l("p[role=alert]").count(),0)
@@ -166,7 +192,7 @@ async function run(browser,width){
     console.log(width,"OK",checks.length)
   }catch(e){
     console.error(width,page.url(),(await l("body").innerText()).slice(0,420))
-    await page.screenshot({path:"dist/check/"+width+"-error.png",fullPage:true})
+    await page.screenshot({path:out+"/../"+width+"-error.png",fullPage:true})
     throw e
   }finally{await page.close()}
 }
@@ -174,7 +200,10 @@ server.listen(0,"127.0.0.1",async()=>{
   let browser
   try{
     browser=await chromium.launch({channel:"chrome",args:["--disable-background-networking","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]})
-    const results=await Promise.allSettled([1280,390,320].map(width=>run(browser,width)))
+    const results=[]
+    for(const widths of [[1280,390,320],[768,900,1023],[1024,1121,767]]){
+      results.push(...await Promise.allSettled(widths.map(width=>run(browser,width))))
+    }
     for(const r of results)if(r.status==="rejected"){console.error(r.reason);process.exitCode=1}
   }finally{await browser?.close();server.close()}
 })

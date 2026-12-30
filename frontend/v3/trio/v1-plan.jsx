@@ -11,7 +11,6 @@ import {isMarriage,loveSource,marriageReading,monthLabel} from "./v1-plan-marria
 import {meaning} from "./v1-plan-meaning.mjs"
 import {hasJobReading,jobText,workBoundary,workOutlook,workSource} from "./v1-plan-job.mjs"
 import "./v1-plan.css"
-import {openSolar} from "./v1-solar/screen.jsx"
 
 const fmt=x=>x.toFixed(1)
 async function read(path,name,signal){
@@ -325,13 +324,11 @@ function App(){
     if(editor.current)editor.current.open=false
   }
   return <main>
-    <header><a href="/entry.html">← トップ</a><span>THE CELESTIAL ATELIER</span>
-      <button type="button" className="sun-open" aria-label="太陽星座のみで診断" aria-haspopup="dialog" onClick={()=>openSolar("plan")}>太陽星座のみで診断</button>
-    </header>
+    <header><a href="/entry.html">← トップ</a></header>
     <div className="planHeading">
-      <div className="title"><h1>人生プラン</h1><span className="kicker">LIFE PLAN</span></div>
+      <h1 className="title">人生プラン</h1>
       {profile&&<details className="editor" ref={editor}>
-        <summary><span>出生条件を変更</span><small>{profile.sample} {profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
+        <summary><span>出生条件を変更</span><small>{profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
         <BirthForm initial={profile} onApply={applyBirth} limit="2026-12-31"/>
       </details>}
     </div>

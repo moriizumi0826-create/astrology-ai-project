@@ -219,6 +219,6 @@ export function Graph({map,time,focus,onSelect,waves,remembered}){
       </svg>
     </div>
     {!monthly&&nav}
-    {isMarriage(current)&&waves===false&&<p role="status">恋愛の4つの波を確認できません。</p>}
+    {isMarriage(current)&&waves===false&&<p role="status">結婚の月別データを確認できません。</p>}
   </section>
 }

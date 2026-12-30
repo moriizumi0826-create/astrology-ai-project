@@ -64,8 +64,7 @@ async function prepare(load){
   const {loveSource}=await load("v1-plan-marriage")
   const source={db:await weights(csv),sky,extra:new Float32Array(extra),csv,love:await loveSource(love,csv,extra)}
   const job=await workSource(source,work)
-  const solar=await (await load("v1-solar/model")).solarModel(csv,love,extra)
-  return {solar,goals,job:p=>workOutlook(job,p,Date.UTC(2029,4,1)),plan:p=>{
+  return {goals,job:p=>workOutlook(job,p,Date.UTC(2029,4,1)),plan:p=>{
     const calc=calculator(source,p)
     return items=>viewFor(calc(items)).plans.map(plan=>({
       label:plan.label,bands:plan.bands,waves:plan.waves,points:plan.samples.map(s=>s.r.score)
@@ -88,13 +87,6 @@ for(const p of profiles){
   }
 }
 console.log({planCount})
-for(const kind of ["love","plan"]){
-  for(const goal of kind==="love"?[0]:now.goals.keys()){
-    const series=model=>model.series(kind,2027,goal).map(s=>s.rows.map(r=>r.scores))
-    assert.deepEqual(series(now.solar),series(old.solar))
-  }
-}
-console.log("Solar love 576 / plan 2640")
 assert.equal(japanDate(Date.parse("2026-12-31T14:59:59Z")),"2026-12-31")
 assert.equal(japanDate(Date.parse("2026-12-31T15:00:00Z")),"2027-01-01")
 const {initialBirth}=await v1("v1-profile")
@@ -108,3 +100,12 @@ for(const folder of ["v3/trio","dist/v3"]){
   }
 }
 console.log("Birth isolation OK, source and output")
+
+// Check emitted text, including split JS chunks. Existing other services may
+// still mention solar houses or have their own clipboard actions.
+const retired=/太陽星座のみで診断|この星座をコピー|12星座をコピー|投稿用テキスト|sun-mode|sun-copy|sun-filters|entry-outlooks|LIFE PLAN|望みと時期/
+for(const file of readdirSync("dist/v3",{recursive:true}).filter(f=>/\.(js|html|css)$/.test(f))){
+  const contents=readFileSync(join("dist/v3",file),"utf8")
+  assert.ok(!retired.test(contents),file+" "+contents.match(retired)?.[0])
+}
+console.log("No standalone solar screen, post copy or separate cards in V3 output")

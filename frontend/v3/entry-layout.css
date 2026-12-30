@@ -7,14 +7,14 @@
 .entry-kicker { margin: 0 0 20px; font-size: 12px; letter-spacing: .12em; color: #7b784e; }
 .entry-hero h1 { margin: 0 0 24px; font-family: "Noto Sans JP", sans-serif; font-size: clamp(26px, 3.1vw, 40px); font-weight: 400; line-height: 1.7; letter-spacing: -.04em; color: #424f40; }
 .entry-hero-description { font-size: 14px; line-height: 2; color: #65685e; }
-.entry-hero-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
+.entry-hero-actions { display: grid; grid-auto-rows: 1fr; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
 .entry-hero-button { display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 52px; padding: 16px 12px; background: #5f6654; color: #fff; font-size: 13px; text-align: center; transition: background-color .2s; }
 .entry-hero-button:hover { background: #48523f; }
 @media (min-width: 1024px) {
   .entry-hero-actions { grid-template-columns: 1.2fr 1.2fr .85fr; }
 }
-@media (min-width: 768px) and (max-width: 1023px) {
-  .entry-hero-actions > :first-child { grid-column: 1 / -1; }
+@media (min-width: 768px) and (max-width: 1120px) {
+  .entry-hero-button { padding-inline: 6px; }
 }
 .entry-hero a:focus-visible { outline: 2px solid #677b54; outline-offset: 4px; }
 .entry-hero-image { margin: 0; overflow: hidden; aspect-ratio: 1.15; background: #efefe8; }
@@ -58,8 +58,3 @@
 @media (max-width: 359px) {
   .entry-hero h1 { font-size: 20px; }
 }
-
-.entry-outlooks { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(5px,1vw,12px); margin-top:14px }
-.entry-outlooks a { display:grid; justify-items:center; gap:3px; padding:12px 0; border:1px solid #bfc6b4; background:#f8f9f4; color:#424f40; font-size:clamp(13px,1.25vw,16px); line-height:1.6 }
-.entry-outlooks small { color:#70673f; font-size:11px; letter-spacing:.05em }
-.entry-outlooks a:hover,.entry-outlooks a:focus-visible { background:#edf1e5; border-color:#606e56 }

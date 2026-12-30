@@ -4,18 +4,13 @@ import {normalizeBirthDate,normalizeBirthTime} from "../birth-data.mjs"
 import {japanDate} from "./year.mjs"
 import "./birth-form.css"
 
-const examples=[
-  ["東京","1992-04-18","08:00",35.68,139.76],
-  ["札幌","1985-09-03","17:00",43.06,141.35],
-  ["福岡","1999-12-20","22:00",33.59,130.4]
-]
 export function BirthForm({initial,onApply,limit="2040-12-31"}){
   const [form,set]=useState(initial??{date:"",time:"",unknown:false,place:"",lat:"",lon:""})
   const [error,warn]=useState("")
   const max=japanDate()<limit?japanDate():limit
   function change(patch){
     warn("")
-    set(old=>({...old,sample:"",...patch}))
+    set(old=>({...old,...patch}))
   }
   const field=k=>({value:form[k],onChange:e=>change({[k]:e.target.value})})
   function submit(event){
@@ -52,8 +47,6 @@ export function BirthForm({initial,onApply,limit="2040-12-31"}){
       {error&&<p role="alert">{error}</p>}
       <button type="submit" className="primary">{initial?"この条件で再計算":"結果を見る"}</button>
       <p className="sub">入力した内容はこの画面でのみ使用し、保存しません。</p>
-      <div className="buttons">架空例{examples.map(([city,date,time,lat,lon])=>
-        <button type="button" key={city} onClick={()=>change({sample:"架空例 "+city,date,time,unknown:false,place:"coords",lat,lon})}>{city}</button>)}</div>
     </fieldset>
   </form>
 }

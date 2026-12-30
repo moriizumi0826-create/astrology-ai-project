@@ -114,7 +114,7 @@ function reading(groups,n){
   const other=plus.find(g=>!picks.includes(g)&&(g.j==null)!==(main.j==null))
   if(other)proof.push(detail(other,n))
   const text=picks.length?sentences(picks,n):"今月はこの波に直接働く配置はありません。"
-  return {text,proof,main,risk,support:risk?null:support}
+  return {text,proof,main,risk}
 }
 
 function sentences(groups,n){
@@ -129,44 +129,4 @@ function sentences(groups,n){
 
 export function waveReadings(days){
   return contributors(days).map(list=>reading(list,days.length))
-}
-
-export function loveCandidates(days,movements=[]){
-  const readings=waveReadings(days)
-  const sorted=list=>list.filter(Boolean).sort((a,b)=>Math.abs(b.total)-Math.abs(a.total))
-  const risks=sorted(readings.map(w=>w.risk))
-  const positives=sorted(readings.map(w=>w.main))
-  const lead=risks[0]??positives[0]
-  if(!lead)return ["今月は、恋の流れを大きく動かす配置が目立たない時期です。"]
-  const others=positives.filter(g=>g!==lead)
-  const variants=[]
-  const add=list=>{
-    const body=sentences(list,days.length)
-    if(body.length<=105)variants.push(body)
-  }
-  // Prefer a distinct change during the month alongside a sustained theme.
-  const moving=g=>g.first!==1||g.last!==days.length
-  const candidates=sorted([...others,...readings.map(w=>w.support)])
-    .filter(g=>meaning(g)!==meaning(lead))
-  if(!risks.length)movements.push(...candidates.filter(moving))
-  if(!moving(lead)){
-    const change=candidates.find(g=>moving(g)&&g.total>=.25*candidates[0].total)
-    if(change)add([lead,change])
-  }
-  for(const g of candidates)add([lead,g])
-  if(risks.length>1)add(risks.slice(0,2))
-  add([lead])
-  return [...new Set(variants)]
-}
-
-// When both leading signals span the whole month, add one dated change
-// already shown in the four readings, without dropping either theme.
-export function withMovement(body,movements,length){
-  if(/\d+日/.test(body))return body
-  for(const g of movements){
-    if(Object.values(scenes[g.k]).some(s=>body.includes(s)))continue
-    const extended=body+line(g,length)
-    if(extended.length<=105)return extended
-  }
-  return body
 }

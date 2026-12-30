@@ -4,7 +4,7 @@ import "./v1-plan.css"
 import {BirthForm} from "./birth-form.jsx"
 import {japanDate} from "./year.mjs"
 import {DetailLink,useCalendarYear} from "./annual-nav.jsx"
-import {Plot,openSolar} from "./v1-solar/screen.jsx"
+import {Plot} from "./annual-plot.jsx"
 import {WaveLegend} from "./v1-love/legend.jsx"
 import {waveNames} from "./v1-love/waves.mjs"
 import {dateReading} from "./v1-love/date-reading.mjs"
@@ -47,7 +47,7 @@ function Meaning({kind,periods,index,focus,profile,noHouses,select}){
       </details>
     </section>
   }
-  if(focus===4)return <p>総合運は、表示していない線も含めた4つの波の平均です。</p>
+  if(focus===4)return <p>総合運は、非表示の項目を含む4項目の平均です。</p>
   const peak=periods.reduce((best,m,i)=>m[focus].score>periods[best][focus].score?i:best,index)
   const render=profile.unknown?dateReading:timedReading
   // Original wave templates interpolate astronomical events and scores only.
@@ -80,8 +80,8 @@ function Results({kind,profile,year}){
     if(i===focus||focus==null)choose(next.includes(true)?next.indexOf(true):null)
   }
   return <>
-    <div className={"sun-panel "+kind}>
-      <div className="sun-navigation">
+    <div className={"annual-panel "+kind}>
+      <div className="annual-navigation">
         <button aria-label="前の月" disabled={!index} onClick={()=>select(index-1)}>‹</button>
         <strong>{series[index].label}</strong>
         <button aria-label="次の月" disabled={index===11} onClick={()=>select(index+1)}>›</button>
@@ -90,8 +90,8 @@ function Results({kind,profile,year}){
         <WaveLegend scores={values[index]} {...{labels,focus,shown,choose,toggle}}/>
       </div>
       <p className="wave-hint">チェックで線の表示、項目名で解説を切り替えます。</p>
-      <Plot {...{series,values,index,select,focus,shown}} love/>
-      <div className="sun-periods months">{series.map((s,i)=>
+      <Plot {...{series,values,index,select,focus,shown}}/>
+      <div className="annual-periods months">{series.map((s,i)=>
         <button key={i} aria-pressed={i===index} onClick={()=>select(i)}>{i+1}月</button>)}</div>
     </div>
     <DetailLink {...{kind,year}} month={index}/>
@@ -107,12 +107,10 @@ function App({kind}){
   function apply(next){set(next);if(editor.current)editor.current.open=false}
   const form=<BirthForm initial={profile} onApply={apply} limit={love?"2040-12-31":"2027-12-31"}/>
   return <main className="annual">
-    <header><a href="/entry.html">← トップ</a>
-      {love&&<button className="sun-open" onClick={()=>openSolar("love")}>太陽星座のみで診断</button>}
-    </header>
-    <h1><small>{year}年</small>{love?"恋愛の4つの波":"金運の4つの力"}</h1>
+    <header><a href="/entry.html">← トップ</a></header>
+    <h1>{love?"今年の恋愛":"今年の金運"}</h1>
     {profile?<><details className="birth-edit" ref={editor}>
-      <summary>出生条件を変更　<small>{profile.sample} {profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
+      <summary>出生条件を変更　<small>{profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
       {form}
     </details>
     <Results {...{kind,profile,year}}/></>:form}

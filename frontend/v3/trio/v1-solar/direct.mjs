@@ -118,14 +118,9 @@ export function loveMonth(sky,year,month,sign){
 }
 
 export function directMonth(calendar,first,end,sign){
-  const compute=s=>{
-    const days=calendar.map(c=>candidates(c,s))
-    const direct=Array.from({length:(end-first)/day},(_,i)=>score(days,i+2,i+1))
-    const mean=rows=>zero().map((_,k)=>rows.reduce((v,r)=>v+r.scores[k],0)/rows.length)
-    const parts=[direct.slice(0,10),direct.slice(10,20),direct.slice(20)].map(mean)
-    const scores=mean(direct)
-    const delta=row=>row.map(x=>x-50)
-    return {direct,scores,parts,swings:parts.map(delta),effects:delta(scores)}
-  }
-  return sign==null?Array.from({length:12},(_,s)=>compute(s)):compute(sign)
+  // Only the solar origin derived from this birth chart is valid here.
+  if(!Number.isInteger(sign)||sign<0||sign>11)throw RangeError("出生条件から太陽星座を確定できません。")
+  const days=calendar.map(c=>candidates(c,sign))
+  const direct=Array.from({length:(end-first)/day},(_,i)=>score(days,i+2,i+1))
+  return {direct}
 }

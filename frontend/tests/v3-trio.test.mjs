@@ -1,10 +1,11 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {readFileSync} from "node:fs"
+import {readFileSync,existsSync} from "node:fs"
 import {japanDate,detailPath} from "../v3/trio/year.mjs"
 import {moneyRoute} from "../v3/money-navigation.mjs"
 import {annual} from "../v3/trio/annual-model.mjs"
 import {parseWeights} from "../v3/trio/v1-money-data.mjs"
+import {directMonth} from "../v3/trio/v1-solar/direct.mjs"
 import {loveSky} from "../v3/trio/v1-love/calendar.mjs"
 import {withTotal} from "../v3/trio/v1-love/waves.mjs"
 const read=path=>readFileSync(new URL("../v3/"+path,import.meta.url))
@@ -50,4 +51,36 @@ test("love uses actual twelve months and unrounded average for both inputs",asyn
     }
   }
   assert.equal(withTotal([1,2,null,3])[4],null)
+})
+
+test("six top links share one grid and exact page names",()=>{
+  const entry=read("entry.html").toString()
+  const grid=entry.match(/<div class="entry-hero-actions">([\s\S]*?)<\/div>/)[1]
+  const links=[...grid.matchAll(/<a class="entry-hero-button"[^>]* href="([^"]+)">([^<]*)/g)]
+  assert.deepEqual(links.map(link=>link[1]),["#entry","/career.html","/money.html","/love-year.html","/money-year.html","/life-plan.html"])
+  const labels=["今年の恋愛","今年の金運","人生プラン"]
+  assert.deepEqual(links.slice(3).map(link=>link[2]),labels)
+  for(const [i,link] of links.slice(3).entries()){
+    assert.equal(read(link[1].slice(1)).toString().match(/<title>(.*?)<\/title>/)[1],labels[i])
+  }
+  assert.doesNotMatch(entry,/entry-outlooks|4つの波|4つの力|望みと時期/)
+})
+test("all three diagnoses start from an empty profile without sample shortcuts",()=>{
+  const form=read("trio/birth-form.jsx").toString()
+  assert.match(form,/date:"",time:"",unknown:false,place:""/)
+  assert.equal((form.match(/<button\b/g)||[]).length,1)
+  assert.match(form,/<button type="submit"/)
+  for(const path of ["birth-form.jsx","annual.jsx","v1-plan.jsx"]){
+    assert.doesNotMatch(read("trio/"+path).toString(),/架空例|profile\.sample|const examples\b|sample:/)
+  }
+})
+
+test("personal solar contribution requires a birth sign and has no standalone mode",()=>{
+  for(const file of ["screen.jsx","model.mjs","story.mjs","style.css"]){
+    assert.equal(existsSync(new URL("../v3/trio/v1-solar/"+file,import.meta.url)),false)
+  }
+  for(const sign of [null,undefined,-1,12])assert.throws(()=>directMonth([],0,0,sign),RangeError)
+  for(const path of ["annual.jsx","v1-plan.jsx","v1-solar/love-story.mjs"]){
+    assert.doesNotMatch(read("trio/"+path).toString(),/openSolar|loveCandidates|clipboard|投稿用|太陽星座のみ|LIFE PLAN/)
+  }
 })
