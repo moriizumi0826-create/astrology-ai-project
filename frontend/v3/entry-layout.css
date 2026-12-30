@@ -58,3 +58,8 @@
 @media (max-width: 359px) {
   .entry-hero h1 { font-size: 20px; }
 }
+
+.entry-outlooks { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(5px,1vw,12px); margin-top:14px }
+.entry-outlooks a { display:grid; justify-items:center; gap:3px; padding:12px 0; border:1px solid #bfc6b4; background:#f8f9f4; color:#424f40; font-size:clamp(13px,1.25vw,16px); line-height:1.6 }
+.entry-outlooks small { color:#70673f; font-size:11px; letter-spacing:.05em }
+.entry-outlooks a:hover,.entry-outlooks a:focus-visible { background:#edf1e5; border-color:#606e56 }

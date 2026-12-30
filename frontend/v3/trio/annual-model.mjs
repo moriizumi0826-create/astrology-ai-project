@@ -1,0 +1,33 @@
+import {loveSky} from "./v1-love/calendar.mjs"
+import {birth} from "./v1-love/model.mjs"
+import {weights} from "./v1-love/weights.mjs"
+import {dateForecast} from "./v1-love/date-only.mjs"
+import {timedForecast,timeCharts} from "./v1-love/timed.mjs"
+import {withTotal} from "./v1-love/waves.mjs"
+import {loadData} from "./v1-money-data.mjs"
+import {monthlyMoney} from "./v1-money-score.mjs"
+
+async function read(file){
+  const res=await fetch("./trio-data/"+file,{credentials:"omit",redirect:"error"})
+  if(!res.ok)throw Error("天体位置と配点を読み込めません。")
+  return res.arrayBuffer()
+}
+let pending
+export function dataset(kind){
+  // One kind per document. Only public ephemerides and weights are cached.
+  if(!pending)pending=(kind==="love"
+    ? Promise.all([read("weights.csv").then(weights),Promise.all([read("love.bin"),read("plan/noon.bin")]).then(args=>loveSky(...args))]).then(([,sky])=>sky)
+    : loadData()).catch(e=>{pending=null;throw e})
+  return pending
+}
+
+export function annual(kind,data,profile,year){
+  if(kind==="money"){
+    const {periods,cusps,solar:sign}=monthlyMoney(data,profile,year)
+    return {periods,noHouses:!cusps&&sign==null,values:periods.map(p=>p.values.map(v=>v?.score??null))}
+  }
+  const periods=profile.unknown?dateForecast(data,birth(data,profile.date,""),year)
+    :timedForecast(data,timeCharts(data,profile),year)
+  if(!periods[0][0])throw Error("出生当日に太陽星座が切り替わるため、出生時刻が必要です。")
+  return {periods,values:periods.map(row=>withTotal(row.map(v=>v?.score)))}
+}

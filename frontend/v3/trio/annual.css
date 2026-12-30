@@ -1,0 +1,25 @@
+.annual h1{font-size:clamp(23px,5vw,32px);margin:16px 0 12px;line-height:1.5}
+.annual h1 small{display:block;font-size:14px;color:var(--gold);letter-spacing:.1em}
+.annual .birth-edit{margin-bottom:12px}
+.annual .wave-item label{margin:0}
+.annual .wave-item input{width:18px;height:18px}
+.annual .sun-periods button[aria-pressed=true]{background:#f3d7a6;color:#142038;font-weight:700}
+.annual .sun-navigation button{padding:0 10px}
+.annual .meaning{font-size:15px}
+.annual .meaning strong{font-size:14px;color:#ffdf9c}
+.annual .meaning .over{color:var(--muted)}
+.annual .money .wave-legend{grid-template-columns:repeat(4,minmax(0,1fr))}
+.annual .money .wave-item:last-child{grid-column:auto}
+.annual .money .wave-item:last-child button{flex-direction:column;gap:1px}
+.annual .money .wave-item{background:#0d182e}
+.annual .money .wave-item:has([aria-pressed=true]){background:#22304b}
+@media(max-width:720px){.annual .money .wave-legend{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.look-ahead{display:flex;align-items:center;justify-content:space-between;margin:14px 0;padding:12px;color:#ffe5b0;background:#302d30;border:1px solid #91784e;border-radius:12px;text-decoration:none;font-size:14px}
+.look-ahead:hover{background:#413b35}
+
+.annual .birth-edit small{display:inline-block;color:#c7d4e8;font-size:13px}
+.annual .meaning table{font-size:14px;font-variant-numeric:tabular-nums;width:100%;text-align:right;border-collapse:collapse}
+.annual .meaning th,.annual .meaning td{font-weight:400;padding:5px 0;border-bottom:1px solid #344964}
+.annual .meaning th:first-child{text-align:left}
+.annual .meaning .peak{font-size:14px;color:var(--gold)}
+.annual .meaning span{max-width:100%;white-space:normal!important}

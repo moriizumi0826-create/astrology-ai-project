@@ -1,0 +1,4 @@
+.birth-form input,.birth-form select{max-width:100%;min-width:0}
+.birth-form .buttons{margin:8px 0 0;font-size:13px;color:#ccd7ec}
+.birth-form .buttons button{font-size:14px;min-height:40px}
+@media(max-width:520px){.birth-form .grid:first-child{grid-template-columns:minmax(0,1fr);gap:0}.birth-form .buttons{gap:5px}.birth-form .buttons button{padding:6px}}
