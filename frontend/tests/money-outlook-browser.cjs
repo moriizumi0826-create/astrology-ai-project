@@ -392,7 +392,7 @@ for(const width of widths) test("shared monthly graph, independent analysis and 
   for(const tab of ["money","love","work","general","all"]){
     await p.click("#month-"+tab);
     assert.deepEqual(await snap(),before);
-    assert.equal(await p.locator(".mo-plot [data-line]").count(),["all","money"].includes(tab)?4:1);
+    assert.equal(await p.locator(".mo-plot [data-line]").count(),tab==="love"?5:["all","money"].includes(tab)?4:1);
     assert.equal(await first.getAttribute("aria-expanded"),"true");
     assert.equal(await p.getByRole("button",{name:"今月の星の配置"}).getAttribute("aria-expanded"),"true");
     await shot("month-"+tab,"#monthly-graph");
@@ -1177,11 +1177,17 @@ for(const width of widths) test("common monthly event rows "+width,async t=>{
   const {p,shot}=await setup(t,width);
   await openPeakTable(p);
   const panel=p.getByText("月間ピーク詳細",{exact:true}).locator("xpath=../..");
-  const rows=panel.locator("article");
+  const rows=panel.locator("article[data-peak-category]");
   const money=panel.locator('[data-peak-category="money"]');
   await money.scrollIntoViewIfNeeded();
   assert.deepEqual(await rows.locator("h3").allInnerTexts(),["一般・健康","仕事","恋愛・対人","金運"]);
   for(const row of await rows.all()){
+    if(await row.getAttribute("data-peak-category")==="love"){
+      assert.match(await row.innerText(),/恋愛総合\s+\d+\.\d点/);
+      assert.ok(await row.locator("button").count()>=1);
+      assert.doesNotMatch(await row.innerText(),/活性度|注意度/);
+      continue;
+    }
     assert.equal(await row.locator("svg").count(),1);
     assert.equal(await row.locator('[aria-label^="活性度 "],[aria-label^="注意度 "]').count(),2);
     assert.match(await row.innerText(),/主要期間/);
@@ -1370,7 +1376,8 @@ for (const width of widths) test("monthly C chart and matrix "+width,async t=>{
   await p.locator('[data-peak-category="money"]').waitFor();
   await capture("all");
   assert.equal(metrics.all.peaks,4);
-  assert.deepEqual(metrics.all.cells.map(r=>r[22]),["+7","±0","+12","+1.4","+5"]);
+  // V1 fixed-time example: 65.23859375 → comparison +30.4, mean of four fields 9.7.
+  assert.deepEqual(metrics.all.cells.map(r=>r[22]),["+7","±0","+30.4","+1.4","+10"]);
   await table.locator("tbody tr").nth(2).locator("td").nth(21).locator("button").click();
   assert.match(await current(),/恋愛・対人/);
   await table.locator("tbody tr").last().locator("td").nth(22).locator("button").click();

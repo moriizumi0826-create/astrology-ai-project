@@ -9,11 +9,13 @@ import { axes, measure, reloadMessage, profileContract, checkForecast, supported
 import { isForecastGuest, japanDay, monthlyTabs, saveMonthly, rememberViewedMonth } from "./money-navigation.mjs";
 import { alignMoney, exampleMonth, monthPeaks, strongestAxes, segments } from "./monthly-model.mjs";
 import { range } from "./money-period.mjs";
+import {loveKeys} from "./love-outlook.mjs";
+import {LoveChart} from "./love-detail.jsx";
 import "./money-detail.css";
 
 const colors = ["#73e1d3","#ffd178","#9fbfff","#f5abd3"];
 const marks = ["●","◆","■","▲"];
-const labels = ["全分野","金運","対人","仕事","全般"];
+const labels = ["全分野","金運","恋愛・対人","仕事","全般"];
 export const axisKeys = axes.map((label,i)=>({label,key:i,color:colors[i]}));
 const isoLabel = date => Number(date.slice(5,7))+"月"+Number(date.slice(-2))+"日";
 const signed = v => Number.isFinite(v) ? (v>0?"+":v===0?"±":"")+v : "—";
@@ -22,7 +24,7 @@ export function useMonth({session,origin,forecast,days,active,series,topic,reset
   const guest=isForecastGuest(session);
   const allowed=featurePolicy(session).stellarForecast;
   const revision=profileRevision();
-  const [tab,setTab]=useState(()=>origin?.view==="monthly" ?
+  const [tab,setTab]=useState(()=>origin?.view==="monthly" || origin?.annualLove ?
     origin.tab || (monthlyTabs.includes(origin.topic)?origin.topic:"all") : "all");
   const [desired,setDesired]=useState(()=>origin?.desired || Number(origin?.date?.slice(-2)) || new Date().getDate());
   const [manual,setManual]=useState(origin?.axis??null);
@@ -129,7 +131,7 @@ function MonthTabs({tab,switchTab}) {
   </div>;
 }
 
-function Plot({model,keys,selected,select,values,format}) {
+function Plot({model,keys,selected,select,values,format,love}) {
   const {index,cash,solo,zoom,peaks,selectDay,date}=model;
   const ref=useRef(null);
   const id=React.useId();
@@ -141,11 +143,13 @@ function Plot({model,keys,selected,select,values,format}) {
   },[]);
   if(model.notice) return <div ref={ref} className="mo-status" role="status">{model.notice}</div>;
   const end=values.length-1;
-  const [lo,hi,step]=cash?range(model.rows,zoom):[-100,100,50];
+  const [lo,hi,step]=love?[0,100,25]:cash?range(model.rows,zoom):[-100,100,50];
   const x0=w<560?33:45;
   const x=j=>x0+j*(w-x0-16)/end;
   const y=v=>48+(hi-v)*(h-80)/(hi-lo);
-  const order=keys.map((_,i)=>i).filter(i=>i!==selected&&!solo).concat(selected);
+  const order=keys.map((_,i)=>i).filter(i=>i!==selected&&(!solo||love)).concat(selected)
+    .filter(i=>!love || (model.waves.mask & (1<<i)));
+  const selectedVisible=order.includes(selected);
   const paths=order.map(i=>segments(values.map(row=>row[i]),x,y));
   const color=keys[selected].color;
   const value=values[index][selected];
@@ -159,7 +163,7 @@ function Plot({model,keys,selected,select,values,format}) {
       const dy=Math.abs(event.clientY-r.top-y(values[j][i]));
       if (dy<=distance) {distance=dy;near=i}
     }
-    selectDay(j);if(near!=null && !solo)select(near);
+    selectDay(j);if(near!=null && (!solo||love))select(near);
   }
   return <div className="mo-plot" tabIndex={0} role="slider" ref={ref} aria-label={keys[selected].label+"の選択日"}
     aria-valuemin={1} aria-valuemax={values.length} aria-valuenow={index+1} aria-valuetext={caption}
@@ -170,22 +174,22 @@ function Plot({model,keys,selected,select,values,format}) {
     <svg viewBox={"0 0 "+w+" "+h} aria-hidden="true" onClick={hit}>
       <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor={color} stopOpacity=".16"/><stop offset="1" stopColor={color} stopOpacity=".01"/></linearGradient></defs>
       {Array.from({length:Math.floor((hi-lo)/step)+1},(_,k)=>lo+k*step).map(t=>{
-        const mid=t===(cash?50:0);
-        return <g key={t}><text x={x0-5} y={y(t)+4} textAnchor="end" fill={mid?"#fada86":"#cecddd"}>{cash?t:signed(t)}</text>
+        const mid=t===(cash||love?50:0);
+        return <g key={t}><text x={x0-5} y={y(t)+4} textAnchor="end" fill={mid?"#fada86":"#cecddd"}>{cash||love?t:signed(t)}</text>
           <path d={"M"+x0+" "+y(t)+"H"+x(end)} stroke={mid?"#f2cb7f99":"#ffffff26"} strokeDasharray={mid?"5 4":undefined}/></g>
       })}
       {values.map((_,j)=>j===0||(j+1)%5===0?<text key={j} x={x(j)} y={h-7} fill="#cecddd" textAnchor="middle">{j+1}</text>:null)}
-      {paths.at(-1).map(r=><path key={r.start} d={r.path+" V"+y(lo)+" H"+r.start+" Z"} fill={"url(#"+id+")"}/>)}
+      {selectedVisible&&paths.at(-1).map(r=><path key={r.start} d={r.path+" V"+y(lo)+" H"+r.start+" Z"} fill={"url(#"+id+")"}/>)}
       {order.map((i,k)=><g key={i}>
         <path data-line={keys[i].key} d={paths[k].map(r=>r.path).join(" ")} fill="none" stroke={keys[i].color}
-          opacity={i===selected?1:.61} strokeLinecap="round" strokeWidth={i===selected?3:1.45}/>
+          opacity={i===selected ? 1 : love ? .85 : .61} strokeLinecap="round" strokeWidth={i===selected?3:love&&i===4?2.6:1.45}/>
         {cash && i===selected && peaks[i].dates.map(day=><text key={day} x={x(Number(day.slice(-2))-1)} y={y(peaks[i].value)+4}
           textAnchor="middle" fill={keys[i].color} stroke="#101527" strokeWidth="2" paintOrder="stroke">{marks[i]}</text>)}
       </g>)}
       <path d={"M"+x(index)+" 42V"+y(lo)} stroke={color} strokeDasharray="4 5"/>
-      {Number.isFinite(value)&&<circle cx={x(index)} cy={y(value)} r="5" fill={color} stroke="white" strokeWidth="1.5"/>}
+      {selectedVisible&&Number.isFinite(value)&&<circle cx={x(index)} cy={y(value)} r="5" fill={color} stroke="white" strokeWidth="1.5"/>}
     </svg>
-    <output style={{borderColor:color,left:Math.max(0,Math.min(w-175,x(index)-87.5))}}>{keys[selected].label} {format(value)}</output>
+    <output style={{borderColor:color,left:Math.max(0,Math.min(w-175,x(index)-87.5))}}>{order.length?keys[selected].label+" "+format(value):"見たい線を選択"}</output>
   </div>
 }
 
@@ -322,11 +326,12 @@ function MoneyDay({model}) {
 
 export function MonthlyChart({model,fields,series,setSeries}) {
   const {cash,solo,index,tab,notice,guest,date,days,rows}=model;
-  const keys=cash?axisKeys:fields;
-  const selected=cash?model.axis:Math.max(0,keys.findIndex(k=>k.key===(solo?tab:series)));
-  const select=i=>cash?model.setManual(i):setSeries(fields[i].key);
-  const format=cash?measure:signed;
-  const values=cash?rows?.map(r=>r.axes):days.map(r=>fields.map(k=>r.scores?.[k.key]));
+  const love=tab==="love" && !guest && !notice && !!model.forecast?.love_version;
+  const keys=love?loveKeys:cash?axisKeys:fields;
+  const selected=love?model.waves.axis:cash?model.axis:Math.max(0,keys.findIndex(k=>k.key===(solo?tab:series)));
+  const select=i=>love?model.waves.select(i):cash?model.setManual(i):setSeries(fields[i].key);
+  const format=cash||love?measure:signed;
+  const values=love?days.map(d=>d.love?.values??Array(5).fill(null)):cash?rows?.map(r=>r.axes):days.map(r=>fields.map(k=>r.scores?.[k.key]));
   return <section id="monthly-graph" className="mo-panel" aria-label="月間運勢グラフ">
     <div className="mo-heading">
       <h2><span>{date.slice(0,4)}年{Number(date.slice(5,7))}月</span></h2>
@@ -341,16 +346,16 @@ export function MonthlyChart({model,fields,series,setSeries}) {
             keys.map(({label,color},i)=><button key={label} style={{"--tone":color}} aria-pressed={selected===i}
               onClick={()=>select(i)}><span aria-hidden="true">{marks[i]}</span>{label}</button>)}
         </div>
-        <div className="mo-units">{cash?<><span>活性度 0〜100　中立 50</span><ScalePicker {...model}/></>:
+        <div className="mo-units">{love?<span>恋愛・対人　0〜100　基準 50</span>:cash?<><span>活性度 0〜100　中立 50</span><ScalePicker {...model}/></>:
           <span>分野別スコア −100〜＋100　基準 0</span>}</div>
       </div>
       {model.warning&&<p role="status">{model.warning}</p>}
-      <Plot {...{model,keys,selected,select,values,format}}/>
-      {!notice&&<>
+      <Plot {...{model,keys,selected,select,values,format,love}}/>
+      {love?<LoveChart records={days.map(d=>d.love)} index={index} choose={model.selectDay} view={model.waves} forecast={model.forecast}/>:!notice&&<>
         <ScoreCards {...{model,keys,values,selected,select,format}}/>
         {cash?<MoneyDay model={model}/>:<p className="mo-note">
           {!values.some(v=>v.some(Number.isFinite))?"この月は有効なデータがありません。":
-            solo?"選択日のスコアと月内のピークを表示しています。":"「お金」は総合金運を分野比較用に換算した点です。"}
+            solo?"選択日のスコアと月内のピークを表示しています。" :model.forecast?.love_version?"恋愛総合と総合金運は、50点を0とする分野比較用の点に換算しています。":"「お金」は総合金運を分野比較用に換算した点です。"}
           {!guest&&<span className="sr-only">あなたの予報</span>}
         </p>}
       </>}

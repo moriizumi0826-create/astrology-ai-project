@@ -6,7 +6,7 @@ import { validDay } from "./money-navigation.mjs";
 // membership, the birth profile, or forecast results from browser state.
 const charts = {
   monthly: ".mo-plot",
-  annual: '[aria-label="年間運勢スコアグラフ"]',
+  annual: '[aria-label="年間運勢スコアグラフ"],.lo[data-period] .lo-line',
   daily: '[aria-label="前の日の星の流れを表示"]',
 };
 
@@ -40,12 +40,12 @@ function restore(position) {
   if (table && Number.isFinite(position.left)) table.scrollLeft = position.left;
 }
 
-export function useForecastPosition({ enabled, view, date, topic, series, month, origin, ready }) {
+export function useForecastPosition({ enabled, view, date, topic, series, month, origin, ready, wave, mask, annualLove }) {
   const pending = useRef(origin?.position);
   const latest = useRef(null);
   const suspended = useRef(null);
   useLayoutEffect(() => {
-    latest.current = enabled ? {view, date, topic, series, month} : null;
+    latest.current = enabled ? {view, date, topic, series, month, wave, mask, annualLove} : null;
   });
 
   useLayoutEffect(() => {

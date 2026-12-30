@@ -194,12 +194,12 @@ export function dailyForecastRange(today = localDate()) {
   return { min, max, notice };
 }
 
-export function openTopic(view, date, topic, today) {
+export function openTopic(view, date, topic, today, waves) {
   if (view === "daily") {
     const message = dailyForecastRange(today).notice(date);
     if (message) return message + "選択日は変えていません。月間に切り替えるか、期間内の日を選んでください。";
   }
-  const selection = { view, date, topic };
+  const selection = { view, date, topic, ...(waves && {tab:"love",wave:waves.axis,mask:waves.mask,annualLove:true}) };
   history.pushState({ forecastSelection: selection }, "", "/index.html#forecast");
   window.dispatchEvent(new Event(pushed));
   return "";
