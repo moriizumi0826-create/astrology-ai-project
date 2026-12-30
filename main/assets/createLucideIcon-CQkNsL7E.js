@@ -1,4 +1,4 @@
-import{r as s}from"./alignment-prefectures-D5uAUSVw.js";/**
+import{r as s}from"./alignment-prefectures-BF9FP6P3.js";/**
  * @license lucide-react v1.8.0 - ISC
  *
  * This source code is licensed under the ISC license.
