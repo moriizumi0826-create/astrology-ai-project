@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => {
           main: path.resolve(__dirname, "index.html"),
           alignment: path.resolve(__dirname, "alignment.html"),
           career: path.resolve(__dirname, "career.html"),
+          moneyPotential: path.resolve(__dirname, "money-potential.html"),
           v1Money: path.resolve(__dirname, "v1-money.html"),
           love: path.resolve(__dirname, "v1-love.html"),
           v1Plan: path.resolve(__dirname, "v1-plan.html"),
@@ -35,6 +36,7 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         "/api/alignment": { target: "http://127.0.0.1:8104", changeOrigin: true },
+        "/api/money-potential": { target: "http://127.0.0.1:8104", changeOrigin: true },
       },
       host: "0.0.0.0",
       port: 5173,

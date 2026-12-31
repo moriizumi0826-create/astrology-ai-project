@@ -12,6 +12,7 @@ from backend.app.services import aspect_interpretation_service, geocoding_servic
 from backend.app.settings import settings
 from backend.app.alignment_routes import router as alignment_router
 from backend.app.alignment_ai_routes import router as alignment_ai_router
+from backend.app.money_potential_routes import router as money_potential_router
 
 
 @asynccontextmanager
@@ -24,6 +25,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Celestial Atelier API", version="0.1.0", lifespan=lifespan)
 app.include_router(alignment_router)
 app.include_router(alignment_ai_router)
+app.include_router(money_potential_router)
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_middleware(
