@@ -3,7 +3,7 @@ import {createRoot} from "react-dom/client"
 import {BirthForm} from "./birth-form.jsx"
 import {categories, goals, weights, extraSize} from "./v1-plan-core.mjs"
 import {singleHeadwind} from "./v1-plan-adjust.mjs"
-import {calculator,ageAt,driver,clamp,day,timingLabels,bandAt} from "./v1-plan-range.mjs"
+import {calculator,ageAt,driver,clamp,day,timingLabels} from "./v1-plan-range.mjs"
 import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
 import {colors} from "./v1-plan-graph.jsx"
 import {isMarriage,loveSource,marriageReading,monthLabel} from "./v1-plan-marriage.mjs"
@@ -166,7 +166,7 @@ function JobReading({plan,data,profile}){
     catch{return false}
   },[source,profile,mark])
   const target=plan.samples.find(s=>contains(s,mark))?.r
-  const negative=bandAt(plan,mark)?.sign===-1||singleHeadwind(target)||(target?.base>50&&target.score<50)
+  const negative=plan.targetHeadwind||singleHeadwind(target)||(target?.base>50&&target.score<50)
   return <div className="job-outlook">
     <small className="period">
       <span>{name}予定日からの2年間</span>
