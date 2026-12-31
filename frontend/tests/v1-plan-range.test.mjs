@@ -84,8 +84,8 @@ test("持続型のみの逆風は帯・主因・本文を選択期でそろえ�
   assert.equal(bandAt(p,p.mark),undefined)
 })
 
-test("最終点が50・65未満から境界に丸まる時だけ目安と一覧に未満を付ける",()=>{
-  for(const limit of [50,65]){
+test("最終点が50・65・70未満から境界に丸まる時だけ目安と一覧に未満を付ける",()=>{
+  for(const limit of [50,65,70]){
     for(const n of [limit-.049,limit-.01,limit-1e-12]){
       assert.equal(formatScore(n),limit+"未満")
       assert.equal(formatScore(n,"点"),limit+"点未満")
@@ -151,8 +151,12 @@ test("誕生日で切れた帯のピーク、年月指定、旧節目範囲、�
   assert.equal(legacy.samples.length,20)
   assert.equal(one.samples.length,1)
   assert.equal(one.samples[0].label,"1984/08/26")
-  const [start,end]=viewFor(compute([month(3,"2010-05","from"),month(3,"2010-05")])).plans
-  assert.equal(iso(start.bands[0].from),"2010-05-01")
+  const [start,end,clipped]=viewFor(compute([month(3,"2010-05","from"),month(3,"2010-05"),month(3,"2010-02","from")])).plans
+  // 5月始まりでは直前の75点を含めず、残る65点台は4位。2月始まりでは同じ帯を月初で切る。
+  assert.equal(iso(start.samples[0].from),"2010-05-01")
+  assert.deepEqual(start.bands.map(b=>iso(b.from)),["2010-10-01","2012-10-01","2014-10-01"])
+  assert.equal(iso(clipped.bands[0].from),"2010-02-01")
+  assert.equal(iso(clipped.bands[0].to-day),"2010-06-30")
   assert.equal(iso(end.bands.at(-1).to-day),"2010-05-31")
 })
 

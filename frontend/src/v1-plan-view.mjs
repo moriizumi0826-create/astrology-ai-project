@@ -8,7 +8,7 @@ export function formatScore(score,unit=""){
   for(const limit of [48,49]){
     if(score>limit&&Number(rounded)===limit)return limit+unit+"超"
   }
-  for(const limit of [50,65]){
+  for(const limit of [50,65,70]){
     if(score<limit&&Number(rounded)===limit)return limit+unit+"未満"
   }
   return rounded+unit
@@ -62,22 +62,26 @@ export function relativePeaks(samples,upper=Infinity){
 // Rank only visible dates. A continuous high counts once even if its driver
 // changes or it has multiple local maxima. Its title follows the highest point.
 function displayBands(plan,samples){
-  const bands=[]
-  let high=-Infinity
+  const runs=[]
   for(const {from,to,r} of samples){
     if(!Number.isFinite(r.score)||r.score<65)continue
     const trait=driver(plan,r)
     if(trait?.sign!==1)continue
-    const last=bands.at(-1)
+    const last=runs.at(-1)
     if(last?.to===from){
       last.to=to
-      if(r.score>high)last.axis=trait.axis
+      if(r.score>last.peak){
+        last.peak=r.score
+        last.axis=trait.axis
+      }
     }else{
-      bands.push({from,to,axis:trait.axis,sign:1})
-      high=-Infinity
+      runs.push({from,to,axis:trait.axis,peak:r.score})
     }
-    high=Math.max(high,r.score)
   }
+  // Runs reaching 70 count toward the three places but are never dropped.
+  const bands=runs.sort((a,b)=>b.peak-a.peak||(b.to-b.from)-(a.to-a.from)||a.from-b.from)
+    .filter((run,i)=>i<3||run.peak>=70)
+    .map(({from,to,axis})=>({from,to,axis,sign:1}))
   // Keep all scores in the median, but skip the high runs before ranking.
   if(bands.length<2){
     for(const {first,length} of relativePeaks(samples,65)){

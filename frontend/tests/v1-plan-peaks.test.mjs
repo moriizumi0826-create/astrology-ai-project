@@ -95,7 +95,15 @@ test("結婚以外180枠を旧版と照合。全点不変、追い風は65以上
       const scores=p.samples.map(s=>s.r.score)
       // Independent control for this fixture: all 21 scores differ.
       assert.equal(new Set(scores).size,21)
-      const strong=scores.filter((x,i)=>x>=65&&(!i||scores[i-1]<65)).length
+      const runs=[]
+      for(let i=0;i<scores.length;i++){
+        if(scores[i]<65)continue
+        const start=i
+        while(scores[i+1]>=65)i++
+        runs.push({start,end:i,peak:Math.max(...scores.slice(start,i+1))})
+      }
+      const selected=runs.filter(r=>r.peak>=70||runs.filter(other=>other.peak>r.peak).length<3)
+      const strong=selected.length
       const winners=scores.filter((x,i)=>x>50&&x<65&&scores.filter(y=>y<x).length>10&&
         (!i||x>scores[i-1])&&(i===20||x>scores[i+1])).sort((a,b)=>b-a).slice(0,Math.max(0,2-strong))
       const risks=p.samples.filter(s=>bandAt(old,s.from)?.sign===-1)
@@ -103,11 +111,12 @@ test("結婚以外180枠を旧版と照合。全点不変、追い風は65以上
       const chosen=worst&&bandAt(old,worst.from)
       assert.equal(p.bands.filter(b=>b.sign<0).length,Number(!!chosen))
       assert.equal(p.bands.filter(b=>b.sign>0).length,strong+winners.length)
-      for(const s of p.samples){
+      for(const [i,s] of p.samples.entries()){
         const prior=bandAt(old,s.from)
         before.push([p.goal,n,iso(s.from),s.r.score,prior?.sign||0])
         const hits=p.bands.filter(b=>b.from<s.to&&b.to>s.from)
-        const expected=s.r.score>=65||winners.includes(s.r.score)?1:chosen&&prior===chosen?-1:0
+        const high=selected.some(run=>run.start<=i&&i<=run.end)
+        const expected=high||winners.includes(s.r.score)?1:chosen&&prior===chosen?-1:0
         assert.deepEqual(hits.map(b=>b.sign),expected?[expected]:[])
       }
     }
