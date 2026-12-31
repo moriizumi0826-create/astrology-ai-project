@@ -199,9 +199,16 @@ async function run(){
       assert.deepEqual(await exact(),initial);
       console.log({width,initial,forward,back,first:first.index,last:last.index,life:life.count});
       await click(p.locator('.settings summary'));
-      await click(by('例A 東京都'));
+      const enterBirth=async(date,time,place)=>{
+        assert.equal(await p.locator('.samples').count(),0);
+        await p.fill('[name=date]',date);
+        await p.fill('[name=time]',time);
+        await p.selectOption('[name=place]',place);
+        await click(by('この条件で見る'));
+      };
+      await enterBirth('1992-04-18','08:00','東京都');
       await plot.waitFor();
-      assert.match(await p.innerText('.settings summary'),/^架空例 A/);
+      assert.match(await p.innerText('.settings summary'),/^入力した条件.*東京都/);
       await click(by('生涯全体'));
       const reading=p.locator('.reading p');
       const description=()=>reading.innerText();
@@ -266,9 +273,9 @@ async function run(){
       await p.screenshot({path:'dist/v1-money-'+width+'.png',fullPage:true});
       await click(p.locator('.settings summary'));
       await fit();
-      await click(by('例B 北海道'));
+      await enterBirth('1985-09-03','17:00','北海道');
       await plot.waitFor();
-      assert.match(await p.locator('.settings summary').innerText(),/架空例 B/);
+      assert.match(await p.locator('.settings summary').innerText(),/^入力した条件.*北海道/);
       await click(p.locator('.settings summary'));
       await click(p.getByLabel('時刻不明'));
       await click(by('この条件で見る'));

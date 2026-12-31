@@ -14,11 +14,6 @@ import {hasJobReading,jobText,workBoundary,workOutlook,workSource} from "./v1-pl
 import "./v1-plan.css"
 import {openSolar} from "./v1-solar/screen.jsx"
 
-const examples=[
-  ["A 東京","1992-04-18","08:00",35.68,139.76],
-  ["B 札幌","1985-09-03","17:00",43.06,141.35],
-  ["C 福岡","1999-12-20","22:00",33.59,130.4]
-]
 const fmt=x=>x.toFixed(1)
 async function read(path,name,signal){
   try{
@@ -224,7 +219,7 @@ function Corrections({data,plan,r}){
     <p>基本点 {r.base.toFixed(2)}　天体ペア {formatPair(r.pair)}　ハウス滞在 {signedPoints(r.house)}</p>}
     {factors.length>0&&<>
       <h3>{r.label}の主な寄与</h3>
-      <small>{plan.window&&"初期設定の時刻幅。"}{plan.natal.cusps?"ネイタルはプラシーダス。":"時刻不明のためネイタル室は対象外。"}{plan.natal.solar==null?"ソーラーも対象外。":"ソーラーは太陽星座基準。"}</small>
+      <small>{plan.natal.cusps?"ネイタルはプラシーダス。":"時刻不明のためネイタル室は対象外。"}{plan.natal.solar==null?"ソーラーも対象外。":"ソーラーは太陽星座基準。"}</small>
       <ul className="factors">
         {factors.map(f=><li key={f.key}>
           <span>{f.label}{f.transit.length>0&&<small className="rooms">
@@ -252,7 +247,7 @@ function Evidence({plan,r,data,partial=false}){
 }
 
 const defaults={date:initialBirth.date,time:initialBirth.time,place:initialBirth.place,
-  lat:String(initialBirth.latitude),lon:String(initialBirth.longitude),unknown:false,sample:""}
+  lat:String(initialBirth.latitude),lon:String(initialBirth.longitude),unknown:false}
 const item=(id,goal,age,mode)=>({id,goal,age,mode,unit:"age",month:"2036-12"})
 function App(){
   const [items,setItems]=useState([item(1,3,30,"until"),item(2,4,35,"from")])
@@ -329,7 +324,7 @@ function App(){
   }
   function update(change){setForm(f=>({...f,...change}))}
   function personal(k){
-    return {value:form[k],onChange:e=>update({[k]:e.target.value,sample:"",...(["lat","lon"].includes(k)?{place:""}:{})})}
+    return {value:form[k],onChange:e=>update({[k]:e.target.value,...(["lat","lon"].includes(k)?{place:""}:{})})}
   }
   const [invalid,setInvalid]=useState("")
   function submit(e){
@@ -355,24 +350,20 @@ function App(){
     <div className="planHeading">
       <div className="title"><h1>人生プラン</h1><span className="kicker">LIFE PLAN　/　V1</span></div>
       <details className="editor" ref={editor}>
-        <summary><span>出生条件を変更</span><small>{profile.sample?"架空例 "+profile.sample:profile===defaults?"初期値":""} {profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
+        <summary><span>出生条件を変更</span><small>{profile===defaults?"初期値":""} {profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
         <form onSubmit={submit}><fieldset disabled={!data}>
-          <div className="buttons">{examples.map(([label,date,time,lat,lon])=>
-            <button type="button" key={label} aria-pressed={form.sample===label}
-              onClick={()=>update({date,time,lat:String(lat),lon:String(lon),place:"",unknown:false,sample:label})}>
-              架空例 {label}</button>)}</div>
           <div className="grid">
             <label>生年月日<input type="date" required min="1952-01-01" max="2026-12-31" {...personal("date")}/></label>
             <label>出生時刻（日本時間）<input type="time" disabled={form.unknown} required={!form.unknown} {...personal("time")}/></label>
           </div>
           <label className="check"><input type="checkbox" checked={form.unknown}
-            onChange={e=>update({unknown:e.target.checked,time:"",sample:""})}/>出生時刻がわからない</label>
+            onChange={e=>update({unknown:e.target.checked,time:""})}/>出生時刻がわからない</label>
           {!form.unknown&&<>
             <label>出生地（日本国内）
               <select value={form.place} onChange={e=>{
                 const place=e.target.value
                 const p=birthPlace(place)
-                update({place,lat:String(p?.latitude??""),lon:String(p?.longitude??""),sample:""})
+                update({place,lat:String(p?.latitude??""),lon:String(p?.longitude??"")})
               }}>
                 <option value="">座標を直接入力</option>
                 {birthPlaces.map(p=><option key={p.name} value={p.name}>{p.name}{p.capital && '・'+p.capital+'付近'}</option>)}

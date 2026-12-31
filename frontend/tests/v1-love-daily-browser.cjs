@@ -132,7 +132,7 @@ async function check(browser,width){
     await plot.press('ArrowLeft');await verify(2028,3,1)
     if(kind==='timed'){
       await month(9);await choose(15);await verify(2028,9,15)
-      assert.deepEqual(await scores(),['77.12','95.30','99.70','51.09','80.80'])
+      assert.deepEqual(await scores(),['77.12','95.32','99.70','51.09','80.81'])
       await shot('september15')
     }
     await year.selectOption('2027')

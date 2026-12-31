@@ -38,7 +38,7 @@ async function expected(){
     place:initialBirth.place,
     money:scores(period.values),
     love:year=>{
-      const first=timedForecast(ls,timeCharts(ls,requested,true),year)[0]
+      const first=timedForecast(ls,timeCharts(ls,requested),year)[0]
       return [...scores(first),(first.reduce((sum,x)=>sum+x.score,0)/4).toFixed(1)]
     },
     plan:displayed.map(s=>[s.label,s.score.toFixed(1),s.plus.toFixed(1),s.minus.toFixed(1)])
@@ -129,6 +129,7 @@ async function run(){
         await page.waitForSelector('input[type=date]',{state:'attached'})
         if(!plan)await verify()
         await initialForm()
+        assert.doesNotMatch(await page.locator('body').textContent(),/架空例|架空の例/)
         await page.screenshot({path:'dist/profile-'+kind+'-'+width+'.png',fullPage:true})
         if(plan){
           // Explicitly use the original single-goal case, not the new two-row preview.

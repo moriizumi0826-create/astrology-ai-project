@@ -1,5 +1,4 @@
 import {birth} from "./v1-love/model.mjs"
-import {isInitial,initialBirth} from "./v1-profile.mjs"
 import {loveSky} from "./v1-love/calendar.mjs"
 import {dateMonth} from "./v1-love/date-only.mjs"
 import {timedMonth,timeCharts} from "./v1-love/timed.mjs"
@@ -38,9 +37,8 @@ export function strongBands(months){
 
 export function marriageCalendar({sky},profile){
   const latitude=+profile.lat,longitude=+profile.lon
-  const window=isInitial(profile)&&latitude===initialBirth.latitude&&longitude===initialBirth.longitude
   const unknown=profile.unknown||!profile.time
-  const charts=unknown?null:timeCharts(sky,{...profile,latitude,longitude},window)
+  const charts=unknown?null:timeCharts(sky,{...profile,latitude,longitude})
   const natal=unknown?birth(sky,profile.date,""):null
   const cache=new Map()
   function getMonth(n){
@@ -75,7 +73,6 @@ export function marriageCalendar({sky},profile){
     return [...months].filter(n=>!cache.has(n)).map(n=>()=>getMonth(n))
   }
   calendar.interval=row=>marriageInterval(row,getMonth)
-  calendar.window=window
   return calendar
 }
 

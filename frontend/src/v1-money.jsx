@@ -9,11 +9,6 @@ import {Graph,Marks,colors} from './v1-money-chart.jsx';
 import {bounds,centered,current,move,pan} from './v1-money-view.mjs';
 import './v1-money.css';
 
-const samples=[
-  {date:'1992-04-18',time:'08:00',place:'東京都',latitude:35.68,longitude:139.76},
-  {date:'1985-09-03',time:'17:00',place:'北海道',latitude:43.06,longitude:141.35},
-  {date:'1999-12-20',time:'22:00',place:'福岡県',latitude:33.59,longitude:130.4},
-];
 const today=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
 const fmt=t=>new Date(t).toISOString().slice(0,10).replaceAll('-','/');
 const num=v=>v.toFixed(1);
@@ -105,7 +100,7 @@ function Result({data,birth}) {
 function App(){
   const [birth,setBirth]=useState(initialBirth);
   const initialInput=isInitial(birth);
-  const label=initialInput?'初期値':birth.example?'架空例 '+birth.example:'入力した条件';
+  const label=initialInput?'初期値':'入力した条件';
   const [result,setResult]=useState(null);
   const [error,setError]=useState('');
   const [unknown,setUnknown]=useState(false);
@@ -151,7 +146,7 @@ function App(){
     </div>
     <details className="settings" ref={settings}>
       <summary><span>{label}　{initialInput?initialPrefecture:birth.place}　{birth.date.replaceAll('-','/')}　{birth.unknown?'時刻不明':birth.time}</span><b><SlidersHorizontal size={15}/> 出生条件を変える</b></summary>
-      <form key={birth.date+birth.place+birth.time+birth.example} onSubmit={submit}>
+      <form key={birth.date+birth.place+birth.time} onSubmit={submit}>
         <label>生年月日<input required type="date" name="date" min="1952-01-01" max={today()<'2027-12-31'?today():'2027-12-31'} defaultValue={birth.date}/></label>
         <label>出生地<select name="place" defaultValue={birth.place}>{birthPlaces.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
         <label>出生時刻<input required disabled={unknown} type="time" name="time" defaultValue={birth.time}/></label>
@@ -159,10 +154,6 @@ function App(){
         <button type="submit">この条件で見る</button>
       </form>
       <p>日本時間・1952年以降。初期座標は{initialCoords}です。その他の都道府県選択には県庁所在地等の代表座標を使います。入力内容は端末内で計算し、保存しません。</p>
-      <div className="samples">{samples.map((s,i)=>{
-        const example='ABC'[i];
-        return <button key={example} onClick={()=>calculate({...s,example})}>例{example} {s.place}</button>;
-      })}</div>
     </details>
     {error?<p role="alert">{error} <button onClick={()=>location.reload()}>再読み込み</button></p>:result?<>
       {birth.unknown && <p className="notice">時刻不明のため、出生地の一日を通して確定した角度だけを採用。ネイタルハウスは除外し、{result.solar==null?'太陽星座も変わるためハウス補正は使いません。':'太陽星座のハウスだけを使います。'}</p>}

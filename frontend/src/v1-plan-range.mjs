@@ -180,7 +180,6 @@ export function calculator({sky,db,extra,love},profile){
       const plan={...w,rows:list,base:pick(list),natal,w:db.wishes[w.goal],labels:db.labels[w.goal]}
       if(isMarriage(w)){
         plan.waves=calendar?calendar(w).waves:false
-        plan.window=calendar?.window
       }
       plan.bands=featurePeriods(plan,context.map(g=>g[w.goal]),from,to)
       return plan

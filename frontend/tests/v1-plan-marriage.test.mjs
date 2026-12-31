@@ -28,7 +28,7 @@ test("プラシーダスの完全月、4軸の12帯と月境界",()=>{
     [["2010-01","2010-05"],["2010-09","2011-01"]],
     [["2010-09","2010-12"],["2011-10","2011-11"],["2012-11","2012-12"],["2013-09","2013-10"]]
   ])
-  assert.deepEqual(months.find(m=>m.n===2011*12+11).scores.map(x=>x.toFixed(2)),["59.60","73.13","49.18","53.51"])
+  assert.deepEqual(months.find(m=>m.n===2011*12+11).scores.map(x=>x.toFixed(2)),["59.60","73.13","49.18","54.03"])
   assert.deepEqual(activeWaves(waves,Date.UTC(2011,10,1)).map(Boolean),[false,false,false,true])
   for(const [date,n] of [["2010-12-31",3],["2011-01-01",1],["2011-11-30",1],["2011-12-01",0],["2012-11-30",2],["2013-01-01",1],["2012-04-01",0]]){
     const t=Date.parse(date)
@@ -48,7 +48,7 @@ test("出生条件ごとに恋愛の実算と一致、時刻不明と場所変�
   const period={from:Date.UTC(2011,0,1),to:Date.UTC(2012,0,1)}
   for(const p of [profile,{...profile,unknown:true},{date:"2000-02-29",time:"23:59",lat:43,lon:141}]){
     const natal=birth(source.sky,p.date,p.unknown?"":p.time,{latitude:p.lat,longitude:p.lon})
-    const direct=p.unknown?dateForecast(source.sky,natal,2011):timedForecast(source.sky,timeCharts(source.sky,{...p,latitude:p.lat,longitude:p.lon},p===profile),2011)
+    const direct=p.unknown?dateForecast(source.sky,natal,2011):timedForecast(source.sky,timeCharts(source.sky,{...p,latitude:p.lat,longitude:p.lon}),2011)
     const actual=marriageCalendar(source,p)(period).months.map(m=>m.scores)
     assert.deepEqual(actual,direct.map(row=>row.map(r=>r?.score??null)))
     if(p!==profile)assert.notDeepEqual(actual,calendar(period).months.map(m=>m.scores))
@@ -80,7 +80,7 @@ test("正午10天体は重複する全日で一致。延長分は各年の正午
       assert.equal(source.sky[i*48+36+j],lon)
     }
   }
-  const charts=timeCharts(source.sky,profile,true)
+  const charts=timeCharts(source.sky,profile)
   for(const year of [2041,2044,2100,2121]){
     const from=Date.UTC(year,0,1),to=Date.UTC(year+1,0,1)
     const noon=new Float32Array((to-start)/day*48+12)

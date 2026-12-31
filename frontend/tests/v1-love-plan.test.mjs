@@ -45,14 +45,16 @@ test('端の外側の正午、うるう年、延長した恋愛の日点とそ�
   }
   for(const y of [1951,2122])assert.throws(()=>loveMonth(sky,y,0),RangeError)
 })
-test('初期条件と固定を区別し、各実日を同じ重みで集計。加減点の純寄与と絶対値順',()=>{
+test('初期値も入力時刻だけで計算し、各実日を同じ重みで集計。加減点の純寄与と絶対値順',()=>{
   const periods=[interval(2028,6),interval(2011,9),interval(2041,0),interval(2121,9)]
   const standard=marriageCalendar(love,profile)
   const sept=standard(periods[0]).months[2].scores
-  assert.deepEqual(sept.map(x=>x.toFixed(4)),['79.4376','76.7495','93.0819','53.1687'])
-  assert.equal(standard.interval(periods[0]).score.toFixed(5),'61.19108')
+  assert.deepEqual(sept.map(x=>x.toFixed(4)),['79.4376','76.7573','93.3948','53.1687'])
+  assert.equal(standard.interval(periods[0]).score.toFixed(5),'62.09378')
+  const july=standard(interval(2027,6)).months[0].scores
+  assert.equal((july.reduce((a,b)=>a+b,0)/4).toFixed(2),'63.59')
   const results=new Set()
-  for(const [p,input] of [[profile,charts],[{...profile,place:''},fixed],[{...profile,unknown:true},null]]){
+  for(const [p,input] of [[profile,fixed],[{...profile,place:''},fixed],[{...profile,time:'19:22'},timeCharts(sky,{...profile,time:'19:22'})],[{...profile,unknown:true},null]]){
     const calendar=marriageCalendar(love,p)
     results.add(calendar.interval(periods[0]).score)
     for(const span of periods){

@@ -23,7 +23,6 @@ const now=new Date(),initial=Math.min(lastYear,Math.max(2027,now.getFullYear()))
 let data,charts,b,months,dateOnly,month=0,axis=0
 for(const p of birthPlaces)el('place').add(new Option(p.name,p.name))
 el('coords').textContent=initialCoords
-const sample={date:'1992-04-18',time:'08:00',place:'東京都'}
 function fill(profile){
  for(const key of ['date','time','place'])el(key).value=profile[key]
  el('unknown').checked=el('time').disabled=false
@@ -35,16 +34,14 @@ el('unknown').onchange=()=>el('time').disabled=el('unknown').checked
 function calculate({date,time,place:name}){
  const place=birthPlace(name)
  const initialInput=isInitial({date,time,place:name})
- charts=time?timeCharts(data,{date,time,...place},initialInput):null
+ charts=time?timeCharts(data,{date,time,...place}):null
  b=charts?charts[0]:birth(data,date,time,place)
- const example=date===sample.date&&time===sample.time&&name===sample.place
- const label=initialInput?'初期値':example?'架空例':'入力した条件'
+ const label=initialInput?'初期値':'入力した条件'
  el('who').textContent=label+' ｜ '+date+' '+(time||'時刻不明')+' '+(initialInput?initialPrefecture:name)
  dateOnly=!time
  el('timed-method').hidden=dateOnly
  el('date-method').hidden=!dateOnly
- const end=initialInput?new Date(Date.parse(date+'T'+time+'Z')+(charts.length-1)*1000).toISOString().slice(11,16):''
- el('scope').textContent=time?(initialInput?'初期設定の時刻幅 '+time+'〜'+end+'。':'')+'ネイタルはプラシーダス、ソーラーは太陽星座基準。':
+ el('scope').textContent=time?'ネイタルはプラシーダス、ソーラーは太陽星座基準。':
    b.sun===null?'出生当日に太陽星座が切り替わる可能性があるため、計算できません。出生時刻が分かる場合は入力してください。':
    '出生当日を通して確定する角度と、太陽星座を基準にした室を使います。出生図の月は除きます。'
  el('edit').open=false
@@ -139,7 +136,6 @@ el('plot').onclick=e=>{
  draw()
 }
 el('year').onchange=update
-el('reset').onclick=()=>{axis=shown.indexOf(true);month=0;el('year').value=initial;fill(sample);calculate(sample);el('result').scrollIntoView()}
 document.querySelector('form').onsubmit=e=>{
  e.preventDefault()
  calculate({date:el('date').value,time:el('unknown').checked?'':el('time').value,place:el('place').value})

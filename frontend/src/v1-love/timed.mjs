@@ -12,7 +12,7 @@ import {solve,intersect,relationshipSlots} from './timed-dual.mjs'
 export function timeCharts(data,profile,window=false){
   const {date,time}=profile
   const [h,m]=time.split(':').map(Number)
-  // birth uses fractional minutes. This grid is for the initial preset only.
+  // birth uses fractional minutes. Only explicit time-range comparisons use the optional grid.
   const charts=Array.from({length:window?121:1},(_,s)=>
     birth(data,date,time.slice(0,3)+String(m+s/60),profile))
   if(!charts.every(b=>b.cusps&&b.sun===charts[0].sun)||h*60+m+(window?2:0)>=1440)
