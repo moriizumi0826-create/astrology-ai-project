@@ -206,7 +206,7 @@ async function run(browser,width){
       await l("input[type=date]").waitFor()
       assert.equal(await l("input[type=date]").inputValue(),"")
       assert.ok(!requests.some(u=>u.endsWith(".bin")))
-      const title=plan?"人生プラン":love?"2026年の恋愛運":"2026年の金運"
+      const title=plan?"人生プラン（簡易版）":love?"2026年の恋愛運":"2026年の金運"
       await checkPage(title)
       assert.equal(await yearButton.count(),0)
       if(love)await shot("birth")

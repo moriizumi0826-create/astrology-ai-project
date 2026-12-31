@@ -88,7 +88,7 @@ test("the header keeps account and home, and all six links are grouped by purpos
   ])
   const badges=[...grid.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map(m=>m[1].includes('<span class="diagnosis-beta">β版</span>'))
   assert.deepEqual(badges,[true,true,true,true,true,false])
-  for(const [i,title] of [[0,"年間の恋愛運"],[1,"年間の金運"],[4,"人生プラン"]]){
+  for(const [i,title] of [[0,"年間の恋愛運"],[1,"年間の金運"],[4,"人生プラン（簡易版）"]]){
     assert.equal(read(links[i][1].slice(1)).toString().match(/<title>(.*?)<\/title>/)[1],title)
   }
   assert.doesNotMatch(entry,/entry-outlooks|4つの波|4つの力|望みと時期/)
@@ -101,6 +101,9 @@ test("all three diagnoses start from an empty profile without sample shortcuts",
   for(const path of ["birth-form.jsx","annual.jsx","v1-plan.jsx"]){
     assert.doesNotMatch(read("trio/"+path).toString(),/架空例|profile\.sample|const examples\b|sample:/)
   }
+  assert.match(read("trio/annual.jsx").toString(),/className="page-intro"/)
+  assert.match(read("trio/v1-plan.jsx").toString(),/className="page-intro"/)
+  assert.match(read("trio/v1-plan.jsx").toString(),/人生プラン.*（簡易版）/)
 })
 
 test("personal solar contribution requires a birth sign and has no standalone mode",()=>{

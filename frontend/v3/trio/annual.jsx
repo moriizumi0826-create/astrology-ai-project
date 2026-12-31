@@ -101,6 +101,24 @@ function useLines(labels,initialFocus){
 }
 
 const paths={love:"/love-year.html",money:"/money-year.html"}
+const intros={
+  love:{
+    lead:"出生図をもとに、1年間の恋愛運の波を月ごとのグラフで読み解きます。",
+    points:[
+      "出会い・ときめき・関係進展・絆の4つの波を1年分まとめて比較",
+      "各月の詳しい解説と、運気が高まりやすいピーク月を確認",
+      "前年と今年を切り替えて、流れの変化もたどれる"
+    ]
+  },
+  money:{
+    lead:"出生図をもとに、1年間のお金の巡りを月ごとのグラフで読み解きます。",
+    points:[
+      "稼ぎ力・恵まれ度・運用力・キープ力と総合運を月別に比較",
+      "各月の追い風・逆風や、最も高まりやすい時期の目安を確認",
+      "前年と今年を切り替えて、お金の流れの変化もたどれる"
+    ]
+  }
+}
 
 function App({initialKind,initialProfile}){
   const [kind,setKind]=useState(initialKind)
@@ -150,7 +168,17 @@ function App({initialKind,initialProfile}){
     <Results key={kind} {...{kind,profile,year,index,setIndex}} lines={love?loveLines:moneyLines}/>
     <a className="other-year" href={paths[other]} onClick={switchTopic}>
       {year===current?"今年":year+"年"}の{love?"金運":"恋愛運"}を見る <span aria-hidden="true">→</span>
-    </a></>:form}
+    </a></>:<>
+    <section className="page-intro" aria-label={topic+"の説明"}>
+      <p className="intro-lead">{intros[kind].lead}</p>
+      <ul className="intro-points">{intros[kind].points.map(text=><li key={text}>{text}</li>)}</ul>
+      <div className="intro-tags">
+        <span className="intro-tag">登録不要</span>
+        <span className="intro-tag">時刻不明でもOK</span>
+        <span className="intro-tag">入力内容は保存されません</span>
+      </div>
+    </section>
+    {form}</>}
   </main>
 }
 export function mountAnnual(element,initialKind,initialProfile=null){

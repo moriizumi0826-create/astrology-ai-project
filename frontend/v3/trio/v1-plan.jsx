@@ -285,13 +285,27 @@ function App(){
   return <main className={profile?"withPlan":undefined}>
     <header><a href="/entry.html">← トップ</a></header>
     <div className="planHeading">
-      <h1 className="title">人生プラン</h1>
+      <h1 className="title">人生プラン<span className="title-note">（簡易版）</span></h1>
       {profile&&<details className="editor" ref={editor}>
         <summary><span>出生条件を変更</span><small>{profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
         <BirthForm initial={profile} onApply={applyBirth} limit="2026-12-31"/>
       </details>}
     </div>
-    {!profile?<BirthForm onApply={applyBirth} limit="2026-12-31"/>:<>
+    {!profile?<>
+    <section className="page-intro" aria-label="人生プラン（簡易版）の説明">
+      <p className="intro-lead">叶えたい目標と時期を選ぶと、星の流れから「準備期」と「動きやすい時期」を逆算した年表を作れます。</p>
+      <ul className="intro-points">
+        <li>独立・転職・学び直し・結婚など11種類の目標に対応（最大3つ比較）</li>
+        <li>目標年齢や年月に合わせて、追い風・注意期を縦型年表で確認</li>
+        <li>選んだ時期ごとに、具体的な進め方の目安を読み解ける</li>
+      </ul>
+      <div className="intro-tags">
+        <span className="intro-tag">登録不要</span>
+        <span className="intro-tag">時刻不明でもOK</span>
+        <span className="intro-tag">入力内容は保存されません</span>
+      </div>
+    </section>
+    <BirthForm onApply={applyBirth} limit="2026-12-31"/></>:<>
     <Wishes {...{items,change,remove,add}}/>
     {(failure||error)&&<p role="alert">{failure||error}</p>}
     {(!data||love===null||pending)&&!failure&&<p role="status">グラフを作成しています…</p>}

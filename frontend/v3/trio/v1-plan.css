@@ -9,12 +9,13 @@ a,summary{color:var(--gold)}
 a,summary{padding:10px 0}
 h1,h2{font-family:"Yu Mincho","Hiragino Mincho ProN",serif;font-weight:500;line-height:1.5}
 h1{font-size:var(--title-size);margin:0;line-height:1.2}
-.planHeading{--title-size:clamp(25px,6vw,35px);display:grid;grid-template-columns:minmax(0,1fr);margin:5px 0 7px}
-.title,.editor{grid-area:1/1}
-.title{width:max-content;align-self:start;z-index:1}
-.planHeading .editor{min-width:0;margin:0;border:0}
+.planHeading{--title-size:clamp(22px,5.2vw,34px);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:8px 0 10px}
+.title{margin:0;flex:0 1 auto}
+.title-note{font-size:.58em;font-weight:400;color:var(--muted);white-space:nowrap}
+.planHeading .editor{flex:1 0 auto;min-width:0;margin:0;border:0}
+.planHeading .editor[open]{flex-basis:100%}
 .editor summary{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;
-  max-width:calc(100% - 5 * var(--title-size) - 8px);width:fit-content;margin-left:auto;min-height:46px;
+  width:fit-content;margin-left:auto;min-height:46px;
   padding:3px 0;font-size:14px;line-height:1.5;text-align:right}
 .editor summary::-webkit-details-marker{display:none}
 .editor summary span::before{content:"";display:inline-block;width:6px;height:6px;margin:0 8px 3px 2px;
@@ -24,6 +25,25 @@ h1{font-size:var(--title-size);margin:0;line-height:1.2}
 .editor fieldset{margin:10px 0}
 h2{font-size:22px;margin:20px 0 12px}
 p{margin:12px 0}
+.page-intro{
+  background:linear-gradient(145deg,rgba(28,49,77,.9),rgba(16,30,50,.95));
+  border:1px solid #3c5370;border-left:3px solid var(--gold);
+  border-radius:16px;padding:16px 18px 14px;margin:8px 0 18px
+}
+.page-intro .intro-lead{margin:0 0 10px;font-size:15px;line-height:1.75;color:#f7f8fc;font-weight:500}
+.page-intro .intro-points{margin:0;padding:0;list-style:none;display:grid;gap:7px}
+.page-intro .intro-points li{position:relative;padding-left:15px;font-size:13.5px;line-height:1.6;color:#d3deee}
+.page-intro .intro-points li::before{
+  content:"";position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:var(--gold)
+}
+.page-intro .intro-tags{
+  display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;
+  border-top:1px solid rgba(255,255,255,.08)
+}
+.page-intro .intro-tag{
+  font-size:12px;color:var(--gold);background:rgba(233,202,141,.14);
+  border:1px solid rgba(233,202,141,.28);padding:2px 10px;border-radius:999px;line-height:1.5
+}
 fieldset{min-width:0;margin:20px 0;padding:clamp(14px,4vw,28px);background:#122137;border:1px solid var(--line);border-radius:18px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 label{display:block;min-width:0;font-size:15px;margin:10px 0}
