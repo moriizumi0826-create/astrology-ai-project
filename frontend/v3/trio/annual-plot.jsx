@@ -14,7 +14,7 @@ export function Plot({series,values,index,select,focus,shown}){
   const valid=values.flat().filter(Number.isFinite)
   const low=Math.min(40,Math.floor(Math.min(...valid)/10)*10)
   const high=Math.max(60,Math.ceil(Math.max(...valid)/10)*10)
-  const bottom=width>520?205:160
+  const bottom=width>520?250:220
   const step=(width-44)/(values.length-1)
   const x=i=>32+i*step,y=n=>12+(high-n)*(bottom-12)/(high-low)
   const lines=visibleWaves(shown,focus)
@@ -28,7 +28,7 @@ export function Plot({series,values,index,select,focus,shown}){
     <svg aria-hidden="true" width="100%" height={bottom+30}>
       {Array.from({length:(high-low)/10+1},(_,i)=>low+i*10).map(v=><g key={v}>
         <text x={10} y={y(v)+4}>{v}</text>
-        <path d={"M28 "+y(v)+"H"+(width-6)} stroke={v===50?"#798ba5":"#364562"} strokeDasharray={v===50?"4 4":""}/>
+        <path d={"M28 "+y(v)+"H"+(width-6)} stroke={v===50?"#9ab0cf":"#364562"} strokeWidth={v===50?1.5:1} strokeDasharray={v===50?"5 4":""}/>
       </g>)}
       {series.map((p,i)=><text key={i} x={x(i)} y={bottom+20}
         className={i===index?"annual-current":""}>{i+1}</text>)}
@@ -38,9 +38,9 @@ export function Plot({series,values,index,select,focus,shown}){
           run.length===1&&run[0][0]!==index?
           <circle key={run[0][0]} cx={x(run[0][0])} cy={y(run[0][1])} r={3} fill={colors[i]}/>:
           <polyline key={run[0][0]} points={run.map(([k,v])=>x(k)+","+y(v)).join(" ")} fill="none"
-            stroke={colors[i]} strokeWidth={i===4?(focus===4?5:3.5):focus===i?3:2} strokeLinejoin="round"/>)}
+            stroke={colors[i]} strokeWidth={i===4?(focus===4?5:4):focus===i?3.4:2.6} strokeLinejoin="round"/>)}
         {Number.isFinite(values[index][i])&&
-          <circle cx={x(index)} cy={y(values[index][i])} r={4} fill={colors[i]} stroke="#fff" strokeWidth="1.5"/>}
+          <circle cx={x(index)} cy={y(values[index][i])} r={i===4?5:4.5} fill={colors[i]} stroke="#fff" strokeWidth="1.5"/>}
       </g>)}
     </svg>
     {!lines.length&&<div className="wave-empty" role="status"><span>{emptyHint}</span></div>}

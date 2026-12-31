@@ -65,7 +65,7 @@
 .annual-navigation strong{font-size:18px;font-variant-numeric:tabular-nums}
 .annual-plot{margin:10px 0 4px;cursor:pointer;touch-action:pan-y}
 .annual-plot svg{display:block;width:100%;margin:0;overflow:visible}
-.annual-plot svg text{fill:#b6c8e6;font:12px system-ui;text-anchor:middle}
+.annual-plot svg text{fill:#d2dff5;font:600 13px system-ui;text-anchor:middle}
 .annual-plot svg text.annual-current{fill:#ffe3a8;font-weight:700}
 .annual-periods.months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}
 .annual-periods button{font-size:14px;padding:5px 0;border:1px solid transparent;background:#1a2c47;white-space:nowrap}
