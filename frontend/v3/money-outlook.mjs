@@ -52,15 +52,19 @@ export function appendOutlook(root, data, onAnnual) {
     </svg></div>
     <input aria-label="予報の日付" type="range" min="0" max="${last}" value="0">
     <output aria-live="polite"></output>
-    <a class="forecast-link" href="${link}">星の見通しで4つの力を見る →</a>`);
+    <div class="forecast-cta">
+      <p class="forecast-lead">日別の詳しい流れや、他の年の金運も見たい方へ</p>
+      <a class="forecast-link" href="${link}">星の見通しで詳しく見る →</a>
+    </div>`);
   const forecast = panel.querySelector(".forecast-link");
+  const forecastCta = panel.querySelector(".forecast-cta");
   if (onAnnual) {
     const annual = document.createElement("a");
     annual.className = "annual-link";
     annual.href = "/money-year.html";
     annual.textContent = "今年の金運を見る →";
     annual.onclick = onAnnual;
-    forecast.before(annual);
+    forecastCta.before(annual);
   }
   panel.querySelector(".outlook-span").textContent = `${data.start} 〜 ${rows[last].date}（日本時間）`;
   const slider = panel.querySelector("input");

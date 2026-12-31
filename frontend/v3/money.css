@@ -571,10 +571,24 @@ dd { margin: 0; white-space: nowrap; color: var(--green); font-weight: 700; font
   text-decoration: none;
 }
 .free-outlook .annual-link { margin-top: 20px; }
-.free-outlook .annual-link + .forecast-link {
+.free-outlook .forecast-cta {
+  max-width: 360px;
+  margin: 16px auto 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+.free-outlook .forecast-lead {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--ink-muted);
+}
+.free-outlook .forecast-link {
   background: var(--surface);
   color: var(--green);
-  border: 1px solid var(--green);
+  border: 1.5px solid var(--green);
+  margin: 0 auto;
 }
 .free-outlook a:is(:hover, :focus-visible) {
   background: var(--green-hover);
