@@ -5,11 +5,12 @@ import {categories, goals, weights, extraSize} from "./v1-plan-core.mjs"
 import {singleHeadwind} from "./v1-plan-adjust.mjs"
 import {calculator,ageAt,driver,clamp,day,timingLabels,bandAt} from "./v1-plan-range.mjs"
 import {viewFor,readingAt,selectionAt,dateSpan,contains} from "./v1-plan-view.mjs"
-import {Graph,colors} from "./v1-plan-graph.jsx"
+import {colors} from "./v1-plan-graph.jsx"
 import {isMarriage,loveSource,marriageReading,monthLabel} from "./v1-plan-marriage.mjs"
 import {meaning} from "./v1-plan-meaning.mjs"
 import {hasJobReading,jobText,workBoundary,workOutlook,workSource} from "./v1-plan-job.mjs"
 import "./v1-plan.css"
+import {PlanResults} from "./plan-results.jsx"
 
 async function read(path,name,signal){
   try{
@@ -177,8 +178,8 @@ function JobReading({plan,data,profile}){
   </div>
 }
 
-function Reading({map,time,focus,data,profile,waves}){
-  const p=selectionAt(map.plans,time,focus)
+function Reading({map,time,plan:p,data,profile,selected,choose}){
+  const waves=p.waves
   const reading=readingAt(p,time)
   if(!reading)return null
   const {sample,band,rows,peak}=reading
@@ -187,9 +188,7 @@ function Reading({map,time,focus,data,profile,waves}){
   const showWind=d&&(!!band||d.adjusted||singleHeadwind(r)||Math.abs(r.score-50)>=2)
   const summary=<p>{meaning(p,r,band)}{rows.length>1&&
     (band.sign>0?"追い風":"逆風")+"が特に優勢なのは"+peak.label+"です。"}</p>
-  return <section className="reading" aria-live="polite">
-    <h2>この時期</h2>
-    <div className="insight" key={p.id} style={{"--tone":colors[p.slot]}} data-selected="true">
+  return <article className="insight" style={{"--tone":colors[p.slot]}} data-selected={selected}>
       <div className="row"><strong>{p.slot+1}　{goals[p.goal]}</strong>
         {showWind&&<span>{d.axis}・{d.sign>0?"追い風":"逆風"}</span>}
       </div>
@@ -197,8 +196,8 @@ function Reading({map,time,focus,data,profile,waves}){
       {(!love||d?.sign<0)&&summary}
       {love&&<p className="loveReading">{monthLabel(time)}の恋愛　{love}</p>}
       {hasJobReading(goals[p.goal])&&<JobReading plan={p} data={data} profile={profile}/>}
-    </div>
-  </section>
+      {!selected&&<button className="showgraph" onClick={()=>choose(time,p.id)}>{goals[p.goal]}の線を手前に表示</button>}
+    </article>
 }
 
 const item=(id,goal,age,mode)=>({id,goal,age,mode,unit:"age",month:"2036-12"})
@@ -208,6 +207,7 @@ function App(){
   const [data,setData]=useState(null)
   const [failure,setFailure]=useState("")
   const [selection,select]=useState({focus:1})
+  const [detail,setDetail]=useState(false)
   const serial=useRef(2)
   const editor=useRef(null)
   useEffect(()=>{if(profile&&!data)load().then(setData).catch(e=>setFailure(e.message))},[!!profile])
@@ -251,12 +251,12 @@ function App(){
   const target=map?.plans.find(p=>p.id===selection.focus)||map?.plans[0]
   const time=map?clamp(selection.time??target.mark,map.from,map.to-day):null
   const current=map&&selectionAt(map.plans,time,selection.focus)
-  const waves=current?.waves
   const remembered=useRef(new Map())
   useLayoutEffect(()=>{
     if(isMarriage(current))remembered.current.set(current.id,time)
   },[current,time])
   function change(id,value){
+    setDetail(false)
     setItems(items.map(p=>p.id===id?{...p,...value}:p))
     const plan=map?.plans.find(p=>p.id===id)
     if(value.goal==null)remembered.current.delete(id)
@@ -265,11 +265,13 @@ function App(){
       value.goal!=null&&plan&&contains(plan,time)?time:undefined})
   }
   function remove(id){
+    setDetail(false)
     remembered.current.delete(id)
     setItems(items.filter(p=>p.id!==id))
     if(selection.focus===id)select({time})
   }
   function add(){
+    setDetail(false)
     const id=++serial.current
     setItems([...items,item(id,0,Math.min(90,items.at(-1).age+5),"until")])
     select({focus:id})
@@ -280,7 +282,7 @@ function App(){
     select({focus:selection.focus})
     if(editor.current)editor.current.open=false
   }
-  return <main>
+  return <main className={profile?"withPlan":undefined}>
     <header><a href="/entry.html">← トップ</a></header>
     <div className="planHeading">
       <h1 className="title">人生プラン</h1>
@@ -293,11 +295,8 @@ function App(){
     <Wishes {...{items,change,remove,add}}/>
     {(failure||error)&&<p role="alert">{failure||error}</p>}
     {(!data||love===null||pending)&&!failure&&<p role="status">グラフを作成しています…</p>}
-    {map&&<>
-      <Graph map={map} time={time} focus={selection.focus} waves={waves} remembered={remembered}
-        onSelect={(time,focus)=>select({time,focus})}/>
-      <Reading map={map} time={time} focus={selection.focus} waves={waves} data={data} profile={profile}/>
-    </>}
+    {map&&<PlanResults {...{map,time,current,detail,setDetail,select,remembered}} focus={selection.focus}
+      reading={(plan,choose)=><Reading key={plan.id} {...{map,time,plan,data,profile,choose}} selected={plan===current}/>}/>}
     </>}
   </main>
 }
