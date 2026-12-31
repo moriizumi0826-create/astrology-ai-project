@@ -93,12 +93,12 @@ export function DetailLink({kind,year,month,focus}){
     <a className="look-ahead" href={detailPath(kind,year,month)} aria-describedby="forecast-access">
       <span>
         <strong>{month+1}月、{question}</strong>
-        <span>星の見通しで日ごとの{topic}を見る</span>
+        <span>星の見通しで日別の流れ・他の年の{topic}を見る</span>
       </span>
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 12h17m-7-7 7 7-7 7"/>
       </svg>
     </a>
-    <p id="forecast-access">対象会員の方には登録した出生情報に基づく予報を、未ログインの方には見本を表示します。</p>
+    <p id="forecast-access">会員の方はご自身の予報を、未ログインの方もサンプル画面でお試しいただけます。</p>
   </div>
 }

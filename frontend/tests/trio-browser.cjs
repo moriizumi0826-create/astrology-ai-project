@@ -249,7 +249,7 @@ async function run(browser,width){
         const link=l(".look-ahead")
         assert.match(await link.innerText(),love?/9月、心がときめく/:/9月、周りの助け/)
         assert.ok((await link.innerText()).includes(love?"日ごとの恋愛運":"日ごとの金運"))
-        assert.match(await l("#forecast-access").innerText(),/未ログイン.*見本/)
+        assert.match(await l("#forecast-access").innerText(),/未ログイン.*サンプル/)
         if(!love)await checkMoneyTotal()
         const count=5
         for(let j=1;j<count;j++)await act(l(".wave-item label").nth(j))
