@@ -46,7 +46,6 @@ export function BirthForm({initial,onApply,limit="2040-12-31"}){
       </>}
       {error&&<p role="alert">{error}</p>}
       <button type="submit" className="primary">{initial?"この条件で再計算":"結果を見る"}</button>
-      <p className="sub">入力した内容はこの画面でのみ使用し、保存しません。</p>
     </fieldset>
   </form>
 }
