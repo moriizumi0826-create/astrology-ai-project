@@ -38,7 +38,7 @@ function Plot({series,values,index,select,love,focus,shown}){
     <svg aria-hidden="true" width="100%" height={bottom+30}>
       {Array.from({length:(high-low)/10+1},(_,i)=>low+i*10).map(v=><g key={v}>
         <text x={10} y={y(v)+4}>{v}</text>
-        <path d={"M28 "+y(v)+"H"+(width-6)} stroke={v===50?"#798ba5":"#364562"} strokeDasharray={v===50?"4 4":""}/>
+        <path d={"M28 "+y(v)+"H"+(width-6)} stroke={v===50?"#9ab0cf":"#364562"} strokeWidth={v===50?1.5:1} strokeDasharray={v===50?"5 4":""}/>
       </g>)}
       {series.map((p,i)=>love||i%4===0?<g key={i}>
         {!love&&i>0&&<path d={"M"+x(i-.5)+" 10V"+bottom} stroke="#455577"/>}
@@ -50,9 +50,9 @@ function Plot({series,values,index,select,love,focus,shown}){
           run.length===1&&run[0][0]!==index?
           <circle key={run[0][0]} cx={x(run[0][0])} cy={y(run[0][1])} r={3} fill={colors[i]}/>:
           <polyline key={run[0][0]} points={run.map(([k,v])=>x(k)+","+y(v)).join(" ")} fill="none"
-            stroke={colors[i]} strokeWidth={i===4?(focus===4?5:3.5):focus===i||!love?3:2} strokeLinejoin="round"/>)}
+            stroke={colors[i]} strokeWidth={i===4?(focus===4?5:4):focus===i||!love?3.4:2.6} strokeLinejoin="round"/>)}
         {Number.isFinite(values[index][i])&&
-          <circle cx={x(index)} cy={y(values[index][i])} r={4} fill={colors[i]} stroke="#fff" strokeWidth="1.5"/>}
+          <circle cx={x(index)} cy={y(values[index][i])} r={i===4?5:4.5} fill={colors[i]} stroke="#fff" strokeWidth="1.5"/>}
       </g>)}
     </svg>
     {!lines.length&&<div className="wave-empty" role="status"><span>{emptyHint}</span></div>}
