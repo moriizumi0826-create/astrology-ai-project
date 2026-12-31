@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
-import {categoryAspectPeriods} from "../v3/forecast-aspects.mjs";
+import {categoryAspectPeriods,motionReadings} from "../v3/forecast-aspects.mjs";
 import {VERSION} from "../v3/money-outlook.mjs";
 
 // Exercise the actual reducers used by the annual and month-first routes.
@@ -22,6 +22,21 @@ const period=(start_date,end_date)=>({key:"JUPITER-PLUTO-60-7",t_planet:"JUPITER
 const whole=period("2026-11-17","2026-12-31");
 const nov=period("2026-11-17","2026-11-30");
 const dec=period("2026-12-01","2026-12-31");
+
+test("use direct genre copy and the transit's own retrograde reading in either order",()=>{
+  const runs=[
+    {...dec,end_date:"2026-12-12",retrograde:false,description:"順行本文"},
+    {...dec,start_date:"2026-12-13",retrograde:true,description:"逆行本文"},
+  ];
+  for (const genre of ["恋愛","仕事","金運"]) {
+    assert.deepEqual(motionReadings(runs,genre).map(p=>p.text),[genre,"逆行本文"]);
+    assert.deepEqual(motionReadings([...runs].reverse(),genre).map(p=>p.text),["逆行本文",genre]);
+    assert.deepEqual(motionReadings(runs,genre,false).map(p=>p.text),["",""]);
+  }
+  assert.deepEqual(motionReadings(runs,"-").map(p=>p.text),["順行本文","逆行本文"]);
+  assert.deepEqual(motionReadings(runs).map(p=>p.text),["順行本文","逆行本文"]);
+  assert.deepEqual(motionReadings(undefined),[]);
+});
 const base={money_version:VERSION,money_status:"ok",money_months:[{date:"2026-01"}],yearly_data:[]};
 const annual={...base,detail_scope:"annual",annual_category_aspects:[whole]};
 const month=(m,rows)=>({...base,month_only:true,detail_scope:"month",detail_month:m,

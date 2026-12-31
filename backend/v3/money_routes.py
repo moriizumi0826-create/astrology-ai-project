@@ -124,10 +124,18 @@ def _money_aspects(periods):
                    for v in (pair.get("positive"), pair.get("negative"))):
             continue
         text = ((item.get("genre_descriptions") or {}).get("money") or "").strip()
-        rows.append({
+        row = {
             **{k: item[k] for k in ("key", "t_planet", "n_planet", "aspect_angle", "start_date", "end_date")},
             "description": text if text and text != "-" else item.get("description") or "",
-        })
+        }
+        if item.get("motion_periods"):
+            # Keep the money response free of scoring data and other genres.
+            row["motion_periods"] = [
+                dict(start_date=p["start_date"], end_date=p["end_date"], retrograde=p["retrograde"],
+                     description=p["description"] if p["retrograde"] or text in ("", "-") else text)
+                for p in item["motion_periods"]
+            ]
+        rows.append(row)
     return rows
 
 

@@ -1,5 +1,5 @@
 import { calendarDays } from "./monthly-model.mjs";
-import { categoryAspectPeriods } from "./forecast-aspects.mjs";
+import { categoryAspectPeriods, motionReadings } from "./forecast-aspects.mjs";
 import { resumeDisplay, useForecastPosition } from "./forecast-position.mjs";
 import { isForecastGuest, validDay, monthlyOrigin, openTopic, openDailyToday, restoreViewedMonth, japanDay } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
@@ -327,6 +327,34 @@ function formatShortPeriod(startDate, endDate) {
   return start === end ? start : `${start}-${end}`;
 }
 
+function AspectPeriod({ item }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2 align-middle">
+      <span>{formatShortPeriod(item.startDate, item.endDate)}</span>
+      {item.readings?.some(part => part.retrograde) && (
+        <span className="rounded border border-[#ffb066]/40 px-1.5 font-sans text-[10px] font-semibold leading-4 tracking-normal text-[#ffca96]">逆行</span>
+      )}
+    </span>
+  );
+}
+
+function AspectReading({ item }) {
+  const parts = item.readings?.length ? item.readings : [{ text: item.description }];
+  return parts.map(({startDate, endDate, retrograde, text}) => (
+    <span key={startDate || "single"} className="block">
+      {parts.length > 1 && (
+        <span className={cx("mb-1 flex items-center gap-2 text-xs font-semibold leading-5",
+          retrograde ? "text-[#ffca96]" : "text-[#9edfd6]")}>
+          <span>{retrograde ? "逆行" : "順行"}</span>
+          <span className="tabular-nums">{formatShortPeriod(startDate, endDate)}</span>
+        </span>
+      )}
+      <span className="block whitespace-pre-line">{text && text !== "-" ? text :
+        item.needsBirthTime ? "この配置の解釈には出生時刻が必要です。" : "解釈文がありません。"}</span>
+    </span>
+  ));
+}
+
 function transitAspectItemsFromForecast(forecast, transitPlanetName, annualKeys, dayKeys) {
   const transitPlanetFilter = String(transitPlanetName || "").trim().toUpperCase();
   const annualAspects = annualKeys.reduce((items, key) => {
@@ -492,6 +520,7 @@ function categorizedAspectItemsFromForecast(forecast, month) {
         category: event?.category || event?.title || "",
         applicableGenres: annualAspectApplicableGenres(event),
         description: event?.description || "",
+        motionPeriods: event?.motion_periods,
         genreDescriptions: annualAspectGenreDescriptions(event),
         genreScoreImpacts: annualAspectGenreScores(event),
         genreScoreComponents: annualAspectGenreScoreComponents(event),
@@ -535,8 +564,13 @@ function categorizedAspectItemsFromForecast(forecast, month) {
         && Number.isFinite(strongestImpact)
         && strongestImpact >= minimumScore
       ) {
+        const needsBirthTime = category === "love" && forecast?.love_version &&
+          (forecast.love_mode !== "time" || !item.natalHouse);
         categories[category].push({
           ...item,
+          needsBirthTime,
+          readings: motionReadings(item.motionPeriods, category === "general" ? "" : item.genreDescriptions?.[category],
+            !needsBirthTime),
           description: category==="love" && forecast?.love_version
             ? (forecast.love_mode==="time" && item.natalHouse ? item.genreDescriptions?.love : "") ||
               `${formatShortPeriod(item.startDate,item.endDate)}　${item.label}`
@@ -566,6 +600,7 @@ function moneyAspectItems(forecast, month) {
     && row.start_date <= row.end_date && typeof row.description === "string")) return null;
   return rows.map(row => ({
     key: row.key, startDate: row.start_date, endDate: row.end_date, description: row.description,
+    readings: motionReadings(row.motion_periods),
     label: `ネイタル${planetLabel(row.n_planet)} × 現行${planetLabel(row.t_planet)} ${row.aspect_angle}°`,
   })).sort((a,b) => a.startDate.localeCompare(b.startDate) || a.key.localeCompare(b.key));
 }
@@ -2082,7 +2117,7 @@ function OraclePanel({ stats, forecast, analysisMode, setAnalysisMode }) {
                   >
                       <div className="min-w-0">
                         <p className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-gold">
-                          {formatShortPeriod(item.startDate, item.endDate)}
+                          <AspectPeriod item={item} />
                         </p>
                         <p className="mt-2 text-xs font-semibold leading-5 text-mist sm:text-base sm:leading-6">{item.label}</p>
                       </div>
@@ -2093,9 +2128,9 @@ function OraclePanel({ stats, forecast, analysisMode, setAnalysisMode }) {
                   </button>
                   {isOpen ? (
                     <div className="border-t border-white/10 px-3 pb-4 pt-3 sm:px-4">
-                      <p className="whitespace-pre-line text-[11px] leading-6 text-mist sm:text-sm sm:leading-7">
-                        {item.description || "解釈文がありません。"}
-                      </p>
+                      <div className="space-y-4 text-xs leading-6 text-mist sm:text-sm sm:leading-7">
+                        <AspectReading item={item} />
+                      </div>
                     </div>
                   ) : null}
                 </article>
@@ -2807,8 +2842,8 @@ function Matrix({
           {model.guest?<p className="mt-3">{publicReadings[model.tab]}</p>:pending?
             <p>月別詳細を読込中</p>:monthlyCategoryAspectItems[model.tab].length?
             monthlyCategoryAspectItems[model.tab].map(item=><article key={item.key+item.startDate} className="mt-4 border-l border-gold/50 pl-4 text-sm leading-7">
-              <b>{formatShortPeriod(item.startDate,item.endDate)} {item.startDate<=model.date && model.date<=item.endDate && "・選択日を含む"}</b>
-              <p className="text-gold">{item.label}</p><p>{item.description||"解釈文がありません。"}</p>
+              <b><AspectPeriod item={item} /> {item.startDate<=model.date && model.date<=item.endDate && "・選択日を含む"}</b>
+              <p className="text-gold">{item.label}</p><div className="mt-2 space-y-4"><AspectReading item={item} /></div>
             </article>):<p>この月に該当する配置はありません。</p>}
         </GlassPanel>}
         {model.tab==="love" && <InterpersonalReading model={model}/>}
@@ -2895,7 +2930,7 @@ function TransitAspectList({ items, openKeys, onToggle, prefix }) {
               >
                 <div className="min-w-0">
                   <p className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-gold">
-                    {formatShortPeriod(item.startDate, item.endDate)}
+                    <AspectPeriod item={item} />
                   </p>
                   <p className="mt-2 text-xs font-semibold leading-5 text-mist sm:text-base sm:leading-6">{item.label}</p>
                 </div>
@@ -2906,9 +2941,9 @@ function TransitAspectList({ items, openKeys, onToggle, prefix }) {
               </button>
               {isOpen ? (
                 <div className="border-t border-white/10 px-3 pb-4 pt-3 sm:px-4">
-                  <p className="whitespace-pre-line text-[11px] leading-6 text-mist sm:text-sm sm:leading-7">
-                    {item.description || "解釈文がありません。"}
-                  </p>
+                  <div className="space-y-4 text-xs leading-6 text-mist sm:text-sm sm:leading-7">
+                    <AspectReading item={item} />
+                  </div>
                 </div>
               ) : null}
             </article>
