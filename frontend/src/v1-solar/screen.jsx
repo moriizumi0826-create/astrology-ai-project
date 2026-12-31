@@ -24,7 +24,7 @@ function Plot({series,values,index,select,love,focus,shown}){
   const valid=values.flat().filter(Number.isFinite)
   const low=Math.min(40,Math.floor(Math.min(...valid)/10)*10)
   const high=Math.max(60,Math.ceil(Math.max(...valid)/10)*10)
-  const bottom=width>520?205:160
+  const bottom=width>520?250:220
   const step=(width-44)/(values.length-1)
   const x=i=>32+i*step,y=n=>12+(high-n)*(bottom-12)/(high-low)
   const lines=love?visibleWaves(shown,focus):[0]
