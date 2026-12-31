@@ -1,5 +1,6 @@
 import React, {useMemo, useState} from 'react'
 import {contributions, loveKeys, lovePeak} from './love-outlook.mjs'
+import {categoryAspectPeriods} from './forecast-aspects.mjs'
 import './love-detail.css'
 
 export function useWaves(saved){
@@ -70,7 +71,7 @@ function Reasons({items,annual}){
 export function LoveChart({records,index,choose,view,forecast,annual=false}){
   const {axis,select,mask,toggle}=view
   const record=records[index]
-  const aspects=forecast?.annual_category_aspects
+  const aspects=categoryAspectPeriods(forecast,annual?null:Number(record?.date?.slice(5,7)))
   const items=useMemo(()=>contributions(record,axis,aspects),[record,axis,aspects])
   if(!record)return <p className="mo-note">恋愛・対人の計算に必要な出生条件を確定できません。</p>
   return <div className="lo" data-period={record.date}>

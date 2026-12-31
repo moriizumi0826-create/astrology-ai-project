@@ -1,4 +1,5 @@
 import { calendarDays } from "./monthly-model.mjs";
+import { categoryAspectPeriods } from "./forecast-aspects.mjs";
 import { resumeDisplay, useForecastPosition } from "./forecast-position.mjs";
 import { isForecastGuest, validDay, monthlyOrigin, openTopic, openDailyToday, restoreViewedMonth, japanDay } from "./money-navigation.mjs";
 // Main paid views, loaded only after the V3 session gate.
@@ -475,8 +476,8 @@ function transitAspectItemsFromForecast(forecast, transitPlanetName, annualKeys,
   return grouped.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.key.localeCompare(b.key));
 }
 
-function categorizedAnnualAspectItemsFromForecast(forecast) {
-  const compactPeriods = forecast?.annual_category_aspects || forecast?.annualCategoryAspects;
+function categorizedAspectItemsFromForecast(forecast, month) {
+  const compactPeriods = categoryAspectPeriods(forecast, month);
   const items = Array.isArray(compactPeriods)
     ? compactPeriods.map((event) => {
       const transitPlanet = String(event?.t_planet || event?.transit_planet || "").trim().toUpperCase();
@@ -656,7 +657,12 @@ function mergeYearlyForecastDetail(forecast, detail) {
       }}),
       monthly_sun_themes: mergePeriodItems("monthly_sun_themes"),
       monthly_mars_themes: mergePeriodItems("monthly_mars_themes"),
-      annual_category_aspects: mergePeriodItems("annual_category_aspects"),
+      // Replace this month's projection. A year-wide interval and its
+      // monthly slice have different dates but describe the same transit.
+      monthCategoryAspects: {
+        ...current.monthCategoryAspects,
+        [detailMonth]: categoryAspectPeriods(detail),
+      },
       annual_sun_aspects: mergePeriodItems("annual_sun_aspects"),
       annual_mars_aspects: mergePeriodItems("annual_mars_aspects"),
       detail_loaded: {
@@ -1852,7 +1858,7 @@ function OraclePanel({ stats, forecast, analysisMode, setAnalysisMode }) {
   const themeItems = themeItemsFromForecast(forecast);
   const lessonItems = lessonItemsFromForecast(forecast);
   const summaryColumns = summaryItemsFromForecast(forecast);
-  const categorizedAspectItems = categorizedAnnualAspectItemsFromForecast(forecast);
+  const categorizedAspectItems = categorizedAspectItemsFromForecast(forecast);
   const activeCategoryAspectItems = {
     general: categorizedAspectItems.general ?? categorizedAspectItems.general_health,
     love: categorizedAspectItems.love,
@@ -2426,7 +2432,7 @@ function MonthlyPeakDetailTable({ forecast, activeYear, selectedMonth, model }) 
       <div className="divide-y divide-white/10">
         {MONTHLY_PEAK_CATEGORIES.filter(c => !model.solo || c.key===(model.tab==="general"?"general_health":model.tab)).map(({ key, label, Icon, color }) => {
           if(key==="love" && forecast?.love_version)
-            return <React.Fragment key={key}><LovePeakRow model={model} aspects={forecast.annual_category_aspects}/>
+            return <React.Fragment key={key}><LovePeakRow model={model} aspects={categoryAspectPeriods(forecast, selectedMonth + 1)}/>
               <InterpersonalReading model={model}/></React.Fragment>;
           const periods = periodByCategory[key];
           const period = periods?.[0];
@@ -2644,8 +2650,8 @@ function Matrix({
   const sunThemeItems = monthlyItems(monthlyThemeItemsFromForecast(forecast, "monthly_sun_themes"), activeYear, selectedMonth);
   const marsThemeItems = monthlyItems(monthlyThemeItemsFromForecast(forecast, "monthly_mars_themes"), activeYear, selectedMonth);
   const categorizedAspectItems = useMemo(
-    () => categorizedAnnualAspectItemsFromForecast(forecast),
-    [forecast],
+    () => categorizedAspectItemsFromForecast(forecast, selectedMonth + 1),
+    [forecast, selectedMonth],
   );
   const monthlyCategoryAspectItems = {
     general: monthlyItems(categorizedAspectItems.general ?? categorizedAspectItems.general_health, activeYear, selectedMonth),
