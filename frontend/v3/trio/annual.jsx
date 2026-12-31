@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState} from "react"
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react"
 import {createRoot} from "react-dom/client"
 import "./v1-plan.css"
 import {BirthForm} from "./birth-form.jsx"
@@ -95,13 +95,15 @@ function Results({kind,profile,year}){
 function App({kind}){
   const year=useCalendarYear()
   const love=kind==="love"
+  const title=year+"年の"+(love?"恋愛運":"金運")
+  useLayoutEffect(()=>{document.title=title},[title])
   const [profile,set]=useState(null)
   const editor=useRef(null)
   function apply(next){set(next);if(editor.current)editor.current.open=false}
   const form=<BirthForm initial={profile} onApply={apply} limit={love?"2040-12-31":"2027-12-31"}/>
   return <main className="annual">
     <header><a href="/entry.html">← トップ</a></header>
-    <h1>{love?"今年の恋愛":"今年の金運"}</h1>
+    <h1>{title}</h1>
     {profile?<><details className="birth-edit" ref={editor}>
       <summary>出生条件を変更　<small>{profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
       {form}

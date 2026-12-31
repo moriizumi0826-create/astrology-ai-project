@@ -67,7 +67,7 @@ test("the header keeps account and home, and all six links are grouped by purpos
   ])
   const badges=[...grid.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map(m=>m[1].includes('<span class="diagnosis-beta">β版</span>'))
   assert.deepEqual(badges,[true,true,true,true,true,false])
-  for(const [i,title] of [[0,"今年の恋愛"],[1,"今年の金運"],[4,"人生プラン"]]){
+  for(const [i,title] of [[0,"年間の恋愛運"],[1,"年間の金運"],[4,"人生プラン"]]){
     assert.equal(read(links[i][1].slice(1)).toString().match(/<title>(.*?)<\/title>/)[1],title)
   }
   assert.doesNotMatch(entry,/entry-outlooks|4つの波|4つの力|望みと時期/)

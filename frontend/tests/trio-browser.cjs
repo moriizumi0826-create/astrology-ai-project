@@ -106,7 +106,7 @@ async function run(browser,width){
       await l("input[type=date]").waitFor()
       assert.equal(await l("input[type=date]").inputValue(),"")
       assert.ok(!requests.some(u=>u.endsWith(".bin")))
-      const title=plan?"人生プラン":love?"今年の恋愛":"今年の金運"
+      const title=plan?"人生プラン":love?"2026年の恋愛運":"2026年の金運"
       await checkPage(title)
       if(love)await shot("birth")
       if(plan)await shot("plan-birth")
@@ -173,6 +173,7 @@ async function run(browser,width){
       }else{
         await date("2026-12-31T15:00:01Z")
         await page.waitForFunction(()=>document.querySelector(".annual-navigation strong")?.textContent==="2027年9月")
+        await checkPage(love?"2027年の恋愛運":"2027年の金運")
         await act(l(".annual-periods button").first())
       }
       if(kind==="money"){
@@ -180,7 +181,7 @@ async function run(browser,width){
         assert.match(await l(".birth-edit summary").innerText(),/時刻不明/)
         assert.match(await l(".meaning h2").innerText(),/1月の.*点/)
       }
-      await checkPage(title)
+      await checkPage(plan?title:love?"2027年の恋愛運":"2027年の金運")
       await shot(kind+"-unknown")
       if(!plan){
         assert.doesNotMatch(await l("body").innerText(),/日別|生涯|試作|初期値/)
