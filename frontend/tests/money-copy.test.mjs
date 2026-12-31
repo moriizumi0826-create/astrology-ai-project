@@ -47,3 +47,8 @@ test("All 26 skills have distinct, natural strength, watch, and hint copy withou
     assert.notEqual(copy.watch, copy.hint, name);
   }
 });
+
+test("V3 money-result omits evidence ledger and scoring method accordions", () => {
+  const resultSrc = readFileSync(new URL("../v3/money-result.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(resultSrc, /星の根拠・計算の内訳を見る|星の根拠・採点方法を見る|class="ledger"|class="method"/);
+});

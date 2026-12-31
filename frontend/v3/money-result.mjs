@@ -1,12 +1,10 @@
-import { highlights, strategyFor } from "./money-strategy.mjs";
-import { profileFor, closePoints } from "./money-profile.mjs";
+import { profileFor } from "./money-profile.mjs";
 import { skillCopy } from "./money-copy.mjs";
 import { radar } from "./money-radar.mjs";
 import { fortuneNote } from "./money-fortune.mjs";
 
 const themes = ["仕事で対価を得る", "人や環境から受け取る", "資産を生かし増やす", "手元に残して守る"];
 const value = n => n == null ? "未採点" : (n / 10).toFixed(1);
-const signed = n => (n > 0 ? "+" : "") + n;
 
 function readingTip() {
   return `<aside class="reading-tip">
@@ -83,46 +81,16 @@ function highlightsSection(profile, axes) {
   </section>`;
 }
 
-function aspectCue(aspect, pairing) {
-  const [a, b] = aspect.roles;
-  if (aspect.points < 0) {
-    const effect = aspect.angle === 180 ? "の間で迷いがち" :
-      aspect.angle === 90 ? "がぶつかりやすい" : "が重なり、片方に偏りがち";
-    return `減点　${pairing}では「${a}」と「${b}」${effect}です。`;
-  }
-  const effect = {
-    0: "が一緒に働きます",
-    60: "は意識して組み合わせると生きます",
-    90: "の緊張が工夫を促します",
-    120: "が自然につながります",
-    180: "を見比べると発見があります",
-  };
-  return `加点　${pairing}では「${a}」と「${b}」${effect[aspect.angle]}。`;
-}
-
-function itemGuide(axes, item, reading) {
-  const plan = strategyFor(axes, item.name, reading);
+function itemGuide(item) {
   const copy = skillCopy(item.name);
-
-  let astroNote = "";
-  if (plan?.resource) {
-    const { place, pairing, aspect } = plan.resource;
-    const cue = aspect ? aspectCue(aspect, pairing) :
-      plan.plus ? "加点　" + plan.plus.cue : plan.minus ? "減点　" + plan.minus.cue : "";
-    astroNote = `<p class="astro-source">${place}${cue ? "<br>" + cue : ""}</p>`;
-  }
-
-  return {
-    guideHtml: `<div class="item-guide">
-      <div class="guide-block"><b>持ち味が生きる場面</b><p>${copy.strength}</p></div>
-      <div class="guide-block"><b>整えるポイント</b><p>${copy.watch}</p></div>
-      <div class="guide-block guide-action"><b>日常で生かすヒント</b><p>${copy.hint}</p></div>
-    </div>`,
-    astroNote,
-  };
+  return `<div class="item-guide">
+    <div class="guide-block"><b>持ち味が生きる場面</b><p>${copy.strength}</p></div>
+    <div class="guide-block"><b>整えるポイント</b><p>${copy.watch}</p></div>
+    <div class="guide-block guide-action"><b>日常で生かすヒント</b><p>${copy.hint}</p></div>
+  </div>`;
 }
 
-function itemView(axes, item, reading, hasProfile) {
+function itemView(item, hasProfile) {
   if (item.score == null) {
     return `<details class="item">
       <summary>
@@ -134,17 +102,7 @@ function itemView(axes, item, reading, hasProfile) {
     </details>`;
   }
 
-  const aspectRows = new Map(item.aspects.map(a => [item.rows[a.row], a]));
-  const factors = highlights(item);
-  const lines = factors.map(row => {
-    const [label, n] = row;
-    const [first, rest] = label.split("｜");
-    const aspect = aspectRows.get(row);
-    const title = rest && !aspect ? first + "（" + rest.split("・最弱辺")[0] + "）" : first;
-    return `<li><b>${title}（${signed(n)}）</b>${aspect ? `<span>${aspect.why}</span>` : ""}</li>`;
-  }).join("");
-
-  const { guideHtml, astroNote } = hasProfile ? itemGuide(axes, item, reading) : { guideHtml: "", astroNote: "" };
+  const guideHtml = hasProfile ? itemGuide(item) : "";
   const savingsTip = (item.name === "貯蓄力" || item.name === "備蓄力") ? readingTip() : "";
 
   return `<details class="item" data-item-name="${item.name}">
@@ -157,39 +115,12 @@ function itemView(axes, item, reading, hasProfile) {
       <p class="item-meaning">${item.meaning}</p>
       ${guideHtml}
       ${savingsTip}
-      <details class="ledger">
-        <summary>星の根拠・計算の内訳を見る</summary>
-        ${astroNote}
-        ${lines ? `<p class="ledger-sub">主な加減点（内部100点満点）</p><ul>${lines}</ul>` : "<p class=\"ledger-sub\">この項目で加減点のあった配置はありません。</p>"}
-        <p>${item.key}</p>
-        <p>内部点は100点満点です。天体の組ごとに配点と角度の強度を掛けて四捨五入し、表示用に10で割っています。</p>
-        <dl>${item.rows.map(row => {
-          const aspect = aspectRows.get(row);
-          return `<div><dt>${row[0]}${aspect ? `<span>${aspect.why}</span>` : ""}</dt><dd>${signed(row[1])}</dd></div>`;
-        }).join("")}
-        <div><dt>内部点の合計</dt><dd>${item.score} / 100</dd></div>
-        <div><dt>表示点（合計÷10）</dt><dd>${value(item.score)} / 10</dd></div></dl>
-      </details>
-    </div>
-  </details>`;
-}
-
-function methodSection(version, profile) {
-  return `<details class="method">
-    <summary>星の根拠・採点方法を見る</summary>
-    <div class="method-body">
-      <p class="formula" id="axis-formula"></p>
-      <p>タイプ判定の根拠：${profile.basis}${profile.axes.length > 1 ? "近い点は組み合わせて読みます。" : ""}</p>
-      <p>各項目は内部50点から始め、天体の位置・品位・角度などで加減し、0〜100点の整数を10で割って表示します。4軸はそれぞれの項目の単純平均です（小数第2位を四捨五入）。</p>
-      <p>タイプでは最高点から${value(closePoints)}点以内の軸を一緒に読みます。ハウス（室）は生活の領域、支配星はその室の始まりにある星座を担当する天体です。</p>
-      <p>合・60°・90°・120°・180°の許容差は順に8°・5°・6°・6°・8°。近いほど強く、同じペアは一度まで。複合配置は項目ごとに最も強い一組だけを採用します。</p>
-      <p class="method-ver">出生図・トロピカル・プラシーダス ／ ${version}</p>
     </div>
   </details>`;
 }
 
 export function results(root, data) {
-  const { axes, reason, version } = data;
+  const { axes, reason } = data;
   const profile = reason ? null : profileFor(axes);
 
   root.innerHTML = `
@@ -205,7 +136,6 @@ export function results(root, data) {
         </div>
       </div>
       <div id="axis" role="group"></div>
-      ${profile ? methodSection(version, profile) : ""}
     </section>
     <div class="result-notes">
       <p class="disclaimer">出生図に基づく占星術の解釈です。収入や資産の増減、当選や実際の能力を予測するものではありません。</p>
@@ -215,7 +145,6 @@ export function results(root, data) {
   const buttons = root.querySelectorAll("[data-axis]");
   const labels = root.querySelectorAll("[data-radar]");
   const pills = root.querySelectorAll("[data-pill]");
-  const formulaEl = root.querySelector("#axis-formula");
   let active;
 
   function show(i, focusSkillName = null) {
@@ -228,11 +157,8 @@ export function results(root, data) {
       const axis = axes[i];
       panel.setAttribute("aria-label", axis.name + "の内訳");
       panel.innerHTML = `${profile ? "" : `<p class="axis-theme">${axis.name}：${themes[i]}</p>`}
-        ${axis.items.map(item => itemView(axes, item, data.reading, !!profile)).join("")}
+        ${axis.items.map(item => itemView(item, !!profile)).join("")}
         ${profile && i === 1 ? fortuneNote(data.reading?.pof) : ""}`;
-      if (formulaEl && profile) {
-        formulaEl.innerHTML = `${axis.name}：${axis.count}項目の合計 ${value(axis.total)} ÷ ${axis.count} → <b>${value(axis.score)}点</b>（四捨五入）`;
-      }
     }
     if (focusSkillName) {
       const targetItem = [...panel.querySelectorAll(".item")].find(el => el.dataset.itemName === focusSkillName);
