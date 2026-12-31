@@ -33,7 +33,7 @@ function intersection(span,window){
 
 // Rank the actual points of one visible line. A missing neighbor inside
 // the window is not a chart edge and cannot establish a local maximum.
-export function relativePeaks(samples){
+export function relativePeaks(samples,upper=Infinity){
   const scores=samples.map(s=>s.r.score)
   const sorted=scores.filter(Number.isFinite).sort((a,b)=>a-b)
   if(sorted.length<2)return []
@@ -42,7 +42,7 @@ export function relativePeaks(samples){
   const peaks=[]
   for(let i=0;i<samples.length;i++){
     const first=i,score=scores[i]
-    if(!Number.isFinite(score)||score<=50||score<=median)continue
+    if(!Number.isFinite(score)||score>=upper||score<=50||score<=median)continue
     while(scores[i+1]===score&&samples[i].to===samples[i+1].from)i++
     const neighbors=[]
     if(first>0){
@@ -59,22 +59,52 @@ export function relativePeaks(samples){
   return peaks.sort((a,b)=>b.score-a.score||b.length-a.length||b.shoulder-a.shoulder||a.first-b.first).slice(0,2)
 }
 
-function addPeakBands(plan,samples,bands){
-  // Rank first: a peak inside an existing band still uses one of the two places.
-  for(const {first,length} of relativePeaks(samples)){
-    let last
-    for(const {from,to,r} of samples.slice(first,first+length)){
-      if(bandAt(plan,from))continue
+// Rank only visible dates. A continuous high counts once even if its driver
+// changes or it has multiple local maxima. Its title follows the highest point.
+function displayBands(plan,samples){
+  const bands=[]
+  let high=-Infinity
+  for(const {from,to,r} of samples){
+    if(!Number.isFinite(r.score)||r.score<65)continue
+    const trait=driver(plan,r)
+    if(trait?.sign!==1)continue
+    const last=bands.at(-1)
+    if(last?.to===from){
+      last.to=to
+      if(r.score>high)last.axis=trait.axis
+    }else{
+      bands.push({from,to,axis:trait.axis,sign:1})
+      high=-Infinity
+    }
+    high=Math.max(high,r.score)
+  }
+  // Keep all scores in the median, but skip the high runs before ranking.
+  if(bands.length<2){
+    for(const {first,length} of relativePeaks(samples,65)){
+      const {from,r}=samples[first]
       const trait=driver(plan,r)
       if(trait?.sign!==1)continue
-      if(last?.to===from&&last.axis===trait.axis)last.to=to
-      else{
-        last={from,to,axis:trait.axis,sign:1}
-        bands.push(last)
-      }
+      bands.push({from,to:samples[first+length-1].to,axis:trait.axis,sign:1})
+      if(bands.length===2)break
     }
   }
-  bands.sort((a,b)=>a.from-b.from)
+  // The existing headwind criteria can use adjacent quarters outside the
+  // window. Only the visible part competes on low score and then duration.
+  let worst,low=Infinity
+  for(const b of plan.bands){
+    if(b.sign!==-1)continue
+    const span=intersection(b,plan)
+    if(!span)continue
+    const values=samples.filter(s=>s.from<span.to&&s.to>span.from).map(s=>s.r.score).filter(Number.isFinite)
+    if(!values.length)continue
+    const min=Math.min(...values)
+    if(!worst||min<low||(min===low&&span.to-span.from>worst.to-worst.from)){
+      worst={...b,...span}
+      low=min
+    }
+  }
+  if(worst)bands.push(worst)
+  return bands.sort((a,b)=>a.from-b.from)
 }
 
 export function viewFor(map){
@@ -89,12 +119,9 @@ export function viewFor(map){
         partial:from!==r.from||to!==r.to,
         label:from===r.from&&to===r.to?r.label:dateSpan(part)})
     }
-    const bands=p.bands.flatMap(b=>{
-      const span=intersection(b,p)
-      return span?[{...b,...span}]:[]
-    })
-    addPeakBands(p,samples,bands)
-    return {...p,samples,bands}
+    // Filtering highlights must not change the two-year outlook at the target.
+    const targetHeadwind=bandAt(p,p.mark)?.sign===-1
+    return {...p,samples,targetHeadwind,bands:displayBands(p,samples)}
   })
   return {...map,plans}
 }

@@ -97,23 +97,23 @@ async function run(){
       const rises=[/上向く/,/仕事の幅が広がり/,/自分のペースで仕事を進めやすく/]
       const target=/2035.08.26.*2037.08.25/
       await press(legend.last())
-      const band=plot.locator('.era[data-slot="2"][data-start="2033-04-01"]')
-      // May 2033 is inside all three bands. Cycle without moving the target date.
+      const band=plot.locator('.era[data-slot="2"][data-start="2034-10-01"]')
+      // November 2034 is inside all three bands. Cycle without moving the target date.
       await plot.scrollIntoViewIfNeeded()
       const a=await band.boundingBox(),b=await plot.boundingBox()
-      const position={x:a.x-b.x+a.width/6,y:a.y-b.y+a.height/2}
+      const position={x:a.x-b.x+a.width/2,y:a.y-b.y+a.height/2}
       for(const i of [0,1,2]){
         if(width<600)await plot.tap({position})
         else await plot.click({position})
         await expectJob(names[i],target,rises[i])
-        assert.match(await page.innerText(".nav strong"),/2033.05/)
+        assert.match(await page.innerText(".nav strong"),/2034.11/)
         assert.equal(await legend.nth(i).getAttribute("aria-pressed"),"true")
         if(i)await snap("overlap-"+i)
       }
       for(const i of [1,2,0]){
         await press(legend.nth(i))
         await expectJob(names[i],target,rises[i])
-        assert.match(await page.innerText(".nav strong"),/2033.05/)
+        assert.match(await page.innerText(".nav strong"),/2034.11/)
       }
       await age(3,52)
       await expectJob("仕事復帰",/2036.08.26.*2038.08.25/,/進めにくい/)
@@ -131,21 +131,21 @@ async function run(){
         const meanings=[rises[k],/一緒に取り組める仕事の幅/,/次の展開につながり/]
         await press(legend.last())
         await plot.scrollIntoViewIfNeeded()
-        const box=await plot.locator('.era[data-slot="2"][data-start="2033-04-01"]').boundingBox()
+        const box=await plot.locator('.era[data-slot="2"][data-start="2034-10-01"]').boundingBox()
         const bounds=await plot.boundingBox()
-        const spot={x:box.x-bounds.x+box.width/4,y:box.y-bounds.y+box.height/2}
+        const spot={x:box.x-bounds.x+box.width/2,y:box.y-bounds.y+box.height/2}
         for(const i of [0,1,2]){
           if(width<600)await plot.tap({position:spot})
           else await plot.click({position:spot})
           await expectJob(three[i],target,meanings[i])
-          assert.match(await page.innerText(".nav strong"),/2033.05/)
+          assert.match(await page.innerText(".nav strong"),/2034.11/)
           assert.equal(await plot.locator(".wave").last().getAttribute("data-slot"),String(i))
           if(k===0&&i)await snap("business-"+i)
         }
         for(const i of [1,0,2]){
           await press(legend.nth(i))
           await expectJob(three[i],target,meanings[i])
-          assert.match(await page.innerText(".nav strong"),/2033.05/)
+          assert.match(await page.innerText(".nav strong"),/2034.11/)
         }
         assert.deepEqual(await businessWaves(),lines)
       }

@@ -39,7 +39,7 @@ function draw(scores,prior=[],from=at(0),to=at(scores.length)){
   const plan={from,to,goal:0,w:[[100,100]],labels:["挑戦"],bands:prior}
   return viewFor({series,plans:[plan]}).plans[0]
 }
-test("表示内だけで順位を決定。端の一日も1点、低い山にも主因、同点期間の一部既存",()=>{
+test("表示内だけで順位を決定。端の一日も1点、低い山にも主因、同点期間の一部が旧帯でも一本",()=>{
   const p=draw([80,51,48,49,50.3,75],[],at(2)-day,at(4)+day)
   assert.deepEqual(p.bands.map(b=>[b.from,b.to]),[[at(2)-day,at(2)],[at(4),at(4)+day]])
   assert.equal(readingAt(p,p.to),null)
@@ -48,7 +48,7 @@ test("表示内だけで順位を決定。端の一日も1点、低い山にも�
   assert.match(meaning(p,sample.r),/差が小さく/)
   const old={from:at(1),to:at(3),axis:"挑戦",sign:1}
   const q=draw([46,63,63,63,47,48,58,46,54,45,42],[old])
-  assert.deepEqual(q.bands.map(b=>[b.from,b.to]),[[at(1),at(3)],[at(3),at(4)],[at(6),at(7)]])
+  assert.deepEqual(q.bands.map(b=>[b.from,b.to]),[[at(1),at(4)],[at(6),at(7)]])
   assert.deepEqual(draw([49,55,55,48,49]).bands,[{from:at(1),to:at(3),axis:"挑戦",sign:1}])
   const covered=[1,3,5].map(i=>({...old,from:at(i),to:at(i+1)}))
   assert.deepEqual(draw([47,70,46,69,45,68,47,57,48],covered).bands,covered)
@@ -85,9 +85,8 @@ test("同一望みの別期間・重複・別行を独立に判定。年月と�
   }
 })
 
-test("結婚以外180枠を旧版と照合。全点不変、旧帯は維持",()=>{
-  const before=[],added=goals.map(()=>0)
-  let windows=0
+test("結婚以外180枠を旧版と照合。全点不変、追い風は65以上の連続区間と不足分、逆風は最小のみ",()=>{
+  const before=[]
   for(let n=0;n<=85;n+=5){
     const source=calc(goals.map((_,i)=>age(i,n)))
     for(const p of viewFor(source).plans){
@@ -96,23 +95,21 @@ test("結婚以外180枠を旧版と照合。全点不変、旧帯は維持",()=
       const scores=p.samples.map(s=>s.r.score)
       // Independent control for this fixture: all 21 scores differ.
       assert.equal(new Set(scores).size,21)
-      const winners=scores.filter((x,i)=>x>50&&scores.filter(y=>y<x).length>10&&
-        (!i||x>scores[i-1])&&(i===20||x>scores[i+1])).sort((a,b)=>b-a).slice(0,2)
-      let changed=false
+      const strong=scores.filter((x,i)=>x>=65&&(!i||scores[i-1]<65)).length
+      const winners=scores.filter((x,i)=>x>50&&x<65&&scores.filter(y=>y<x).length>10&&
+        (!i||x>scores[i-1])&&(i===20||x>scores[i+1])).sort((a,b)=>b-a).slice(0,Math.max(0,2-strong))
+      const risks=p.samples.filter(s=>bandAt(old,s.from)?.sign===-1)
+      const worst=risks.sort((a,b)=>a.r.score-b.r.score)[0]
+      const chosen=worst&&bandAt(old,worst.from)
+      assert.equal(p.bands.filter(b=>b.sign<0).length,Number(!!chosen))
+      assert.equal(p.bands.filter(b=>b.sign>0).length,strong+winners.length)
       for(const s of p.samples){
         const prior=bandAt(old,s.from)
         before.push([p.goal,n,iso(s.from),s.r.score,prior?.sign||0])
         const hits=p.bands.filter(b=>b.from<s.to&&b.to>s.from)
-        assert.equal(hits.length,Number(!!prior||winners.includes(s.r.score)))
-        if(prior){
-          assert.deepEqual(hits[0],{...prior,from:Math.max(prior.from,p.from),to:Math.min(prior.to,p.to)})
-        }else if(hits.length){
-          assert.equal(hits[0].sign,1)
-          added[p.goal]++
-          changed=true
-        }
+        const expected=s.r.score>=65||winners.includes(s.r.score)?1:chosen&&prior===chosen?-1:0
+        assert.deepEqual(hits.map(b=>b.sign),expected?[expected]:[])
       }
-      if(changed)windows++
     }
   }
   // SHA-256 of [goal,age,visible start,unrounded score,original wind] at 4f95632.
@@ -120,7 +117,4 @@ test("結婚以外180枠を旧版と照合。全点不変、旧帯は維持",()=
     "4521f8aaa8d671df80b7db49a4e7a36b948fa788b8b1248d4bf3bd44fbe63476")
   assert.equal(before.filter(x=>x[4]===1).length,1066)
   assert.equal(before.filter(x=>x[4]===-1).length,85)
-  assert.equal(windows,85)
-  assert.deepEqual(added,[8,3,7,0,27,4,8,8,2,19,27])
-  assert.equal(added.reduce((a,b)=>a+b),113)
 })

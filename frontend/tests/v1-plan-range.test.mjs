@@ -97,26 +97,30 @@ test("最終点が50・65未満から境界に丸まる時だけ目安と一覧�
   }
 })
 
-test("共同事業の逆風と学業の持続型は未丸め点のまま帯を維持する",()=>{
+test("共同事業は最低の逆風を選び、学業の補充の山は未丸め点で判定する",()=>{
   const {plans}=viewFor(compute([age(2,30,"from"),age(1,30,"from")]))
   const joint=readingAt(plans[0],Date.parse("2015-11-01"))
-  assert.equal(joint.band.sign,-1)
+  assert.equal(joint.band,undefined)
+  assert.equal(iso(plans[0].bands.find(b=>b.sign<0).from),"2015-01-01")
+  const clipped=viewFor(compute([month(2,"2015-10","from")])).plans[0]
+  const only=readingAt(clipped,Date.parse("2015-11-01"))
+  assert.equal(only.band.sign,-1)
   assert.equal(joint.sample.r.pair.toFixed(2),"-4.36")
   assert.equal(joint.sample.r.score.toFixed(6),"49.991793")
   assert.equal(formatScore(joint.sample.r.score),"50未満")
-  assert.equal(formatScore(joint.rows[0].r.score,"点"),"50点未満")
+  assert.equal(formatScore(only.rows[0].r.score,"点"),"50点未満")
   const learning=readingAt(plans[1],Date.parse("2017-11-01"))
   assert.equal(learning.band.sign,1)
-  assert.equal(learning.rows.length,10)
+  assert.equal(learning.rows.length,1)
   assert.equal(learning.sample.r.score.toFixed(6),"64.999658")
   assert.equal(formatScore(learning.sample.r.score),"65未満")
-  assert.equal(formatScore(learning.rows[3].r.score,"点"),"65点未満")
+  assert.equal(formatScore(learning.rows[0].r.score,"点"),"65点未満")
 })
 
 test("描画と読みは入力行の半開区間のみ。期限・開始の前後と空白に値を出さない",()=>{
   const source=compute([age(3,30),age(4,35,"from")])
   const {plans}=viewFor(source)
-  assert.deepEqual(plans.map(p=>p.bands.length),[5,3])
+  assert.deepEqual(plans.map(p=>p.bands.length),[3,3])
   assert.deepEqual(source.plans.map(p=>p.bands.length),[6,7])
   for(const p of plans){
     assert.equal(p.samples[0].from,p.from)
@@ -136,19 +140,20 @@ test("描画と読みは入力行の半開区間のみ。期限・開始の前�
 
 test("誕生日で切れた帯のピーク、年月指定、旧節目範囲、一日だけの期間",()=>{
   const {plans:[p,legacy,one]}=viewFor(compute([age(3,26),month(0,"2036-12"),age(3,0)]))
-  const {rows,peak,band}=readingAt(p,p.mark)
-  assert.equal(iso(band.to-day),"2010-08-26")
+  assert.equal(readingAt(p,p.mark).band,undefined)
+  const {rows,peak,band}=readingAt(p,Date.parse("2010-06-01"))
+  assert.equal(iso(band.to-day),"2010-06-30")
   assert.equal(rows.length,3)
   assert.equal(peak.label,"2010年1〜3月")
-  assert.equal(rows[2].label,"2010/07/01〜2010/08/26")
+  assert.equal(readingAt(p,p.mark).sample.label,"2010/07/01〜2010/08/26")
   assert.equal(iso(legacy.candidateStart),"2027-01-01")
   assert.equal(iso(legacy.samples[0].from),"2032-01-01")
   assert.equal(legacy.samples.length,20)
   assert.equal(one.samples.length,1)
   assert.equal(one.samples[0].label,"1984/08/26")
-  const [start,end]=viewFor(compute([month(3,"2010-08","from"),month(3,"2010-08")])).plans
-  assert.equal(iso(start.bands[0].from),"2010-08-01")
-  assert.equal(iso(end.bands.at(-1).to-day),"2010-08-31")
+  const [start,end]=viewFor(compute([month(3,"2010-05","from"),month(3,"2010-05")])).plans
+  assert.equal(iso(start.bands[0].from),"2010-05-01")
+  assert.equal(iso(end.bands.at(-1).to-day),"2010-05-31")
 })
 
 test("同じ期間にある三つの帯を行ID順に巡回し、範囲外の行を選ばない",()=>{
@@ -229,7 +234,7 @@ test("独立40歳以降の単発と持続の切り取り。重複行でも点と
   const [p,q,cut]=plans
   assert.deepEqual(p.bands.map(b=>[iso(b.from),iso(b.to-day),b.axis,b.sign]),[
     ["2026-07-01","2026-09-30","天体ペア",-1],["2027-07-01","2027-09-30","挑戦",1],
-    ["2028-10-01","2029-03-31","挑戦",1],["2029-07-01","2029-08-25","挑戦",1]])
+    ["2029-01-01","2029-03-31","挑戦",1]])
   assert.deepEqual(p.bands,q.bands)
   const t=Date.parse("2027-08-01")
   assert.equal(iso(bandAt(cut,t).to-day),"2027-08-31")
