@@ -55,34 +55,35 @@ async function run(browser,width){
     assert.ok(!await page.evaluate(()=>window.clipboardCalled))
   }
   async function grid(){
-    const columns=width>=1024?3:width>=768?2:1
-    const links=l(".entry-hero-actions > a.entry-hero-button")
+    assert.equal(await l(".entry-header a").count(),2)
+    assert.deepEqual(await l(".entry-group h2").allTextContents(),["今年の運勢","生まれ持った資質"])
+    const links=l(".entry-hero-actions a.entry-hero-button")
+    assert.deepEqual(await links.evaluateAll(els=>els.map(el=>el.querySelector(".diagnosis-beta")?.textContent)),["β版","β版","β版","β版","β版",undefined])
     const boxes=await links.evaluateAll(items=>items.map(el=>{
       const {x,y,width:w,height:h}=el.getBoundingClientRect()
       const {color,backgroundColor,font}=getComputedStyle(el)
       const range=document.createRange()
       range.selectNodeContents(el.firstChild)
-      return {x,y,w,h,color,backgroundColor,font,lines:range.getClientRects().length,text:el.textContent}
+      return {x,y,w,h,color,backgroundColor,font,lines:range.getClientRects().length,text:el.firstChild.textContent}
     }))
     assert.equal(boxes.length,6)
-    assert.deepEqual(boxes.slice(3).map(b=>b.text),["今年の恋愛","今年の金運","人生プラン"])
+    assert.deepEqual(boxes.map(b=>b.text),["恋愛運を見る","金運を見る","出生図ジョブ診断","金運診断","人生プランを立てる","ホロスコープ・3Dマップを開く"])
     assert.equal(boxes[0].backgroundColor,"rgb(95, 102, 84)")
     assert.equal(boxes[0].color,"rgb(255, 255, 255)")
     for(const [i,b] of boxes.entries()){
       for(const key of ["h","font","color","backgroundColor"])assert.equal(b[key],boxes[0][key])
       assert.equal(b.lines,1,JSON.stringify(b))
-      const above=boxes[i-columns]
-      if(above){
-        assert.equal(b.x,above.x)
-        assert.equal(b.w,above.w)
-        assert.equal(b.y,above.y+above.h+12)
+      if(i<4)assert.ok(Math.abs(b.w-boxes[0].w)<1)
+      if(i===1||i===3){
+        assert.equal(b.y,boxes[i-1].y)
+        assert.ok(b.x>boxes[i-1].x+boxes[i-1].w)
+      }else{
+        assert.equal(b.x,boxes[0].x)
+        if(i)assert.ok(b.y>=boxes[i-1].y+boxes[i-1].h)
       }
-      if(i%columns){
-        const prev=boxes[i-1]
-        assert.equal(b.y,prev.y)
-        assert.equal(b.x,prev.x+prev.w+12)
-      }
+      if(i>=4)assert.ok(Math.abs(b.x+b.w-boxes[1].x-boxes[1].w)<1)
     }
+    assert.ok(boxes[5].y+boxes[5].h<=page.viewportSize().height)
     await links.first().focus()
     for(let i=1;i<6;i++){
       await page.keyboard.press("Tab")

@@ -53,15 +53,22 @@ test("love uses actual twelve months and unrounded average for both inputs",asyn
   assert.equal(withTotal([1,2,null,3])[4],null)
 })
 
-test("six top links share one grid and exact page names",()=>{
+test("the header keeps account and home, and all six links are grouped by purpose",()=>{
   const entry=read("entry.html").toString()
-  const grid=entry.match(/<div class="entry-hero-actions">([\s\S]*?)<\/div>/)[1]
+  const header=entry.match(/<header[^>]*>([\s\S]*?)<\/header>/)[1]
+  assert.deepEqual([...header.matchAll(/href="([^"]+)"/g)].map(m=>m[1]),["#home","/login.html"])
+  const grid=entry.match(/<nav class="entry-hero-actions"[^>]*>([\s\S]*?)<\/nav>/)[1]
+  assert.deepEqual([...grid.matchAll(/<h2[^>]*>([^<]+)/g)].map(m=>m[1]),["今年の運勢","生まれ持った資質"])
   const links=[...grid.matchAll(/<a class="entry-hero-button"[^>]* href="([^"]+)">([^<]*)/g)]
-  assert.deepEqual(links.map(link=>link[1]),["#entry","/career.html","/money.html","/love-year.html","/money-year.html","/life-plan.html"])
-  const labels=["今年の恋愛","今年の金運","人生プラン"]
-  assert.deepEqual(links.slice(3).map(link=>link[2]),labels)
-  for(const [i,link] of links.slice(3).entries()){
-    assert.equal(read(link[1].slice(1)).toString().match(/<title>(.*?)<\/title>/)[1],labels[i])
+  assert.deepEqual(links.map(m=>m.slice(1)),[
+    ["/love-year.html","恋愛運を見る"],["/money-year.html","金運を見る"],
+    ["/career.html","出生図ジョブ診断"],["/money.html","金運診断"],
+    ["/life-plan.html","人生プランを立てる"],["#entry","ホロスコープ・3Dマップを開く"]
+  ])
+  const badges=[...grid.matchAll(/<a [^>]*>(.*?)<\/a>/g)].map(m=>m[1].includes('<span class="diagnosis-beta">β版</span>'))
+  assert.deepEqual(badges,[true,true,true,true,true,false])
+  for(const [i,title] of [[0,"今年の恋愛"],[1,"今年の金運"],[4,"人生プラン"]]){
+    assert.equal(read(links[i][1].slice(1)).toString().match(/<title>(.*?)<\/title>/)[1],title)
   }
   assert.doesNotMatch(entry,/entry-outlooks|4つの波|4つの力|望みと時期/)
 })

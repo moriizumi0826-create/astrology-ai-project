@@ -19,29 +19,28 @@
   <body class="entry-page bg-surface text-on-surface selection:bg-[#f7e382]">
     <header class="entry-header">
       <a class="entry-brand" href="#home">The Celestial Atelier</a>
-      <nav class="entry-menu" aria-label="メインメニュー">
-        <a href="#entry" aria-label="ホロスコープ / 3Dマップ"><span>ホロスコープ<br>3Dマップ</span></a>
-        <a class="entry-menu-trial" href="/career.html" aria-label="出生図ジョブ診断 β版"><span>出生図<br>ジョブ診断</span><span class="diagnosis-beta">β版</span><span aria-hidden="true">↗</span></a>
-        <a class="entry-menu-trial" href="/money.html" aria-label="金運診断 β版"><span>金運<br>診断</span><span class="diagnosis-beta">β版</span><span aria-hidden="true">↗</span></a>
-      </nav>
       <a id="member-link" class="entry-member" href="/login.html">ログイン</a>
     </header>
 
-    <main class="pt-28">
+    <main>
       <section class="entry-hero entry-section" id="home" aria-labelledby="hero-heading">
         <div class="entry-hero-copy">
-          <p class="entry-kicker">星を通して、自分を知る。</p>
-          <h1 id="hero-heading">あなたのホロスコープを、<br />動かせる3Dマップで。</h1>
-          <p class="entry-hero-description">生まれたときと今の天体配置を重ね、<br class="entry-desktop-break" />星同士の関係や時間による変化を直感的に。</p>
+          <h1 id="hero-heading" class="sr-only">The Celestial Atelier のメニュー</h1>
           <p id="environment-note" class="text-on-surface-variant text-sm" hidden></p>
-          <div class="entry-hero-actions">
-            <a class="entry-hero-button" href="#entry">ホロスコープ / 3Dマップ</a>
-            <a class="entry-hero-button" href="/career.html">出生図ジョブ診断<span class="diagnosis-beta">β版</span></a>
-            <a class="entry-hero-button" id="money-link" href="/money.html">金運診断<span class="diagnosis-beta">β版</span></a>
-            <a class="entry-hero-button" href="/love-year.html">今年の恋愛</a>
-            <a class="entry-hero-button" href="/money-year.html">今年の金運</a>
-            <a class="entry-hero-button" href="/life-plan.html">人生プラン</a>
-          </div>
+          <nav class="entry-hero-actions" aria-labelledby="hero-heading">
+            <div class="entry-group" role="group" aria-labelledby="year-heading">
+              <h2 id="year-heading">今年の運勢</h2>
+              <a class="entry-hero-button" href="/love-year.html">恋愛運を見る<span class="diagnosis-beta">β版</span></a>
+              <a class="entry-hero-button" href="/money-year.html">金運を見る<span class="diagnosis-beta">β版</span></a>
+            </div>
+            <div class="entry-group" role="group" aria-labelledby="birth-heading">
+              <h2 id="birth-heading">生まれ持った資質</h2>
+              <a class="entry-hero-button" href="/career.html">出生図ジョブ診断<span class="diagnosis-beta">β版</span></a>
+              <a class="entry-hero-button" id="money-link" href="/money.html">金運診断<span class="diagnosis-beta">β版</span></a>
+            </div>
+            <a class="entry-hero-button" href="/life-plan.html">人生プランを立てる<span class="diagnosis-beta">β版</span><span aria-hidden="true">→</span></a>
+            <a class="entry-hero-button" href="#entry">ホロスコープ・3Dマップを開く<span aria-hidden="true">↓</span></a>
+          </nav>
         </div>
         <figure class="entry-hero-image">
           <img alt="柔らかな光が差し込む部屋に置かれた望遠鏡" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAdoJ0HnsOnBF-TlRyY2fW-CbaAB4CU6UlkuEklzmdnlMfaLrSiYS1KYTZIrHQzUFXAfo45uig35H3h3O9rucGbM_rciSVbEma-o0MBN2K5a3rFzwRZfBMxwPVDxrJBRmg7WlIMC-nBuhyXWc39OkAodrzrVT2Dz4POAdbJixR7VdioghlTGjij4C_7MLC6yGhdPsb6cPeFB7YZZRej2CujUPxhUx6jGYZCe-gWYT74FLMAH0OQZ0wSwimjrNjTTbGH8HZp7QBim6cC" width="800" height="800" fetchpriority="high" />
