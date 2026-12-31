@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>金運ポテンシャル診断｜出生図で読む、お金を稼ぐ・受け取る・増やす・守る力</title>
+  <meta name="description" content="生年月日・出生時刻・出生地（都道府県）をもとに、出生図からお金にまつわる4つの力を個別に診断します。">
+  <script type="module" crossorigin src="./assets/moneyPotential-DkW76e7d.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/alignment-prefectures-DR3pU6n4.js">
+  <link rel="stylesheet" crossorigin href="./assets/moneyPotential-BYDIjFLQ.css">
+</head>
+<body>
+<header><a href="./index.html">The Celestial Atelier</a><a href="./index.html">トップに戻る</a></header>
+<main>
+  <section id="intro">
+    <div class="copy">
+      <small>NATAL CHART　 /　 MONEY</small>
+      <h1>金運ポテンシャル診断</h1>
+      <p>稼ぐ、恵まれる、増やす、守る。<br>出生図からお金の巡り方を読み解き、<br class="desktop">自分に合う強みと整え方を見つけます。</p>
+      <div class="legend">稼ぎ力　／　恵まれ度　／　運用力　／　キープ力</div>
+      <p>占星術の解釈です。収入や資産の増減を予測するものではありません。</p>
+    </div>
+    <form autocomplete="off" id="birth">
+      <h2>出生情報で個別診断</h2>
+      <div class="fields">
+        <label>生年月日<input id="day" type="date" required min="1800-01-01"></label>
+        <label>出生時刻（日本時間）<input id="clock" type="time" required></label>
+      </div>
+      <fieldset id="location">
+        <label for="prefecture">出生地（都道府県）</label>
+        <select id="prefecture" aria-describedby="location-note"></select>
+        <p id="location-note"></p>
+      </fieldset>
+      <label id="repeat" hidden>重複する時刻<select id="fold"><option value="">選択してください</option><option value="0">1回目（時計を戻す前）</option><option value="1">2回目（時計を戻した後）</option></select></label>
+      <div id="message" role="status"></div>
+      <button id="submit" disabled>4つの力を診断する</button>
+      <p class="privacy">氏名は不要です。診断時に生年月日・時刻と都道府県の代表地点・時間帯を当サイトに送信します。入力内容と診断結果は保存しません。</p>
+    </form>
+  </section>
+  <div id="view" hidden>
+    <nav><button id="back">← 入力を直す</button><button id="clear">入力と結果を消す</button></nav>
+    <div id="result" tabindex="-1"></div>
+  </div>
+</main>
+</body>
+</html>
