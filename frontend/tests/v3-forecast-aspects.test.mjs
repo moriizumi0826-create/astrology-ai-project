@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
-import {categoryAspectPeriods,motionReadings} from "../v3/forecast-aspects.mjs";
+import {aspectRetrogrades,categoryAspectPeriods} from "../v3/forecast-aspects.mjs";
+import {compileRetrogradeRanges} from "../v3/retrograde-calendar-data.mjs";
 import {VERSION} from "../v3/money-outlook.mjs";
 
 // Exercise the actual reducers used by the annual and month-first routes.
@@ -22,21 +23,6 @@ const period=(start_date,end_date)=>({key:"JUPITER-PLUTO-60-7",t_planet:"JUPITER
 const whole=period("2026-11-17","2026-12-31");
 const nov=period("2026-11-17","2026-11-30");
 const dec=period("2026-12-01","2026-12-31");
-
-test("use direct genre copy and the transit's own retrograde reading in either order",()=>{
-  const runs=[
-    {...dec,end_date:"2026-12-12",retrograde:false,description:"順行本文"},
-    {...dec,start_date:"2026-12-13",retrograde:true,description:"逆行本文"},
-  ];
-  for (const genre of ["恋愛","仕事","金運"]) {
-    assert.deepEqual(motionReadings(runs,genre).map(p=>p.text),[genre,"逆行本文"]);
-    assert.deepEqual(motionReadings([...runs].reverse(),genre).map(p=>p.text),["逆行本文",genre]);
-    assert.deepEqual(motionReadings(runs,genre,false).map(p=>p.text),["",""]);
-  }
-  assert.deepEqual(motionReadings(runs,"-").map(p=>p.text),["順行本文","逆行本文"]);
-  assert.deepEqual(motionReadings(runs).map(p=>p.text),["順行本文","逆行本文"]);
-  assert.deepEqual(motionReadings(undefined),[]);
-});
 const base={money_version:VERSION,money_status:"ok",money_months:[{date:"2026-01"}],yearly_data:[]};
 const annual={...base,detail_scope:"annual",annual_category_aspects:[whole]};
 const month=(m,rows)=>({...base,month_only:true,detail_scope:"month",detail_month:m,
@@ -78,4 +64,31 @@ test("a late month from another year cannot replace a loaded selection",()=>{
   const f=merge(annual,month(12,[dec]));
   assert.equal(merge(f,{...month(12,[]),money_months:[{date:"2027-12"}]}),f);
   assert.deepEqual(categoryAspectPeriods({annualCategoryAspects:[whole]}),[whole]);
+});
+
+test("an aspect stays in one row, with only the transit planet's retrograde dates in view",()=>{
+  const flags=compileRetrogradeRanges([readFileSync(new URL("../../database/M_Transit_Calendar_2026.csv",import.meta.url),"utf8")]);
+  const dates=(row,transitPlanet=row.t_planet)=>aspectRetrogrades({
+    transitPlanet,natalPlanet:"JUPITER",startDate:row.start_date,endDate:row.end_date
+  },flags);
+  assert.deepEqual(dates(whole),[["2026-12-13","2026-12-31"]]);
+  assert.deepEqual(dates(nov),[]);
+  assert.deepEqual(dates(dec),dates(whole));
+  assert.deepEqual(dates(dec,"SATURN"),[["2026-12-01","2026-12-10"]]);
+  assert.deepEqual(dates(dec,"SUN"),[]);
+  assert.deepEqual(dates(dec,"UNKNOWN"),[]);
+  assert.deepEqual(dates(period("2026-12-13","2026-12-13")),[["2026-12-13","2026-12-13"]]);
+  assert.deepEqual(dates(period("2026-12-14","2026-12-17")),[["2026-12-14","2026-12-17"]]);
+});
+
+test("year boundaries, direct days and missing days preserve separate retrograde runs",()=>{
+  const header="Date,Planet,Retrograde_Flag\n";
+  const flags=compileRetrogradeRanges([
+    header+"2027-12-31,MERCURY,1",
+    header+"2028-01-01,MERCURY,1\n2028-01-02,MERCURY,0\n2028-01-03,MERCURY,1\n2028-01-05,MERCURY,1"
+  ]);
+  assert.deepEqual(aspectRetrogrades({transitPlanet:"MERCURY",startDate:"2027-12-30",endDate:"2028-01-06"},flags),
+    [["2027-12-31","2028-01-01"],["2028-01-03","2028-01-03"],["2028-01-05","2028-01-05"]]);
+  assert.throws(()=>compileRetrogradeRanges([header+"2028-01-05,MERCURY,"]));
+  assert.throws(()=>compileRetrogradeRanges([]));
 });

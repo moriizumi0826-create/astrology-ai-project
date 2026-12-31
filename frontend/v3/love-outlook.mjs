@@ -5,7 +5,6 @@ import {timedMonth} from './love-core/v1-love/timed.mjs'
 import {entries} from './love-core/v1-love/entries.mjs'
 import {names} from './love-core/v1-love/weights.mjs'
 import {reloadMessage} from './money-outlook.mjs'
-import {motionReadings} from './forecast-aspects.mjs'
 
 export const LOVE_VERSION='love-e3642dc-1'
 export const loveKeys=[...names,'恋愛総合'].map((label,key)=>({
@@ -124,28 +123,14 @@ export function contributions(record,k,aspects=[]){
         }
         item.value+=e.value/(days.length*(k===4?4:1))
         if(item.dates.at(-1)!==day.date)item.dates.push(day.date)
-        if(e.natal&&e.birthHouse){
+        if(e.natal&&e.birthHouse&&!item.text){
           const a=aspects.find(a=>a.t_planet===ids[e.i]&&a.n_planet===ids[e.j]&&
             a.aspect_angle===e.angle&&a.natal_house===e.birthHouse&&
             a.start_date<=day.date&&a.end_date>=day.date)
-          const direct=a?.genre_descriptions?.love?.trim()||''
-          const part=a?.motion_periods?.length
-            ? motionReadings(a.motion_periods,direct).find(p=>p.startDate<=day.date&&day.date<=p.endDate)
-            : direct ? {startDate:a.start_date,retrograde:false,text:direct} : null
-          if(part){
-            const readings=item.readings??=[]
-            if(readings.at(-1)?.startDate!==part.startDate)readings.push({...part,dates:[]})
-            if(readings.at(-1).dates.at(-1)!==day.date)readings.at(-1).dates.push(day.date)
-          }
+          item.text=a?.genre_descriptions?.love?.trim()||''
         }
       }
     })
-  }
-  for(const item of byLabel.values()){
-    if(item.readings&&!item.readings.some(p=>p.retrograde)){
-      item.text=item.readings[0].text
-      delete item.readings
-    }
   }
   return [...byLabel.values()].filter(x=>Math.abs(x.value)>1e-10)
     .sort((a,b)=>Math.abs(b.value)-Math.abs(a.value))

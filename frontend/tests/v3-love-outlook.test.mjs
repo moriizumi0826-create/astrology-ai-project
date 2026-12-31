@@ -50,14 +50,4 @@ test('love: prose requires the actual natal house, direction, angle and overlapp
   const [total]=contributions({daily:[row(event),row({...event,value:2})]},4,[a])
   assert.equal(total.text,'一致')
   assert.equal(total.value,.75)
-  const turn={...a,motion_periods:[
-    {start_date:'2027-01-20',end_date:'2027-01-22',retrograde:false,description:'通常'},
-    {start_date:'2027-01-23',end_date:'2027-01-23',retrograde:true,description:'逆行文'}
-  ]}
-  const [mixed]=contributions({daily:[{...row(event),date:'2027-01-22'},row(event)]},0,[turn])
-  assert.deepEqual(mixed.readings.map(r=>[r.text,r.dates]),[['一致',['2027-01-22']],['逆行文',['2027-01-23']]])
-  assert.equal(mixed.value,4)
-  const [retro]=contributions(row(event),0,[turn])
-  assert.equal(retro.readings[0].text,'逆行文')
-  assert.equal(retro.text,'')
 })

@@ -60,14 +60,10 @@ function dateRanges(dates){
 
 function Reasons({items,annual}){
   return <div className="lo-reasons">
-    {items.map(({label,value,dates,text,readings})=><div key={label}>
+    {items.map(({label,value,dates,text})=><div key={label}>
       <div><span>{label}</span><strong>{signed(value)}</strong></div>
-      {annual&&!readings&&<small>{dateRanges(dates)}日</small>}
+      {annual&&<small>{dateRanges(dates)}日</small>}
       {text&&<p>{text}</p>}
-      {readings?.map(part=><section key={part.startDate}>
-        <small>{part.retrograde?'逆行':'順行'}{annual&&'　'+dateRanges(part.dates)+'日'}</small>
-        <p>{part.text}</p>
-      </section>)}
     </div>)}
   </div>
 }

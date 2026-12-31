@@ -84,28 +84,6 @@ class YearlyForecastTestCase(unittest.TestCase):
         self.assertEqual(detail["annual_category_aspects"][0]["start_date"], "2026-08-10")
         self.assertEqual(detail["annual_category_aspects"][0]["end_date"], "2026-08-10")
 
-    def test_motion_changes_keep_one_aspect_and_clip_text_to_month(self):
-        def day(d, retrograde):
-            return dict(date=d, transit_chart={"transits": [
-                dict(planet="PLUTO", retrograde=not retrograde),
-                dict(planet="JUPITER", retrograde=retrograde),
-            ]}, all_aspects=[dict(t_planet="JUPITER", n_planet="PLUTO", aspect_angle=60,
-                                  natal_house=7, description="逆行文" if retrograde else "順行文")])
-        days = [day("2026-11-30", False), day("2026-12-01", False), day("2026-12-02", True),
-                day("2026-12-03", True), day("2026-12-04", False), day("2026-12-06", True)]
-        periods = yearly_forecast_service._compact_annual_aspect_periods(days)
-        self.assertEqual(len(periods), 2)
-        parts = periods[0]["motion_periods"]
-        self.assertEqual([(p["start_date"], p["end_date"], p["retrograde"], p["description"]) for p in parts], [
-            ("2026-11-30", "2026-12-01", False, "順行文"),
-            ("2026-12-02", "2026-12-03", True, "逆行文"),
-            ("2026-12-04", "2026-12-04", False, "順行文"),
-        ])
-        self.assertEqual(periods[1]["motion_periods"][0]["description"], "逆行文")
-        self.assertNotIn("motion_periods", yearly_forecast_service._compact_annual_aspect_periods(days[:1])[0])
-        month = yearly_forecast_service._compact_annual_aspect_periods(days[1:])
-        self.assertEqual(month[0]["motion_periods"][0]["start_date"], "2026-12-01")
-
     def test_annual_detail_compacts_consecutive_daily_aspects(self):
         aspect = {
             "t_planet": "JUPITER",

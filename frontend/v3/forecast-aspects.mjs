@@ -6,15 +6,11 @@ export function categoryAspectPeriods(forecast, month) {
   return periods ?? forecast?.annual_category_aspects ?? forecast?.annualCategoryAspects;
 }
 
-// Genre copy belongs to direct motion. During retrograde use the authored
-// transit reading for those days, even if the aspect started in direct motion.
-export function motionReadings(periods, directText, canRead = true) {
-  if (!Array.isArray(periods)) return [];
-  const direct = directText?.trim();
-  return periods.map(({start_date, end_date, retrograde, description}) => ({
-    startDate: start_date,
-    endDate: end_date,
-    retrograde,
-    text: !canRead ? "" : !retrograde && direct && direct !== "-" ? direct : description,
-  }));
+// Intersect the *transiting* planet's motion with this row's displayed dates.
+// Direction changes never split or extend an aspect.
+export function aspectRetrogrades({transitPlanet, startDate, endDate}, ranges) {
+  if (!startDate || !endDate || startDate > endDate) return [];
+  return (ranges[transitPlanet] ?? [])
+    .filter(([from,to]) => from <= endDate && to >= startDate)
+    .map(([from,to]) => [from < startDate ? startDate : from, to > endDate ? endDate : to]);
 }

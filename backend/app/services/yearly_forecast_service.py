@@ -2306,17 +2306,10 @@ def _date_range_overlaps_month(start_value: Any, end_value: Any, year: int, mont
 
 def _compact_annual_aspect_periods(yearly_data: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_aspect_and_date: dict[tuple[Any, ...], dict[str, dict[str, Any]]] = {}
-    motion_by_day = {}
     for day in yearly_data:
         day_date = str(day.get("date") or "")[:10]
         if not day_date:
             continue
-        # These are the same daily transit states used to select the authored text.
-        motion_by_day[day_date] = {
-            transit["planet"]: transit["retrograde"]
-            for transit in (day.get("transit_chart") or {}).get("transits", [])
-            if transit.get("planet") and isinstance(transit.get("retrograde"), bool)
-        }
         for aspect in day.get("all_aspects", []):
             key = (
                 aspect.get("t_planet"),
@@ -2358,20 +2351,7 @@ def _compact_annual_aspect_periods(yearly_data: list[dict[str, Any]]) -> list[di
                 current_period["start_date"] = day_date
                 current_period["end_date"] = day_date
                 periods.append(current_period)
-            # Preserve the outer interval and its scores. A station changes only
-            # the reading inside it. Never infer motion from the natal planet.
-            retrograde = motion_by_day[day_date].get(aspect.get("t_planet"))
-            parts = current_period.setdefault("motion_periods", [])
-            if parts and parts[-1]["retrograde"] == retrograde:
-                parts[-1]["end_date"] = day_date
-            else:
-                parts.append(dict(start_date=day_date, end_date=day_date, retrograde=retrograde,
-                                  description=aspect.get("description") or ""))
             previous_date = parsed_date
-    for period in periods:
-        parts = period["motion_periods"]
-        if not any(p["retrograde"] for p in parts) or any(p["retrograde"] is None for p in parts):
-            del period["motion_periods"]
     return sorted(periods, key=lambda item: (item["start_date"], item["key"]))
 
 

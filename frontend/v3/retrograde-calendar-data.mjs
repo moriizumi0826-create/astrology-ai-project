@@ -1,5 +1,4 @@
-// Compile the complete master into the UI; never filter it by today's date.
-export function parseRetrogradeCalendar(csv) {
+function calendarRows(csv) {
   const rows=[];let row=[],cell='',quoted=false;
   for(let i=0;i<csv.length;i++) {
     const ch=csv[i];
@@ -13,6 +12,12 @@ export function parseRetrogradeCalendar(csv) {
   if(quoted)throw new Error('Invalid retrograde calendar CSV');
   if(cell || row.length){row.push(cell.replace(/\r$/,''));rows.push(row);}
   const header=(rows.shift() || []).map(value=>value.replace(/^\uFEFF/,''));
+  return {header,rows};
+}
+
+// Compile the complete master into the UI; never filter it by today's date.
+export function parseRetrogradeCalendar(csv) {
+  const {header,rows}=calendarRows(csv);
   for(const name of ['Planet','Event_Type','Event_Date','Event_DateTime_JST'])if(!header.includes(name))throw new Error(`Missing calendar column: ${name}`);
   return rows.map(values=>{
     const source=Object.fromEntries(header.map((key,index)=>[key,values[index] || '']));
@@ -21,6 +26,33 @@ export function parseRetrogradeCalendar(csv) {
       event_label:source.Event_Type==='RETROGRADE_START'?'逆行開始':'順行開始',
       event_date:source.Event_Date,event_datetime_jst:source.Event_DateTime_JST,degree_display:source.Degree_Display};
   });
+}
+
+// Aspect dates use the forecast's daily flags, not the local date of a station.
+// Only the consecutive retrograde date ranges go into the client bundle.
+export function compileRetrogradeRanges(calendars) {
+  const ranges = Object.create(null);
+  const previous = new Map();
+  for (const csv of calendars) {
+    const {header,rows} = calendarRows(csv);
+    const [date,planet,flag] = ['Date','Planet','Retrograde_Flag'].map(key=>header.indexOf(key));
+    if (Math.min(date,planet,flag) < 0 || !rows.length) throw new Error('Incomplete daily transit calendar');
+    for (const row of rows) {
+      const key = row[planet], day = row[date], time = Date.parse(day);
+      if (!key || !Number.isFinite(time) || !['0','1'].includes(row[flag]) || time <= previous.get(key)) {
+        throw new Error('Invalid or unsorted daily transit: '+key+' '+day);
+      }
+      if (row[flag] === '1') {
+        const runs = ranges[key] ??= [];
+        const last = runs.at(-1);
+        if (last && time - Date.parse(last[1]) === 86400000) last[1] = day;
+        else runs.push([day,day]);
+      }
+      previous.set(key,time);
+    }
+  }
+  if (!previous.size) throw new Error('Missing daily transit calendars');
+  return ranges;
 }
 
 export function localRetrogradeCalendar(events,timeZone) {

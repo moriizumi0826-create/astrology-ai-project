@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { parseRetrogradeCalendar } from "./v3/retrograde-calendar-data.mjs";
+import { readFileSync, readdirSync } from "node:fs";
+import { compileRetrogradeRanges, parseRetrogradeCalendar } from "./v3/retrograde-calendar-data.mjs";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 
@@ -49,7 +49,15 @@ export default defineConfig(({ mode }) => {
       if (id !== "\0v3-retrograde-calendar") return;
       const source = path.resolve(directory, "../database/M_Retrograde_Calendar.generated.csv");
       this.addWatchFile(source);
-      return `export default ${JSON.stringify(parseRetrogradeCalendar(readFileSync(source, "utf8")))};`;
+      const database = path.dirname(source);
+      const calendars = readdirSync(database).filter(file => /^M_Transit_Calendar_\d{4}\.csv$/.test(file)).sort();
+      const ranges = compileRetrogradeRanges(calendars.map(file => {
+        const calendar = path.join(database, file);
+        this.addWatchFile(calendar);
+        return readFileSync(calendar, "utf8");
+      }));
+      return `export default ${JSON.stringify(parseRetrogradeCalendar(readFileSync(source, "utf8")))};
+              export const retrogradeRanges = ${JSON.stringify(ranges)};`;
     },
   }, {
     name: "v3-build-version",

@@ -225,11 +225,6 @@ def test_free_member_annual_and_rollback(client,monkeypatch):
             item = {k: row[k] for k in ("key", "t_planet", "n_planet", "aspect_angle", "start_date", "end_date")}
             text = (row["genre_descriptions"].get("money") or "").strip()
             item["description"] = text if text and text != "-" else row["description"]
-            if "motion_periods" in row:
-                item["motion_periods"] = [
-                    dict(p, description=text if not p["retrograde"] and text not in ("", "-") else p["description"])
-                    for p in row["motion_periods"]
-                ]
             expected_aspects.append(item)
         assert money_lists[scope] == expected_aspects
     assert legacy["monthly_overviews"]==post_v2_text
@@ -260,14 +255,6 @@ def test_money_aspect_threshold_and_missing_text():
     assert api._money_aspects([row]) == []
     row["genre_score_components"]["money"]["negative"] = 55
     assert api._money_aspects([row])[0]["description"] == "共通"
-    row.update(t_planet="SATURN", end_date="2026-01-02", genre_descriptions={"money": "金運文"},
-               motion_periods=[
-                   dict(start_date="2026-01-01", end_date="2026-01-01", retrograde=True, description="逆行文"),
-                   dict(start_date="2026-01-02", end_date="2026-01-02", retrograde=False, description="順行文"),
-               ])
-    assert [p["description"] for p in api._money_aspects([row])[0]["motion_periods"]] == ["逆行文", "金運文"]
-    row["genre_descriptions"]["money"] = "-"
-    assert [p["description"] for p in api._money_aspects([row])[0]["motion_periods"]] == ["逆行文", "順行文"]
     row["genre_applicability"]["genres"] = []
     assert api._money_aspects([row]) == []
 
