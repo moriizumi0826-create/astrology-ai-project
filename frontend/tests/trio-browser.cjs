@@ -4,7 +4,7 @@ const assert=require("node:assert/strict")
 const fs=require("node:fs")
 const path=require("node:path")
 const root=path.resolve("dist/v3")
-const out="dist/check/trio/screens"
+const out="dist/check/trio/total-screens"
 fs.mkdirSync(out,{recursive:true})
 const server=require("node:http").createServer((req,res)=>{
   const file=path.resolve(root,"."+new URL(req.url,"http://localhost").pathname)
@@ -53,6 +53,106 @@ async function run(browser,width){
     assert.equal(await l(".insight details,.meaning details,.factors,.insight table,.meaning table").count(),0)
     assert.doesNotMatch(await l("body").textContent(),/計算の内訳|追い風と逆風の内訳|点数と星の配置|出生天体の影響|出生天体・DSCの影響|滞在と運行天体の角度|主な寄与|undefined|NaN/)
     assert.ok(!await page.evaluate(()=>window.clipboardCalled))
+  }
+  const yearButton=l(".year-heading button")
+  const touch=mobile?await page.context().newCDPSession(page):null
+  async function slide(dx,dy=0,target="h1"){
+    await page.evaluate(()=>scrollTo(0,0))
+    await page.waitForFunction(()=>scrollY===0)
+    const b=await l(target).boundingBox()
+    const x=b.x+b.width/2,y=b.y+b.height/2
+    const dispatch=(type,t)=>touch.send("Input.dispatchTouchEvent",{type,touchPoints:t==null?[]:[{x:x+t*dx,y:y+t*dy}]})
+    if(touch)await dispatch("touchStart",0)
+    else{await page.mouse.move(x,y);await page.mouse.down()}
+    for(let i=1;i<=6;i++){
+      if(touch)await dispatch("touchMove",i/6)
+      else await page.mouse.move(x+dx*i/6,y+dy*i/6)
+    }
+    if(Math.abs(dx)>60&&dy===0){
+      // Touch moves can be coalesced until the next animation frame.
+      await page.waitForFunction(x=>Math.abs(document.querySelector("h1").getBoundingClientRect().x-x)<4,b.x+dx,{timeout:2000})
+    }
+    if(touch)await dispatch("touchEnd")
+    else await page.mouse.up()
+  }
+  async function checkYear(kind,year,other,month=9){
+    await page.waitForFunction(y=>document.querySelector("h1").textContent.startsWith(y+"年"),year)
+    await l(".year-track").evaluate(async el=>{await Promise.all(el.getAnimations().map(a=>a.finished))})
+    await checkPage(year+"年の"+(kind==="love"?"恋愛運":"金運"))
+    assert.equal(await yearButton.innerText(),year>other?"‹ "+other+"年":other+"年 ›")
+    const a=await l("h1").boundingBox(),b=await yearButton.boundingBox()
+    assert.ok(Math.abs(a.x+a.width/2-width/2)<1)
+    assert.ok(b.x>=0&&b.x+b.width<=width)
+    assert.ok(year>other?b.x+b.width<a.x:a.x+a.width<b.x,JSON.stringify({width,a,b}))
+    if(!month)return
+    assert.equal(await l(".annual-navigation strong").innerText(),year+"年"+month+"月")
+    assert.equal(await l(".annual-plot").getAttribute("aria-valuetext"),year+"年"+month+"月")
+    assert.equal(await l(".look-ahead").getAttribute("href"),"/index.html#monthly-forecast?date="+year+"-"+String(month).padStart(2,"0")+"-01&tab="+kind)
+  }
+  async function compareYears(kind){
+    const scores=()=>l(".wave-item b").allTextContents()
+    const selection=()=>l(".wave-item").evaluateAll(items=>items.map(el=>[el.querySelector("input").checked,el.querySelector("button").ariaPressed]))
+    await checkYear(kind,2026,2025)
+    const points=await scores(),selected=await selection()
+    await slide(18,0,".year-heading button")
+    await slide(-60)
+    if(mobile){
+      // Finish native vertical momentum before testing a new horizontal drag.
+      await page.evaluate(()=>{
+        window.verticalEnded=false
+        document.addEventListener("scrollend",()=>{window.verticalEnded=true},{once:true})
+      })
+      await slide(3,-62)
+      await page.waitForFunction(()=>scrollY>0&&window.verticalEnded)
+    }
+    await checkYear(kind,2026,2025)
+    await slide(92)
+    await checkYear(kind,2025,2026)
+    assert.deepEqual(await selection(),selected)
+    assert.notDeepEqual(await scores(),points)
+    assert.ok((await l(".meaning h2").innerText()).includes((await scores())[1]+"点"))
+    await shot(kind+"-previous")
+    await slide(-92)
+    await checkYear(kind,2026,2025)
+    assert.deepEqual(await scores(),points)
+    assert.deepEqual(await selection(),selected)
+  }
+  async function checkMoneyTotal(){
+    const item=l(".wave-item").nth(4)
+    const value=item.locator("b")
+    const line=l('[data-wave="4"] polyline')
+    assert.equal(await line.getAttribute("stroke"),"#fff")
+    assert.equal(await line.getAttribute("stroke-width"),"3.5")
+    await act(item.locator("button"))
+    async function verify(year,other,score,peak){
+      await checkYear("money",year,other)
+      assert.equal(await item.locator("button").getAttribute("aria-pressed"),"true")
+      assert.equal(await line.getAttribute("stroke-width"),"5")
+      assert.equal(await value.innerText(),score)
+      assert.equal(await l(".meaning h2").textContent(),"9月の総合運　"+score+"点")
+      assert.equal(await l(".peak-month").textContent(),"年間のピークは"+peak+"月です。")
+      assert.match(await l(".look-ahead").innerText(),/9月、金運が総合的に高まる日は？/)
+    }
+    await verify(2026,2025,"51.3",2)
+    // Hide the remaining components. The total still uses all four values.
+    for(let j=1;j<4;j++)await act(l(".wave-item label").nth(j))
+    assert.equal(await l("[data-wave]").count(),1)
+    await slide(90)
+    await verify(2025,2026,"55.0",12)
+    assert.equal(await l("[data-wave]").count(),1)
+    await shot("money-total-only")
+    await act(yearButton)
+    await verify(2026,2025,"51.3",2)
+    for(let j=1;j<4;j++)await act(l(".wave-item label").nth(j))
+    await act(l(".wave-item label").first())
+    await verify(2026,2025,"51.3",2)
+    await shot("money-total")
+    await act(item.locator("label"))
+    assert.equal(await line.count(),0)
+    assert.equal(await l("[data-wave]").count(),4)
+    assert.equal(await value.innerText(),"51.3")
+    await act(item.locator("label"))
+    await act(l(".wave-item label").first())
   }
   async function grid(){
     assert.equal(await l(".entry-header a").count(),2)
@@ -108,6 +208,7 @@ async function run(browser,width){
       assert.ok(!requests.some(u=>u.endsWith(".bin")))
       const title=plan?"人生プラン":love?"2026年の恋愛運":"2026年の金運"
       await checkPage(title)
+      assert.equal(await yearButton.count(),0)
       if(love)await shot("birth")
       if(plan)await shot("plan-birth")
       if(kind==="money"){
@@ -138,20 +239,29 @@ async function run(browser,width){
         await act(".editor summary")
       }else{
         await l(".annual-panel").waitFor()
+        assert.equal(await l("[data-wave]").count(),5)
         await act(l(".annual-periods button").nth(8))
         await act(l(".wave-item button").nth(1))
         await act(l(".wave-item label").first())
+        await compareYears(kind)
         await shot(kind)
         await checkPage(title)
         const link=l(".look-ahead")
         assert.match(await link.innerText(),love?/9月、心がときめく/:/9月、周りの助け/)
         assert.ok((await link.innerText()).includes(love?"日ごとの恋愛運":"日ごとの金運"))
         assert.match(await l("#forecast-access").innerText(),/未ログイン.*見本/)
-        const count=love?5:4
+        if(!love)await checkMoneyTotal()
+        const count=5
         for(let j=1;j<count;j++)await act(l(".wave-item label").nth(j))
         assert.equal(await l("[data-wave]").count(),0)
         await l(".wave-empty").waitFor()
         assert.match(await link.innerText(),love?/恋愛運のピーク/:/金運のピーク/)
+        await act(yearButton)
+        await checkYear(kind,2025,2026)
+        assert.equal(await l("[data-wave]").count(),0)
+        await yearButton.press("Enter")
+        await checkYear(kind,2026,2025)
+        assert.equal(await l("[data-wave]").count(),0)
         for(let j=1;j<count;j++)await act(l(".wave-item label").nth(j))
         assert.equal(await l("[data-wave]").count(),count-1)
         if(!love)await checkMoney()
@@ -171,9 +281,23 @@ async function run(browser,width){
         await l(".job-outlook").waitFor()
         await l(".editor small").filter({hasText:"時刻不明"}).waitFor()
       }else{
+        if(!love){
+          await act(yearButton)
+          await checkYear(kind,2025,2026)
+        }
         await date("2026-12-31T15:00:01Z")
+        if(!love){
+          // A selected previous year rolls forward too. Never expose a third year.
+          await checkYear(kind,2026,2027)
+          await act(yearButton)
+        }
         await page.waitForFunction(()=>document.querySelector(".annual-navigation strong")?.textContent==="2027年9月")
         await checkPage(love?"2027年の恋愛運":"2027年の金運")
+        await checkYear(kind,2027,2026)
+        await yearButton.press("ArrowLeft")
+        await checkYear(kind,2026,2027)
+        await yearButton.press("ArrowRight")
+        await checkYear(kind,2027,2026)
         await act(l(".annual-periods button").first())
       }
       if(kind==="money"){
@@ -192,6 +316,16 @@ async function run(browser,width){
       assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0])
       assert.deepEqual(errors,[])
       if(!plan){
+        await act(".birth-edit summary")
+        await l("input[type=date]").fill("2027-01-01")
+        await act(btn("この条件で再計算"))
+        await act(yearButton)
+        await checkYear(kind,2026,2027,null)
+        await l("[role=status]").filter({hasText:"出生前"}).waitFor()
+        assert.equal(await l(".annual-panel,.meaning,.look-ahead").count(),0)
+        await act(yearButton)
+        await checkYear(kind,2027,2026,1)
+        assert.equal(await l(".wave-item input").first().isChecked(),false)
         await act(".look-ahead")
         await page.waitForURL(base+"/index.html#monthly-forecast?date=2027-01-01&tab="+kind)
         await date("2026-12-31T14:59:50Z")

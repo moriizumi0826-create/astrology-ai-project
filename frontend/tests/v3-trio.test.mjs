@@ -26,7 +26,7 @@ test("money monthly points retain daily means, leap day, personal inputs and mis
   const leap=annual("money",data,birth,2028)
   assert.equal(leap.periods[1].days,29)
   const infant=annual("money",data,birth,1992)
-  assert.deepEqual(infant.values[0],[null,null,null,null])
+  assert.deepEqual(infant.values[0],[null,null,null,null,null])
   assert.equal(infant.periods[3].days,13)
   const unknown=annual("money",data,{date:birth.date,time:"",unknown:true},2028)
   assert.equal(unknown.noHouses,false)
@@ -39,6 +39,27 @@ test("money monthly points retain daily means, leap day, personal inputs and mis
   for(const period of leap.periods)for(const v of period.values){
     assert.equal(v.score,Math.max(0,Math.min(100,50+(v.plus-v.minus)/2)))
   }
+})
+test("money keeps four original scores and averages them before rounding",()=>{
+  const data={sky:new Float64Array(bytes("money-sky.bin")),weights:parseWeights(read("public/trio-data/weights.csv").toString())}
+  for(const p of [birth,{date:birth.date,unknown:true}]){
+    for(const year of [2025,2026,2027,2028]){
+      const {values,periods}=annual("money",data,p,year)
+      assert.equal(values.length,12)
+      for(const [m,points] of values.entries()){
+        const scores=periods[m].values.map(v=>v.score)
+        assert.equal(scores.length,4)
+        assert.deepEqual(points.slice(0,4),scores)
+        assert.equal(points[4],scores.reduce((s,v)=>s+v,0)/4)
+      }
+    }
+  }
+  for(let missing=0;missing<4;missing++){
+    const scores=[10,20,30,40]
+    scores[missing]=null
+    assert.deepEqual(withTotal(scores),[...scores,null])
+  }
+  assert.equal(withTotal([0,100,0,100])[4],50)
 })
 test("love uses actual twelve months and unrounded average for both inputs",async()=>{
   const sky=await loveSky(bytes("love.bin"),bytes("plan/noon.bin"))

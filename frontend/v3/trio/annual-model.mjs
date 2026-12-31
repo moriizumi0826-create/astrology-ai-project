@@ -24,7 +24,7 @@ export function dataset(kind){
 export function annual(kind,data,profile,year){
   if(kind==="money"){
     const {periods,cusps,solar:sign}=monthlyMoney(data,profile,year)
-    return {periods,noHouses:!cusps&&sign==null,values:periods.map(p=>p.values.map(v=>v?.score??null))}
+    return {periods,noHouses:!cusps&&sign==null,values:periods.map(p=>withTotal(p.values.map(v=>v?.score)))}
   }
   const periods=profile.unknown?dateForecast(data,birth(data,profile.date,""),year)
     :timedForecast(data,timeCharts(data,profile),year)
