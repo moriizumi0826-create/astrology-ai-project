@@ -8,7 +8,7 @@ export function radar(axes) {
   const values = axes.map(a=>a.score/10);
   return `<svg class="money-chart personal-chart" viewBox="0 0 400 336" role="group"
     aria-label="あなたの4軸。各10点満点。軸を選ぶと根拠を表示">
-    <g stroke="#becdca" fill="none" aria-hidden="true">
+    <g stroke="#ddd7ca" fill="none" aria-hidden="true">
       ${grid.map(n=>`<polygon points="${shape([n,n,n,n])}"/>`).join("")}
       <path d="M100 168H300M200 68V268"/>
     </g>
