@@ -29,7 +29,7 @@ export function initial(rows, series, peaks, today) {
   return rows.find(r => r.date === target && r.overall != null) || rows.find(r => r.overall != null) || rows[0];
 }
 
-export function appendOutlook(root, data) {
+export function appendOutlook(root, data, onAnnual) {
   if (data === undefined) return;
   const panel = document.createElement("section");
   panel.className = "free-outlook";
@@ -52,14 +52,23 @@ export function appendOutlook(root, data) {
     </svg></div>
     <input aria-label="予報の日付" type="range" min="0" max="${last}" value="0">
     <output aria-live="polite"></output>
-    <a href="${link}">星の見通しで4つの力を見る →</a>`);
+    <a class="forecast-link" href="${link}">星の見通しで4つの力を見る →</a>`);
+  const forecast = panel.querySelector(".forecast-link");
+  if (onAnnual) {
+    const annual = document.createElement("a");
+    annual.className = "annual-link";
+    annual.href = "/money-year.html";
+    annual.textContent = "今年の金運を見る →";
+    annual.onclick = onAnnual;
+    forecast.before(annual);
+  }
   panel.querySelector(".outlook-span").textContent = `${data.start} 〜 ${rows[last].date}（日本時間）`;
   const slider = panel.querySelector("input");
   const svg = panel.querySelector("svg");
   const dot = svg.querySelector("circle");
   slider.oninput = () => {
     const row = rows[slider.value];
-    panel.querySelector("a").href = moneyLink(row.date);
+    forecast.href = moneyLink(row.date);
     const label = row.date + "　" + measure(row.overall);
     panel.querySelector("output").textContent = label;
     slider.setAttribute("aria-valuetext", label);

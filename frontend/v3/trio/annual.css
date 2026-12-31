@@ -45,6 +45,11 @@
 .look-ahead svg{flex:none;color:#ffdf9c}
 .look-ahead:hover,.look-ahead:focus-visible{background:#31425a;border-color:#ffdf9c}
 .next-monthly p{margin:7px 2px 0;color:var(--muted);font-size:12px;line-height:1.65;text-wrap:balance}
+.other-year{display:flex;align-items:center;justify-content:space-between;margin-top:20px;padding:13px 18px;
+  border:1px solid var(--line);border-radius:14px;background:#111f36;color:#ffdf9c;text-decoration:none;font-weight:600}
+.other-year span{font-size:20px;line-height:1}
+.other-year:hover,.other-year:focus-visible{background:#1a2c47;border-color:var(--gold)}
+.annual:focus{outline:none}
 @media(max-width:379px){
   .look-ahead{padding:12px;gap:6px}
   .look-ahead strong{font-size:15px}

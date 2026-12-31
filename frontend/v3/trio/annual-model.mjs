@@ -12,13 +12,13 @@ async function read(file){
   if(!res.ok)throw Error("天体位置と配点を読み込めません。")
   return res.arrayBuffer()
 }
-let pending
+// A single tab can now visit both charts. Only cache public data, never profiles.
+const pending = new Map()
 export function dataset(kind){
-  // One kind per document. Only public ephemerides and weights are cached.
-  if(!pending)pending=(kind==="love"
+  if(!pending.has(kind))pending.set(kind,(kind==="love"
     ? Promise.all([read("weights.csv").then(weights),Promise.all([read("love.bin"),read("plan/noon.bin")]).then(args=>loveSky(...args))]).then(([,sky])=>sky)
-    : loadData()).catch(e=>{pending=null;throw e})
-  return pending
+    : loadData()).catch(e=>{pending.delete(kind);throw e}))
+  return pending.get(kind)
 }
 
 export function annual(kind,data,profile,year){

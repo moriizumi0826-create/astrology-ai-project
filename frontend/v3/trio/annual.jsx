@@ -48,11 +48,10 @@ function Meaning({kind,periods,values,index,focus,profile,select}){
   </section>
 }
 
-function Results({kind,profile,year}){
+function Results({kind,profile,year,index,setIndex,lines}){
   const labels=kind==="money"?moneyLabels:waveNames
   const [data,setData]=useState(null),[failure,fail]=useState("")
-  const [index,setIndex]=useState(()=>+japanDate().slice(5,7)-1)
-  const [focus,choose]=useState(0),[shown,show]=useState(()=>labels.map(()=>true))
+  const {focus,choose,shown,show}=lines
   useEffect(()=>{
     let active=true
     dataset(kind).then(d=>{if(active)setData(d)},e=>{if(active)fail(e.message)})
@@ -95,27 +94,69 @@ function Results({kind,profile,year}){
   </>
 }
 
-function App({kind}){
+function useLines(labels,initialFocus){
+  const [focus,choose]=useState(initialFocus)
+  const [shown,show]=useState(()=>labels.map(()=>true))
+  return {focus,choose,shown,show}
+}
+
+const paths={love:"/love-year.html",money:"/money-year.html"}
+
+function App({initialKind,initialProfile}){
+  const [kind,setKind]=useState(initialKind)
+  const [index,setIndex]=useState(()=>+japanDate().slice(5,7)-1)
+  const loveLines=useLines(waveNames,0)
+  const moneyLines=useLines(moneyLabels,initialProfile?4:0)
   const current=useCalendarYear()
   const [previous,setPrevious]=useState(false)
   const year=previous?current-1:current
   const love=kind==="love"
   const topic=love?"恋愛運":"金運"
   const title=year+"年の"+topic
-  useLayoutEffect(()=>{document.title=title},[title])
-  const [profile,set]=useState(null)
+  useLayoutEffect(()=>{
+    if(!main.current.closest("[hidden]"))document.title=title
+  },[title])
+  const [profile,set]=useState(initialProfile)
   const editor=useRef(null)
+  const main=useRef(null)
+  const other=love?"money":"love"
+  useEffect(()=>{
+    const back=()=>{
+      const next=Object.keys(paths).find(k=>paths[k]===location.pathname)
+      if(next)setKind(next)
+    }
+    window.addEventListener("popstate",back)
+    return ()=>window.removeEventListener("popstate",back)
+  },[])
+  function switchTopic(event){
+    if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return
+    event.preventDefault()
+    // The page address is shareable. Birth data stays in React memory only.
+    history.pushState(null,"",paths[other])
+    setKind(other)
+    editor.current.open=false
+    main.current.focus({preventScroll:true})
+    window.scrollTo(0,0)
+  }
   function apply(next){set(next);if(editor.current)editor.current.open=false}
   const form=<BirthForm initial={profile} onApply={apply} limit={love?"2040-12-31":"2027-12-31"}/>
-  return <main className="annual">
+  return <main className="annual" ref={main} tabIndex={-1}>
     <header><a href="/entry.html">← トップ</a></header>
     {profile?<YearHeading {...{current,previous,setPrevious,topic}}/>:<h1>{title}</h1>}
     {profile?<><details className="birth-edit" ref={editor}>
       <summary>出生条件を変更　<small>{profile.date} {profile.unknown?"時刻不明":profile.time}</small></summary>
       {form}
     </details>
-    <Results {...{kind,profile,year}}/></>:form}
+    <Results key={kind} {...{kind,profile,year,index,setIndex}} lines={love?loveLines:moneyLines}/>
+    <a className="other-year" href={paths[other]} onClick={switchTopic}>
+      {year===current?"今年":year+"年"}の{love?"金運":"恋愛運"}を見る <span aria-hidden="true">→</span>
+    </a></>:form}
   </main>
 }
+export function mountAnnual(element,initialKind,initialProfile=null){
+  const app=createRoot(element)
+  app.render(<App {...{initialKind,initialProfile}}/>)
+  return ()=>app.unmount()
+}
 const root=document.getElementById("plan")
-createRoot(root).render(<App kind={root.dataset.page==="love-year"?"love":"money"}/>)
+if(root)mountAnnual(root,root.dataset.page==="love-year"?"love":"money")

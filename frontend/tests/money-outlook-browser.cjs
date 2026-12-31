@@ -249,6 +249,68 @@ test("money aspects distinguish no match and missing projection",async t=>{
   assert.equal(await p.getByRole("button",{name:/ネイタル.*現行/}).count(),0);
 });
 
+for(const width of [1280,390,320]) test("annual links without re-entering birth data "+width,async t=>{
+  const {p,shot,calls,failures}=await setup(t,width,"anonymous");
+  const click=selector=>width<600?p.tap(selector):p.click(selector);
+  const check=async (kind,year,month)=>{
+    await p.locator(".annual-periods button").first().waitFor({timeout:12000});
+    assert.equal(p.url(),origin+"/"+kind+"-year.html");
+    assert.equal(await p.title(),year+(kind==="money"?"年の金運":"年の恋愛運"));
+    assert.equal(await p.locator("h1:visible").count(),1);
+    assert.equal(await p.locator("header:visible").count(),1);
+    assert.equal(await p.locator(".annual-navigation strong").textContent(),year+"年"+month+"月");
+    assert.equal(await p.locator(".birth-form input[type=date]").inputValue(),"1992-04-18");
+    assert.equal(await p.locator(".birth-form input[type=time]").inputValue(),"08:00");
+    assert.equal(await p.locator(".birth-form select").inputValue(),"埼玉県");
+    assert.equal(await p.locator(".wave-item b").count(),5);
+    assert.equal(await p.locator(".look-ahead").getAttribute("href"),
+      "/index.html#monthly-forecast?date="+year+"-"+String(month).padStart(2,"0")+"-01&tab="+kind);
+    assert.equal(await p.evaluate(()=>history.state),null);
+    assert.equal(await p.evaluate(()=>localStorage.length+sessionStorage.length),0);
+    assert.equal(calls.length,1);
+    await shot("cross-"+kind,".annual");
+  };
+  await p.goto(origin+"/money.html");
+  await p.fill("#day","1992-04-18");
+  await p.fill("#clock","08:00");
+  await p.selectOption("#prefecture","埼玉県");
+  await click("#submit");
+  await p.locator(".free-outlook input").press("ArrowRight");
+  const forecast=await p.getAttribute(".forecast-link","href");
+  assert.ok(forecast.endsWith("?date="+(await p.textContent(".free-outlook output")).slice(0,10)));
+  assert.equal(await p.getAttribute(".annual-link","href"),"/money-year.html");
+  const date=await p.evaluate(()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10));
+  const year=Number(date.slice(0,4));
+  await click(".annual-link");
+  await check("money",year,Number(date.slice(5,7)));
+  assert.ok((await p.innerText(".meaning h2")).includes("総合運"));
+  await click(".annual-periods button:nth-child(9)");
+  await click(".year-heading button");
+  await click(".wave-item:first-child label");
+  const scores=await p.locator(".wave-item b").allTextContents();
+  await click(".other-year");
+  await check("love",year-1,9);
+  assert.notDeepEqual(await p.locator(".wave-item b").allTextContents(),scores);
+  assert.equal(await p.locator(".wave-item input:checked").count(),5);
+  await click(".other-year");
+  await check("money",year-1,9);
+  assert.deepEqual(await p.locator(".wave-item b").allTextContents(),scores);
+  assert.equal(await p.locator(".wave-item input:checked").count(),4);
+  await p.goBack();await check("love",year-1,9);
+  await p.goBack();await check("money",year-1,9);
+  await p.goBack();await p.locator(".annual-link").waitFor();
+  assert.equal(await p.getAttribute(".forecast-link","href"),forecast);
+  await p.goForward();await check("money",year-1,9);
+  await p.goBack();await p.locator(".annual-link").waitFor();
+  await click(".annual-link");await check("money",year,Number(date.slice(5,7)));
+  await p.goBack();await p.locator(".annual-link").waitFor();
+  await click("#clear");
+  await p.goForward();
+  await p.locator(".birth-form input[type=date]").waitFor();
+  assert.equal(await p.inputValue(".birth-form input[type=date]"),"");
+  assert.deepEqual(failures,[]);
+});
+
 for(const width of [1280,390,320]) test("outlook navigation "+width,async t=>{
   const {p,shot,calls,failures}=await setup(t,width);
   await p.goto(origin+"/money.html");
@@ -266,7 +328,7 @@ for(const width of [1280,390,320]) test("outlook navigation "+width,async t=>{
   await shot("free",".free-outlook");
   assert.equal(await p.evaluate(()=>Object.keys(localStorage).length+Object.keys(sessionStorage).length),0);
   const result = p.waitForResponse(r=>r.url().endsWith("/money/forecast"));
-  await p.click(".free-outlook a");
+  await p.click(".free-outlook .forecast-link");
   const req=(await result).request().postDataJSON();
   assert.equal(req.date,free.daily[1].date);
   assert.deepEqual(Object.keys(req).sort(),["date","money_profile_mode","money_version","profile_revision","view"]);
@@ -860,8 +922,8 @@ for (const width of widths) {
     await p.fill("#clock","12:00");
     await p.click("#submit");
     await p.locator(".free-outlook input").press("ArrowRight");
-    const href=await p.locator(".free-outlook a").getAttribute("href");
-    await p.click(".free-outlook a");
+    const href=await p.locator(".free-outlook .forecast-link").getAttribute("href");
+    await p.click(".free-outlook .forecast-link");
     await p.locator(".mo-focus[data-member=true]").waitFor();
     assert.equal(await p.locator("#month-money").getAttribute("aria-selected"),"true");
     assert.equal(await p.locator(".mo-plot [data-line]").count(),4);

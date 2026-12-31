@@ -3,6 +3,7 @@ import { PREFECTURES, prefectureLocation } from "./alignment-prefectures.mjs";
 import { EMPTY_BIRTH } from "./alignment-session.mjs";
 import { appendOutlook } from "./money-outlook.mjs";
 import { results } from "./money-result.mjs";
+import { annualLink, resetAnnual } from "./money-annual.mjs";
 
 const $ = id => document.getElementById(id);
 const form = $("birth");
@@ -47,9 +48,9 @@ function changed(event) {
   if (id === "prefecture") describeLocation();
 }
 
-function showResults(data) {
+function showResults(data, profile) {
   results($("result"), data);
-  if (!data.reason) appendOutlook($("result"), data.outlook);
+  if (!data.reason) appendOutlook($("result"), data.outlook, annualLink(profile));
   $("intro").hidden = true;
   $("view").hidden = false;
   $("result").focus({preventScroll:true});
@@ -71,6 +72,10 @@ form.onsubmit = async event => {
   if (!$("repeat").hidden && !$("fold").value) return guide("fold","時計を戻す前・後のどちらかを選んでください。");
   request = new AbortController();
   const {signal} = request;
+  const profile = {
+    date:day.value, time:$("clock").value, unknown:false, place:$("prefecture").value,
+    lat:place.latitude, lon:place.longitude, latitude:place.latitude, longitude:place.longitude
+  };
   $("submit").disabled = true;
   $("message").textContent = "計算中…";
   try {
@@ -94,7 +99,7 @@ form.onsubmit = async event => {
       return;
     }
     $("message").textContent = "";
-    showResults(data);
+    showResults(data, profile);
   } catch {
     if (!signal.aborted) $("message").textContent = "計算できませんでした。通信環境を確認して再度お試しください。";
   } finally {
@@ -106,6 +111,7 @@ form.onsubmit = async event => {
 };
 
 function back() {
+  resetAnnual();
   $("result").replaceChildren();
   $("view").hidden = true;
   $("intro").hidden = false;
