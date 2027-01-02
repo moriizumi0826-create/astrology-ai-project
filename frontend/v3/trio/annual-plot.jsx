@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from "react"
 import {smoothPath} from "./smooth-curve.mjs"
 import {waveSegments,visibleWaves,emptyHint} from "./v1-love/waves.mjs"
 
-const colors=["#71e2d1","#ffa2be","#ffcf85","#b6afff","#fff"]
+const colors=["#74c9bc","#e68fa5","#dfc082","#a99fe6","#eef2f8"]
 
 export function Plot({series,values,index,select,focus,shown}){
   const ref=useRef(null)
@@ -27,21 +27,32 @@ export function Plot({series,values,index,select,focus,shown}){
       if(next!=null){e.preventDefault();select(next)}
     }}>
     <svg aria-hidden="true" width="100%" height={bottom+30}>
+      {focus!=null&&shown[focus]&&<defs>
+        <linearGradient id="annualFocusWash" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={colors[focus]} stopOpacity="0.18"/>
+          <stop offset="100%" stopColor={colors[focus]} stopOpacity="0"/>
+        </linearGradient>
+      </defs>}
       {Array.from({length:(high-low)/10+1},(_,i)=>low+i*10).map(v=><g key={v}>
-        <text x={10} y={y(v)+4}>{v}</text>
-        <path d={"M28 "+y(v)+"H"+(width-6)} stroke={v===50?"#9ab0cf":"#364562"} strokeWidth={v===50?1.5:1} strokeDasharray={v===50?"5 4":""}/>
+        <text x={10} y={y(v)+4} fill={v===50?"#e8d0a2":undefined}>{v}</text>
+        <path d={"M28 "+y(v)+"H"+(width-6)} stroke={v===50?"rgba(232,208,162,0.42)":"rgba(255,255,255,0.07)"} strokeWidth={v===50?1.2:1} strokeDasharray={v===50?"5 5":""}/>
       </g>)}
       {series.map((p,i)=><text key={i} x={x(i)} y={bottom+20}
         className={i===index?"annual-current":""}>{i+1}</text>)}
-      {lines.length>0&&<path d={"M"+x(index)+" 4V"+(bottom+3)} stroke="white" strokeOpacity=".85"/>}
-      {lines.map(i=><g key={i} data-wave={i} opacity={focus==null||focus===i?1:.47}>
+      {lines.length>0&&<path d={"M"+x(index)+" 4V"+(bottom+3)} stroke="#e8d0a2" strokeOpacity=".5" strokeWidth="1.2" strokeDasharray="3 5"/>}
+      {focus!=null&&shown[focus]&&waveSegments(values,focus).map(run=>{
+        if(run.length<2)return null
+        const pts=run.map(([k,v])=>[x(k),y(v)])
+        return <path key={"wash-"+run[0][0]} d={`${smoothPath(pts)} L ${pts[pts.length-1][0].toFixed(1)} ${bottom} L ${pts[0][0].toFixed(1)} ${bottom} Z`} fill="url(#annualFocusWash)"/>
+      })}
+      {lines.map(i=><g key={i} data-wave={i} opacity={focus==null||focus===i||i===4?1:.52}>
         {waveSegments(values,i).map(run=>
           run.length===1&&run[0][0]!==index?
           <circle key={run[0][0]} cx={x(run[0][0])} cy={y(run[0][1])} r={3} fill={colors[i]}/>:
           <path key={run[0][0]} d={smoothPath(run.map(([k,v])=>[x(k),y(v)]))} fill="none"
-            stroke={colors[i]} strokeWidth={i===4?(focus===4?5:4):focus===i?3.4:2.6} strokeLinejoin="round" strokeLinecap="round"/>)}
+            stroke={colors[i]} strokeWidth={i===4?(focus===4?3.8:3.2):focus===i?3.0:2.0} strokeLinejoin="round" strokeLinecap="round"/>)}
         {Number.isFinite(values[index][i])&&
-          <circle cx={x(index)} cy={y(values[index][i])} r={i===4?5:4.5} fill={colors[i]} stroke="#fff" strokeWidth="1.5"/>}
+          <circle cx={x(index)} cy={y(values[index][i])} r={i===4||focus===i?5:4} fill={colors[i]} stroke="#0e1628" strokeWidth="2"/>}
       </g>)}
     </svg>
     {!lines.length&&<div className="wave-empty" role="status"><span>{emptyHint}</span></div>}

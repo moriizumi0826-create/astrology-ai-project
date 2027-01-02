@@ -1,7 +1,7 @@
 import {names} from './weights.mjs'
 
 export const waveNames=[...names,'総合運']
-export const waveColors=['#78e3cf','#ffa3ba','#f6cb76','#b4acff','#fff']
+export const waveColors=['#74c9bc','#e68fa5','#dfc082','#a99fe6','#eef2f8']
 export const showAll=()=>waveNames.map(()=>true)
 export const emptyHint='チェックを入れると線が表示されます'
 

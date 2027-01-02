@@ -25,8 +25,7 @@
 @media(prefers-reduced-motion:reduce){.year-track{transition:none}}
 .annual .birth-edit{margin-bottom:12px}
 .annual .wave-item label{margin:0}
-.annual .wave-item input{width:18px;height:18px}
-.annual .annual-periods button[aria-pressed=true]{background:#f3d7a6;color:#142038;font-weight:700}
+.annual .annual-periods button[aria-pressed=true]{background:transparent;color:#f2ddb4;border-bottom-color:#e8d0a2;font-weight:600}
 .annual .annual-navigation button{padding:0 10px}
 .annual .meaning{font-size:15px}
 .annual .meaning strong{font-size:14px;color:#ffdf9c}
@@ -59,16 +58,18 @@
 .annual .birth-edit small{display:inline-block;color:#c7d4e8;font-size:13px}
 .annual .meaning .peak{font-size:14px;color:var(--gold)}
 
-.annual-panel{border:1px solid #3e5271;background:#111f36;border-radius:18px;padding:14px;box-shadow:0 10px 28px #02091636}
+.annual-panel{border:1px solid rgba(232,208,162,.16);background:linear-gradient(180deg,rgba(22,31,54,.84),rgba(13,20,38,.92));border-radius:18px;padding:16px;box-shadow:0 14px 36px #02091644}
 .annual-navigation{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:center;margin-bottom:10px}
-.annual-navigation button{font-size:24px;line-height:1;min-width:42px;background:#0c172b}
-.annual-navigation strong{font-size:18px;font-variant-numeric:tabular-nums}
+.annual-navigation button{font-size:22px;line-height:1;min-width:40px;background:transparent;border:1px solid rgba(232,208,162,.2);color:#e8d0a2}
+.annual-navigation button:hover:not(:disabled){background:rgba(232,208,162,.1);border-color:#e8d0a2;color:#f2ddb4}
+.annual-navigation strong{font:500 17px/1.4 "Yu Mincho","Hiragino Mincho ProN",serif;color:#f2ddb4;letter-spacing:.08em;font-variant-numeric:tabular-nums}
 .annual-plot{margin:10px 0 4px;cursor:pointer;touch-action:pan-y}
 .annual-plot svg{display:block;width:100%;margin:0;overflow:visible}
-.annual-plot svg text{fill:#d2dff5;font:600 13px system-ui;text-anchor:middle}
-.annual-plot svg text.annual-current{fill:#ffe3a8;font-weight:700}
+.annual-plot svg text{fill:rgba(205,215,235,.55);font:500 12.5px "Yu Mincho","Hiragino Mincho ProN",serif;text-anchor:middle}
+.annual-plot svg text.annual-current{fill:#f2ddb4;font-weight:700}
 .annual-periods.months{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}
-.annual-periods button{font-size:14px;padding:5px 0;border:1px solid transparent;background:#1a2c47;white-space:nowrap}
+.annual-periods button{font:500 13.5px "Yu Mincho","Hiragino Mincho ProN",serif;padding:5px 0;border:0;border-bottom:1.5px solid transparent;border-radius:0;background:transparent;color:rgba(210,220,238,.58);white-space:nowrap}
+.annual-periods button:hover{background:transparent;color:#f2ddb4}
 @media(max-width:660px){
   .annual-panel{padding:10px}
   .annual-periods.months{grid-template-columns:repeat(6,minmax(0,1fr))}
