@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from "react"
+import {smoothPath} from "./smooth-curve.mjs"
 import {waveSegments,visibleWaves,emptyHint} from "./v1-love/waves.mjs"
 
 const colors=["#71e2d1","#ffa2be","#ffcf85","#b6afff","#fff"]
@@ -37,8 +38,8 @@ export function Plot({series,values,index,select,focus,shown}){
         {waveSegments(values,i).map(run=>
           run.length===1&&run[0][0]!==index?
           <circle key={run[0][0]} cx={x(run[0][0])} cy={y(run[0][1])} r={3} fill={colors[i]}/>:
-          <polyline key={run[0][0]} points={run.map(([k,v])=>x(k)+","+y(v)).join(" ")} fill="none"
-            stroke={colors[i]} strokeWidth={i===4?(focus===4?5:4):focus===i?3.4:2.6} strokeLinejoin="round"/>)}
+          <path key={run[0][0]} d={smoothPath(run.map(([k,v])=>[x(k),y(v)]))} fill="none"
+            stroke={colors[i]} strokeWidth={i===4?(focus===4?5:4):focus===i?3.4:2.6} strokeLinejoin="round" strokeLinecap="round"/>)}
         {Number.isFinite(values[index][i])&&
           <circle cx={x(index)} cy={y(values[index][i])} r={i===4?5:4.5} fill={colors[i]} stroke="#fff" strokeWidth="1.5"/>}
       </g>)}

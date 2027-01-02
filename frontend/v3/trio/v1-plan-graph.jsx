@@ -4,6 +4,7 @@ import {ageAt,anniversary,bandAt,center,clamp,day,iso,today} from "./v1-plan-ran
 import {contains,selectionAt} from "./v1-plan-view.mjs"
 
 import {isMarriage,monthLabel,monthNumber,monthStart,activeWaves} from "./v1-plan-marriage.mjs"
+import {evalSmoothY,smoothPath} from "./smooth-curve.mjs"
 
 const waveColors=["#78e3cf","#ffa3ba","#f6cb76","#b4acff"]
 function LoveBands({waves,plan,time,x,width,bottom,rowHeight}){
@@ -39,13 +40,31 @@ function LoveBands({waves,plan,time,x,width,bottom,rowHeight}){
   </g>
 }
 
-// Interpolate only the marker's screen position on the existing polyline.
-function markerHeight(plan,sample,time,y){
-  const i=plan.samples.indexOf(sample)
-  const other=plan.samples[i+(time<sample.point?-1:1)]
-  const h=y(sample.r.score)
-  if(other?.r.score==null)return h
-  return h+(y(other.r.score)-h)*(time-sample.point)/(other.point-sample.point)
+function sampleRuns(samples){
+  const runs=[]
+  let current=null
+  for(const s of samples){
+    if(s.r.score==null){current=null;continue}
+    if(!current){current=[];runs.push(current)}
+    current.push(s)
+  }
+  return runs
+}
+
+function runPoints(run,x,y){
+  const pts=[]
+  const first=run[0],last=run[run.length-1]
+  if(first.from<first.point)pts.push([x(first.from),y(first.r.score)])
+  for(const s of run)pts.push([x(s.point),y(s.r.score)])
+  if(last.to>last.point)pts.push([x(last.to),y(last.r.score)])
+  return pts
+}
+
+// Interpolate only the marker's screen position on the smooth wave curve.
+function markerHeight(plan,sample,time,x,y){
+  const run=sampleRuns(plan.samples).find(r=>r.includes(sample))
+  if(!run)return y(sample.r.score)
+  return evalSmoothY(runPoints(run,x,y),x(time))
 }
 
 export const colors=["#ffacbd","#6fe0cb","#f5cd80"]
@@ -94,16 +113,7 @@ export function Graph({map,time,focus,onSelect,waves,remembered}){
     labels.push(<text x={pos} y={axis+18} key={a}>{a}歳</text>)
   }
   function line(p){
-    let d="",pen=false
-    for(const [i,s] of p.samples.entries()){
-      if(s.r.score==null){pen=false;continue}
-      const height=y(s.r.score)
-      if(!pen)d+="M"+x(s.from)+" "+height
-      d+="L"+x(s.point)+" "+height
-      pen=true
-      if(p.samples[i+1]?.r.score==null)d+="L"+x(s.to)+" "+height
-    }
-    return d
+    return sampleRuns(p.samples).map(run=>smoothPath(runPoints(run,x,y))).join(" ")
   }
   const value=monthly?monthNumber(time)-monthNumber(from):index
   const maxValue=monthly?monthNumber(to-day)-monthNumber(from):series.length-1
@@ -209,12 +219,12 @@ export function Graph({map,time,focus,onSelect,waves,remembered}){
         {ordered.map(p=><path key={p.id} className="wave" data-slot={p.slot}
           data-start={iso(p.from)} data-end={iso(p.to-day)} clipPath={"url(#window-"+p.id+")"}
           d={line(p)} fill="none" stroke={colors[p.slot]} opacity={current===p?1:.78}
-          strokeLinejoin="round" strokeWidth="2"/>)}
+          strokeLinejoin="round" strokeLinecap="round" strokeWidth="2"/>)}
         {monthly&&<line className="monthCursor" pointerEvents="none" x1={x(time)} x2={x(time)} y1={top} y2={waves?bottom+10:bottom}
           stroke="white" strokeWidth="1.5"/>}
         {waves&&<LoveBands {...{waves,time,x,width,bottom,rowHeight}} plan={current}/>}
         {sample?.r.score!=null&&
-          <circle cx={x(monthly?time:sample.point)} cy={monthly?markerHeight(current,sample,time,y):y(sample.r.score)} r="5" clipPath={"url(#window-"+current.id+")"}
+          <circle cx={x(monthly?time:sample.point)} cy={monthly?markerHeight(current,sample,time,x,y):y(sample.r.score)} r="5" clipPath={"url(#window-"+current.id+")"}
             stroke="white" strokeWidth="2" fill={colors[current.slot]}/>}
       </svg>
     </div>
